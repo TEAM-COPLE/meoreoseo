@@ -323,6 +323,36 @@ const PREVIEW_LAYOUTS = {
   </LinearLayout>
 </LinearLayout>
 `,
+  StudyWidget: `<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:orientation="vertical"
+  android:background="@drawable/widget_preview_bg"
+  android:padding="14dp">
+
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+    <ImageView android:layout_width="8dp" android:layout_height="8dp" android:background="@drawable/widget_preview_dot_tint" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="공부 타이머" android:textColor="@color/widget_text" android:textSize="15sp" android:textStyle="bold" />
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:layout_weight="1" android:text="🔥 6일" android:textColor="@color/widget_warm" android:textSize="11sp" android:textStyle="bold" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/widget_preview_tint_pill" android:paddingHorizontal="9dp" android:paddingVertical="4dp" android:text="▶ 시작" android:textColor="@color/widget_tint" android:textSize="11sp" android:textStyle="bold" />
+  </LinearLayout>
+
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:background="@drawable/widget_preview_surface" android:orientation="vertical" android:paddingHorizontal="12dp" android:paddingVertical="10dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+      <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="2시간 15분" android:textColor="@color/widget_text" android:textSize="18sp" android:textStyle="bold" />
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="목표 3시간 · 75%" android:textColor="@color/widget_text_secondary" android:textSize="11sp" android:textStyle="bold" />
+    </LinearLayout>
+    <ImageView android:layout_width="160dp" android:layout_height="6dp" android:layout_marginTop="6dp" android:background="@drawable/widget_preview_bar_tint" />
+  </LinearLayout>
+
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="horizontal">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/widget_preview_tint_pill" android:paddingHorizontal="9dp" android:paddingVertical="5dp" android:text="✈️ 비행기" android:textColor="@color/widget_tint" android:textSize="11sp" android:textStyle="bold" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:background="@drawable/widget_preview_tint_pill" android:paddingHorizontal="9dp" android:paddingVertical="5dp" android:text="🚇 지하철" android:textColor="@color/widget_tint" android:textSize="11sp" android:textStyle="bold" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:background="@drawable/widget_preview_tint_pill" android:paddingHorizontal="9dp" android:paddingVertical="5dp" android:text="🚀 우주선" android:textColor="@color/widget_tint" android:textSize="11sp" android:textStyle="bold" />
+  </LinearLayout>
+</LinearLayout>
+`,
 };
 
 module.exports = function withWidgetPreviews(config) {

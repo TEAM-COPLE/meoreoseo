@@ -148,6 +148,23 @@
               }
             },
             {
+              "name": "StudyWidget",
+              "displayName": "공부 타이머",
+              "description": "오늘 공부 시간, 목표 달성률, 연속 기록과 비행기·지하철·우주선 타이머 빠른 실행을 지원해요.",
+              "ios": {
+                "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"],
+                "initialLayout": "./src/widgets/StudyWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 180,
+                "minHeight": 110,
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "resizeMode": "both",
+                "initialLayout": "./src/widgets/StudyWidget.android.tsx"
+              }
+            },
+            {
               "name": "DashboardWidget",
               "displayName": "오늘 통합",
               "description": "할 일, 일정, 습관, 메모, 가계부를 하나의 위젯에서 한눈에 확인하세요.",

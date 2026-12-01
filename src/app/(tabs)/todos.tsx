@@ -7,6 +7,10 @@ import { RepeatPicker } from '@/components/repeat-picker';
 import { TagBadge } from '@/components/tag-badge';
 import { TagPicker } from '@/components/tag-picker';
 import { ThemedText } from '@/components/themed-text';
+import {
+  TodoPriorityBadge,
+  TodoPriorityPicker,
+} from '@/components/todo-priority';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DateField } from '@/components/ui/date-field';
 import { FormModal } from '@/components/ui/form-modal';
@@ -39,12 +43,6 @@ const FILTERS = [
   { value: 'upcoming', label: '예정' },
   { value: 'open', label: '진행 중' },
   { value: 'done', label: '완료' },
-] as const;
-
-const PRIORITIES = [
-  { value: 0, label: '보통' },
-  { value: 1, label: '중요' },
-  { value: 2, label: '매우 중요' },
 ] as const;
 
 const PRIORITY_FILTERS = [
@@ -180,22 +178,23 @@ export default function TodosScreen() {
         <ThemedText
           type="default"
           themeColor={todo.done || locked ? 'textSecondary' : 'text'}
-          style={todo.done && styles.doneTitle}>
+          style={[
+            todo.done && styles.doneTitle,
+            !todo.done && todo.priority === 2 && styles.urgentTitle,
+          ]}>
           {todo.title}
         </ThemedText>
         {dateLabel || todo.priority > 0 || tag ? (
           <View style={styles.meta}>
+            {todo.priority > 0 ? (
+              <TodoPriorityBadge priority={todo.priority} muted={todo.done} />
+            ) : null}
             {tag ? <TagBadge tag={tag} /> : null}
             {dateLabel ? (
               <ThemedText type="small" themeColor={overdue ? 'danger' : 'textSecondary'}>
                 {dateLabel}
                 {overdue ? ' · 기한 지남' : ''}
                 {locked ? ` · ${formatDate(todoStartOf(todo) ?? today)}부터 체크할 수 있어요` : ''}
-              </ThemedText>
-            ) : null}
-            {todo.priority > 0 ? (
-              <ThemedText type="small" themeColor="tint">
-                {PRIORITIES[todo.priority]?.label}
               </ThemedText>
             ) : null}
             {repeat && todo.due_date ? (
@@ -559,7 +558,7 @@ function TodoForm({ todo, onClose }: { todo: Todo | null; onClose: () => void })
         </ThemedText>
       ) : null}
       <TagPicker value={tagId} onChange={setTagId} />
-      <Segmented label="중요도" options={PRIORITIES} value={priority} onChange={setPriority} />
+      <TodoPriorityPicker value={priority} onChange={setPriority} />
       <TextField label="메모" value={notes} onChangeText={setNotes} maxLength={5000} multiline />
     </FormModal>
   );
@@ -629,6 +628,9 @@ const styles = StyleSheet.create({
   },
   doneTitle: {
     textDecorationLine: 'line-through',
+  },
+  urgentTitle: {
+    fontWeight: '700',
   },
   // 아직 차례가 오지 않은 반복 할 일은 흐리게 보여준다.
   locked: {

@@ -7,10 +7,11 @@ import { useMonthlyBudget } from '@/hooks/use-budget';
 import { useEvents } from '@/hooks/use-events';
 import { toggleHabitLogCoalesced, useHabitLogs, useHabits } from '@/hooks/use-habits';
 import { useNotes } from '@/hooks/use-notes';
+import { useStudyProfile, useStudySessions, useStudySubjects } from '@/hooks/use-study';
 import { useColorScheme } from '@/hooks/use-theme';
 import { toggleTodoCoalesced, useTodos } from '@/hooks/use-todos';
 import { useTransactions } from '@/hooks/use-transactions';
-import { todayISO, yearMonthOf } from '@/lib/dates';
+import { addDays, todayISO, yearMonthOf } from '@/lib/dates';
 import type { WidgetColorScheme } from '@/widgets/types';
 
 /** Expo Go 등 네이티브 위젯 모듈이 없는 환경에서는 false 다. */
@@ -62,6 +63,10 @@ function WidgetSyncActive() {
   const habitLogsQuery = useHabitLogs();
   const transactionsQuery = useTransactions(month);
   const { budget } = useMonthlyBudget();
+  const studyFrom = addDays(today, -30);
+  const studySessionsQuery = useStudySessions(studyFrom, today);
+  const studySubjectsQuery = useStudySubjects();
+  const studyProfileQuery = useStudyProfile();
 
   const latestRef = useRef({
     colorScheme,
@@ -72,6 +77,9 @@ function WidgetSyncActive() {
     habitLogs: habitLogsQuery.data,
     transactions: transactionsQuery.data,
     monthlyBudget: budget,
+    studySessions: studySessionsQuery.data,
+    studySubjects: studySubjectsQuery.data,
+    studyProfile: studyProfileQuery.data,
   });
 
   useEffect(() => {
@@ -84,6 +92,9 @@ function WidgetSyncActive() {
       habitLogs: habitLogsQuery.data,
       transactions: transactionsQuery.data,
       monthlyBudget: budget,
+      studySessions: studySessionsQuery.data,
+      studySubjects: studySubjectsQuery.data,
+      studyProfile: studyProfileQuery.data,
     };
   }, [
     colorScheme,
@@ -94,6 +105,9 @@ function WidgetSyncActive() {
     habitLogsQuery.data,
     transactionsQuery.data,
     budget,
+    studySessionsQuery.data,
+    studySubjectsQuery.data,
+    studyProfileQuery.data,
   ]);
 
   useEffect(() => {
@@ -115,6 +129,9 @@ function WidgetSyncActive() {
     habitLogsQuery.data,
     transactionsQuery.data,
     budget,
+    studySessionsQuery.data,
+    studySubjectsQuery.data,
+    studyProfileQuery.data,
   ]);
 
   useEffect(() => {

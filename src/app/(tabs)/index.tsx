@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import {
+    BarChart3,
     Calendar,
     CheckSquare,
     ChevronDown,
@@ -12,6 +13,8 @@ import {
     Plane,
     Play,
     Plus,
+    Rocket,
+    Search,
     Sun,
     Timer,
     TrainFront,
@@ -38,10 +41,15 @@ import {
     type ViewStyle,
 } from "react-native";
 
+import { openCommandPalette } from "@/components/command-palette";
 import { ProgressBar, SubjectDot, useNow } from "@/components/study/common";
-import { FlightTimerModal } from "@/components/study/flight-timer-modal";
-import { SubwayTimerModal } from "@/components/study/subway-timer-modal";
+import {
+    openFlightTimerModal,
+    openSpaceTimerModal,
+    openSubwayTimerModal,
+} from "@/components/study/study-modal-host";
 import { ThemedText } from "@/components/themed-text";
+import { TodoPriorityBadge } from "@/components/todo-priority";
 import {
     BoardDragController,
     EditableBox,
@@ -281,12 +289,50 @@ export default function TodayScreen() {
       onScrollLayout={boardDrag.handleLayout}
       onRefresh={() => queryClient.refetchQueries({ type: "active" })}
       action={
-        <Button
-          label={editingLayout ? "완료" : "편집"}
-          variant={editingLayout ? "primary" : "secondary"}
-          size="small"
-          onPress={() => setEditingLayout((prev) => !prev)}
-        />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="통합 검색 및 빠른 추가"
+            onPress={openCommandPalette}
+            style={({ pressed }) => ({
+              width: 32,
+              height: 32,
+              borderRadius: Radius.full,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: theme.backgroundElement,
+              borderWidth: 1,
+              borderColor: theme.border,
+              opacity: pressed ? 0.7 : 1,
+            })}
+          >
+            <Search size={15} color={theme.text} strokeWidth={2} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="주간 월간 통합 리포트"
+            onPress={() => router.push("/report")}
+            style={({ pressed }) => ({
+              width: 32,
+              height: 32,
+              borderRadius: Radius.full,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: theme.backgroundElement,
+              borderWidth: 1,
+              borderColor: theme.border,
+              opacity: pressed ? 0.7 : 1,
+            })}
+          >
+            <BarChart3 size={15} color={theme.tint} strokeWidth={2} />
+          </Pressable>
+          <Button
+            label={editingLayout ? "완료" : "편집"}
+            variant={editingLayout ? "primary" : "secondary"}
+            size="small"
+            onPress={() => setEditingLayout((prev) => !prev)}
+          />
+        </View>
       }
     >
       <View style={styles.topMetaRow}>
@@ -571,7 +617,12 @@ function TodoSection({
 
   const { items, laterCount } = useMemo(() => {
     const all = todos.data ?? [];
-    const todayItems = all.filter((todo) => isForToday(todo, today));
+    const todayItems = all
+      .filter((todo) => isForToday(todo, today))
+      .sort((a, b) => {
+        if (a.done !== b.done) return a.done ? 1 : -1;
+        return b.priority - a.priority;
+      });
     let totalOpen = 0;
     for (const todo of all) if (!todo.done) totalOpen += 1;
     let todayOpen = 0;
@@ -629,13 +680,26 @@ function TodoSection({
               onPress={() => toggle.mutate(todo)}
             />
             <View style={styles.rowBody}>
-              <ThemedText
-                type="default"
-                themeColor={todo.done ? "textSecondary" : "text"}
-                style={todo.done && styles.doneTitle}
-              >
-                {todo.title}
-              </ThemedText>
+              <View style={styles.todoTitleRow}>
+                <ThemedText
+                  type="default"
+                  themeColor={todo.done ? "textSecondary" : "text"}
+                  style={[
+                    styles.todoTitleText,
+                    todo.done && styles.doneTitle,
+                    !todo.done && todo.priority === 2 && styles.urgentTitle,
+                  ]}
+                >
+                  {todo.title}
+                </ThemedText>
+                {todo.priority > 0 ? (
+                  <TodoPriorityBadge
+                    priority={todo.priority}
+                    muted={todo.done}
+                    compact
+                  />
+                ) : null}
+              </View>
               {overdue && todo.due_date ? (
                 <ThemedText type="small" themeColor="danger">
                   {formatDate(todo.due_date)} · 기한 지남
@@ -1118,8 +1182,6 @@ function StudySection({
   const sessions = useStudySessions(today, today);
   const subjects = useStudySubjects();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [flightOpen, setFlightOpen] = useState(false);
-  const [subwayOpen, setSubwayOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1203,6 +1265,9 @@ function StudySection({
           <View style={styles.studyClockCol}>
             <ThemedText
               style={[styles.studyClock, { color: theme.text }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
               accessibilityLabel={formatDuration(todayTotal)}
             >
               {formatClock(todayTotal)}
@@ -1218,80 +1283,209 @@ function StudySection({
             </ThemedText>
           </View>
 
-          <View style={styles.studyActions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="비행 타이머 열기"
-              disabled={!timer.loaded}
-              onPress={() => setFlightOpen(true)}
-              style={({ pressed }) => [
-                styles.studyIconBtn,
-                {
-                  backgroundColor: theme.backgroundSelected,
-                  borderColor: theme.border,
-                  opacity: !timer.loaded ? 0.5 : pressed ? 0.72 : 1,
-                },
-              ]}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              running ? "공부 타이머 멈추기" : "공부 타이머 시작하기"
+            }
+            disabled={
+              busy ||
+              !timer.loaded ||
+              (running !== null &&
+                ((running.mode ?? "normal") === "flight" ||
+                  (running.mode ?? "normal") === "subway" ||
+                  (running.mode ?? "normal") === "space"))
+            }
+            onPress={toggleTimer}
+            style={({ pressed }) => [
+              styles.studyToggleBtn,
+              {
+                backgroundColor: running
+                  ? theme.backgroundSelected
+                  : subjectColor,
+                borderColor: subjectColor,
+                opacity: busy || !timer.loaded ? 0.55 : pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            {running ? (
+              <Pause
+                size={15}
+                color={subjectColor}
+                fill={subjectColor}
+                strokeWidth={2}
+              />
+            ) : (
+              <Play
+                size={15}
+                color={theme.background}
+                fill={theme.background}
+                strokeWidth={2}
+              />
+            )}
+            <ThemedText
+              type="smallBold"
+              style={{ color: running ? subjectColor : theme.background }}
             >
-              <Plane size={15} color={theme.text} strokeWidth={1.9} />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="지하철 타이머 열기"
-              disabled={!timer.loaded}
-              onPress={() => setSubwayOpen(true)}
-              style={({ pressed }) => [
-                styles.studyIconBtn,
-                {
-                  backgroundColor: theme.backgroundSelected,
-                  borderColor: theme.border,
-                  opacity: !timer.loaded ? 0.5 : pressed ? 0.72 : 1,
-                },
-              ]}
-            >
-              <TrainFront size={15} color={theme.text} strokeWidth={1.9} />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={
-                running ? "공부 타이머 멈추기" : "공부 타이머 시작하기"
+              {running ? "멈춤" : "시작"}
+            </ThemedText>
+          </Pressable>
+        </View>
+
+        <View style={styles.studyThemeRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="비행 타이머 열기"
+            disabled={
+              !timer.loaded ||
+              (running !== null && (running.mode ?? "normal") !== "flight")
+            }
+            onPress={() => openFlightTimerModal(activeSubjectId)}
+            style={({ pressed }) => [
+              styles.studyThemeBtn,
+              {
+                backgroundColor:
+                  running && (running.mode ?? "normal") === "flight"
+                    ? theme.tintSoft
+                    : theme.backgroundSelected,
+                borderColor:
+                  running && (running.mode ?? "normal") === "flight"
+                    ? theme.tint
+                    : theme.border,
+                opacity:
+                  !timer.loaded ||
+                  (running !== null && (running.mode ?? "normal") !== "flight")
+                    ? 0.4
+                    : pressed
+                      ? 0.72
+                      : 1,
+              },
+            ]}
+          >
+            <Plane
+              size={14}
+              color={
+                running && (running.mode ?? "normal") === "flight"
+                  ? theme.tint
+                  : theme.text
               }
-              disabled={busy || !timer.loaded}
-              onPress={toggleTimer}
-              style={({ pressed }) => [
-                styles.studyToggleBtn,
-                {
-                  backgroundColor: running
-                    ? theme.backgroundSelected
-                    : subjectColor,
-                  borderColor: subjectColor,
-                  opacity: busy || !timer.loaded ? 0.55 : pressed ? 0.8 : 1,
-                },
-              ]}
+              strokeWidth={1.9}
+            />
+            <ThemedText
+              type="smallBold"
+              style={{
+                color:
+                  running && (running.mode ?? "normal") === "flight"
+                    ? theme.tint
+                    : theme.text,
+                fontSize: 12,
+              }}
             >
-              {running ? (
-                <Pause
-                  size={15}
-                  color={subjectColor}
-                  fill={subjectColor}
-                  strokeWidth={2}
-                />
-              ) : (
-                <Play
-                  size={15}
-                  color={theme.background}
-                  fill={theme.background}
-                  strokeWidth={2}
-                />
-              )}
-              <ThemedText
-                type="smallBold"
-                style={{ color: running ? subjectColor : theme.background }}
-              >
-                {running ? "멈춤" : "시작"}
-              </ThemedText>
-            </Pressable>
-          </View>
+              비행기
+            </ThemedText>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="지하철 타이머 열기"
+            disabled={
+              !timer.loaded ||
+              (running !== null && (running.mode ?? "normal") !== "subway")
+            }
+            onPress={() => openSubwayTimerModal(activeSubjectId)}
+            style={({ pressed }) => [
+              styles.studyThemeBtn,
+              {
+                backgroundColor:
+                  running && (running.mode ?? "normal") === "subway"
+                    ? theme.tintSoft
+                    : theme.backgroundSelected,
+                borderColor:
+                  running && (running.mode ?? "normal") === "subway"
+                    ? theme.tint
+                    : theme.border,
+                opacity:
+                  !timer.loaded ||
+                  (running !== null && (running.mode ?? "normal") !== "subway")
+                    ? 0.4
+                    : pressed
+                      ? 0.72
+                      : 1,
+              },
+            ]}
+          >
+            <TrainFront
+              size={14}
+              color={
+                running && (running.mode ?? "normal") === "subway"
+                  ? theme.tint
+                  : theme.text
+              }
+              strokeWidth={1.9}
+            />
+            <ThemedText
+              type="smallBold"
+              style={{
+                color:
+                  running && (running.mode ?? "normal") === "subway"
+                    ? theme.tint
+                    : theme.text,
+                fontSize: 12,
+              }}
+            >
+              지하철
+            </ThemedText>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="우주선 타이머 열기"
+            disabled={
+              !timer.loaded ||
+              (running !== null && (running.mode ?? "normal") !== "space")
+            }
+            onPress={() => openSpaceTimerModal(activeSubjectId)}
+            style={({ pressed }) => [
+              styles.studyThemeBtn,
+              {
+                backgroundColor:
+                  running && (running.mode ?? "normal") === "space"
+                    ? theme.tintSoft
+                    : theme.backgroundSelected,
+                borderColor:
+                  running && (running.mode ?? "normal") === "space"
+                    ? theme.tint
+                    : theme.border,
+                opacity:
+                  !timer.loaded ||
+                  (running !== null && (running.mode ?? "normal") !== "space")
+                    ? 0.4
+                    : pressed
+                      ? 0.72
+                      : 1,
+              },
+            ]}
+          >
+            <Rocket
+              size={14}
+              color={
+                running && (running.mode ?? "normal") === "space"
+                  ? theme.tint
+                  : theme.text
+              }
+              strokeWidth={1.9}
+            />
+            <ThemedText
+              type="smallBold"
+              style={{
+                color:
+                  running && (running.mode ?? "normal") === "space"
+                    ? theme.tint
+                    : theme.text,
+                fontSize: 12,
+              }}
+            >
+              우주선
+            </ThemedText>
+          </Pressable>
         </View>
 
         <ProgressBar ratio={goalRatio} />
@@ -1337,40 +1531,6 @@ function StudySection({
           </ThemedText>
         ) : null}
       </Section>
-
-      {flightOpen ? (
-        <FlightTimerModal
-          visible
-          running={running !== null}
-          startedAt={running?.startedAt ?? null}
-          elapsedSeconds={running ? runningSeconds(running, now) : 0}
-          subjectName={
-            running ? running.subjectName : (activeSubject?.name ?? null)
-          }
-          subjectColor={subjectColor}
-          busy={busy}
-          onStart={toggleTimer}
-          onStop={toggleTimer}
-          onClose={() => setFlightOpen(false)}
-        />
-      ) : null}
-
-      {subwayOpen ? (
-        <SubwayTimerModal
-          visible
-          running={running !== null}
-          startedAt={running?.startedAt ?? null}
-          elapsedSeconds={running ? runningSeconds(running, now) : 0}
-          subjectName={
-            running ? running.subjectName : (activeSubject?.name ?? null)
-          }
-          subjectColor={subjectColor}
-          busy={busy}
-          onStart={toggleTimer}
-          onStop={toggleTimer}
-          onClose={() => setSubwayOpen(false)}
-        />
-      ) : null}
     </>
   );
 }
@@ -1700,6 +1860,18 @@ const styles = StyleSheet.create({
   doneTitle: {
     textDecorationLine: "line-through",
   },
+  urgentTitle: {
+    fontWeight: "700",
+  },
+  todoTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: Spacing.one + 2,
+  },
+  todoTitleText: {
+    flexShrink: 1,
+  },
   time: {
     minWidth: 96,
   },
@@ -1851,6 +2023,7 @@ const styles = StyleSheet.create({
   },
   studyClockCol: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   studyClock: {
@@ -1860,28 +2033,32 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
     letterSpacing: 0.5,
   },
-  studyActions: {
+  studyThemeRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: Spacing.two,
   },
-  studyIconBtn: {
-    width: 36,
-    height: 36,
+  studyThemeBtn: {
+    flex: 1,
+    minHeight: 34,
+    paddingHorizontal: Spacing.two,
     borderRadius: Radius.full,
     borderWidth: 1,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    gap: 5,
   },
   studyToggleBtn: {
-    minHeight: 36,
-    paddingHorizontal: Spacing.three,
+    minHeight: 38,
+    paddingHorizontal: Spacing.three + 2,
     borderRadius: Radius.full,
     borderWidth: 1.5,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 5,
+    flexShrink: 0,
   },
   studyChips: {
     flexDirection: "row",

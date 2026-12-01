@@ -2,7 +2,10 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router } from "expo-router";
 import {
   Bell,
+  Check,
+  Download,
   Info,
+  LayoutGrid,
   Link2,
   LogOut,
   Moon,
@@ -13,7 +16,7 @@ import {
   type LucideIcon,
 } from "lucide-react-native";
 import { useState, type ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import { GoogleCalendarCard } from "@/components/google-calendar-card";
 import { NotificationSettingsCard } from "@/components/notification-settings-card";
@@ -34,6 +37,7 @@ import {
   flushPendingTodoToggles,
 } from "@/hooks/use-todos";
 import { exitDevMode, useAuth } from "@/lib/auth";
+import { exportAllDataAsJson, exportMoneyAsCsv } from "@/lib/data-export";
 import { confirm, errorMessage } from "@/lib/format";
 import { DEV_USER_ID, clearLocalDb } from "@/lib/local-db";
 import { cancelAllReminders } from "@/lib/notifications";
@@ -44,6 +48,7 @@ import {
 } from "@/lib/query";
 import { clearStudyPendingFor, stopStudy } from "@/lib/study-timer";
 import { supabase } from "@/lib/supabase";
+import { CUSTOMIZABLE_TABS, useTabPreferences } from "@/lib/tab-preferences";
 
 const THEME_OPTIONS: readonly { value: ThemeMode; label: string; icon: LucideIcon }[] = [
   { value: "dark", label: "다크", icon: Moon },
@@ -75,8 +80,30 @@ export default function SettingsScreen() {
   const theme = useTheme();
   const { mode, resolvedScheme, setMode } = useThemeMode();
   const { session, isDevMode } = useAuth();
+  const { hiddenTabs, toggleTabVisible, resetTabs } = useTabPreferences();
   const [busy, setBusy] = useState(false);
+  const [exportBusy, setExportBusy] = useState<'json' | 'csv' | null>(null);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  async function handleExport(kind: 'json' | 'csv') {
+    if (exportBusy) return;
+    setExportBusy(kind);
+    setExportNotice(null);
+    try {
+      if (kind === 'json') {
+        await exportAllDataAsJson();
+        setExportNotice('전체 데이터 JSON 백업을 내보냈어요.');
+      } else {
+        await exportMoneyAsCsv();
+        setExportNotice('가계부 CSV 파일을 내보냈어요.');
+      }
+    } catch (e) {
+      setExportNotice(errorMessage(e));
+    } finally {
+      setExportBusy(null);
+    }
+  }
 
   const email = session?.user.email ?? null;
   const provider = session?.user.app_metadata?.provider as string | undefined;
@@ -240,6 +267,84 @@ export default function SettingsScreen() {
           </ThemedText>
           <Segmented options={THEME_OPTIONS} value={mode} onChange={setMode} />
         </Card>
+
+        <Card>
+          <View style={styles.tabHeaderRow}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <LayoutGrid size={15} color={theme.textSecondary} strokeWidth={2} />
+              <ThemedText type="default" style={styles.cardTitle}>
+                탭 표시 설정
+              </ThemedText>
+            </View>
+            {hiddenTabs.size > 0 ? (
+              <Button label="전체 켜기" variant="secondary" size="small" onPress={resetTabs} />
+            ) : null}
+          </View>
+          <ThemedText type="small" themeColor="textSecondary">
+            자주 쓰는 탭만 하단·상단 메뉴에 남길 수 있어요. (오늘 탭은 항상 표시)
+          </ThemedText>
+          <View style={styles.tabChipRow}>
+            {CUSTOMIZABLE_TABS.map((item) => {
+              const visible = !hiddenTabs.has(item.path);
+              return (
+                <Pressable
+                  key={item.path}
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: visible }}
+                  onPress={() => toggleTabVisible(item.path)}
+                  style={({ pressed }) => [
+                    styles.tabChip,
+                    {
+                      backgroundColor: visible ? theme.tintSoft : theme.backgroundSelected,
+                      borderColor: visible ? theme.tint : theme.border,
+                      opacity: pressed ? 0.72 : 1,
+                    },
+                  ]}>
+                  {visible ? (
+                    <Check size={13} color={theme.tint} strokeWidth={2.4} />
+                  ) : null}
+                  <ThemedText
+                    type="smallBold"
+                    numberOfLines={1}
+                    style={{ color: visible ? theme.tint : theme.textSecondary }}>
+                    {item.label}
+                  </ThemedText>
+                </Pressable>
+              );
+            })}
+          </View>
+        </Card>
+      </Section>
+
+      <Section title="데이터 백업" icon={Download}>
+        <Card>
+          <ThemedText type="small" themeColor="textSecondary">
+            할 일·메모·습관·루틴·공부 기록·가계부를 파일로 내려받거나 공유할 수 있어요.
+          </ThemedText>
+          <View style={styles.exportRow}>
+            <Button
+              label="전체 JSON 백업"
+              variant="secondary"
+              size="small"
+              loading={exportBusy === 'json'}
+              disabled={exportBusy !== null}
+              onPress={() => handleExport('json')}
+            />
+            <Button
+              label="가계부 CSV"
+              variant="secondary"
+              size="small"
+              loading={exportBusy === 'csv'}
+              disabled={exportBusy !== null}
+              onPress={() => handleExport('csv')}
+            />
+          </View>
+          {exportNotice ? (
+            <ThemedText type="small" themeColor="tint">
+              {exportNotice}
+            </ThemedText>
+          ) : null}
+        </Card>
       </Section>
 
       <Section title="알림" icon={Bell}>
@@ -316,5 +421,31 @@ const styles = StyleSheet.create({
   },
   email: {
     fontWeight: 700,
+  },
+  tabHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: Spacing.two,
+  },
+  tabChipRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Spacing.two,
+  },
+  tabChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    flexShrink: 0,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+  },
+  exportRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Spacing.two,
   },
 });

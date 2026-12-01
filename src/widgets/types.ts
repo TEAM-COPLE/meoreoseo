@@ -70,6 +70,23 @@ export type MoneyWidgetProps = {
   isOverBudget: boolean;
 };
 
+export type StudyWidgetSubject = {
+  name: string;
+  durationLabel: string;
+};
+
+export type StudyWidgetProps = {
+  colorScheme: WidgetColorScheme;
+  dateLabel: string;
+  todayDurationLabel: string;
+  goalLabel: string;
+  /** 0~1 범위, 일일 목표 미설정 시 -1 (Android Kotlin 브리지가 null 을 허용하지 않음) */
+  goalProgress: number;
+  isGoalMet: boolean;
+  streakDays: number;
+  topSubjects: StudyWidgetSubject[];
+};
+
 export type DashboardWidgetProps = {
   colorScheme: WidgetColorScheme;
   dateLabel: string;
@@ -184,4 +201,19 @@ export const INITIAL_DASHBOARD_WIDGET_PROPS: DashboardWidgetProps = {
   moneyMonthExpenseLabel: '428,000원',
   moneyTodayExpenseLabel: '14,500원',
   moneyBudgetLabel: '남은 예산 372,000원',
+};
+
+export const INITIAL_STUDY_WIDGET_PROPS: StudyWidgetProps = {
+  colorScheme: 'light',
+  dateLabel: '오늘',
+  todayDurationLabel: '2시간 15분',
+  goalLabel: '목표 3시간 · 75%',
+  goalProgress: 0.75,
+  isGoalMet: false,
+  streakDays: 6,
+  topSubjects: [
+    { name: '영어 독해', durationLabel: '1시간 10분' },
+    { name: '알고리즘', durationLabel: '45분' },
+    { name: '한국사', durationLabel: '20분' },
+  ],
 };

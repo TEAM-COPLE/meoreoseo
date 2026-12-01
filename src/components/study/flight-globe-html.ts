@@ -3,6 +3,8 @@
  * 모바일(react-native-webview)과 웹(iframe sandbox="allow-scripts")에서 동일한 HTML을 사용한다.
  */
 
+export type FlightGlobeMapStyle = 'dark' | 'satellite';
+
 export type FlightGlobeState = {
   fromLat: number;
   fromLng: number;
@@ -14,6 +16,7 @@ export type FlightGlobeState = {
   arrived: boolean;
   running: boolean;
   routeId: string;
+  mapStyle?: FlightGlobeMapStyle;
 };
 
 /** <script> 내부에 안전하게 삽입할 수 있도록 HTML 특수문자 및 줄 구분자를 이스케이프한다. */
@@ -43,7 +46,7 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
 <html lang="ko">
 <head>
 <meta charset="utf-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://unpkg.com; img-src https://unpkg.com data: blob:; style-src 'unsafe-inline'; connect-src https://unpkg.com;" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://unpkg.com; img-src https://unpkg.com https://server.arcgisonline.com https://services.arcgisonline.com data: blob:; style-src 'unsafe-inline'; connect-src https://unpkg.com https://server.arcgisonline.com https://services.arcgisonline.com;" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -107,6 +110,52 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
     pointer-events: none;
     transition: opacity 0.3s ease;
   }
+  .style-loading {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(6, 9, 17, 0.56);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+    z-index: 20;
+  }
+  .style-loading.visible {
+    opacity: 1;
+  }
+  .style-loading-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: rgba(9, 13, 24, 0.88);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    color: #F8FAFC;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: -0.1px;
+    transform: scale(0.94);
+    transition: transform 0.2s ease;
+  }
+  .style-loading.visible .style-loading-pill {
+    transform: scale(1);
+  }
+  .spinner {
+    width: 14px;
+    height: 14px;
+    border-radius: 999px;
+    border: 2px solid rgba(96, 165, 250, 0.25);
+    border-top-color: #60A5FA;
+    animation: globe-spin 0.75s linear infinite;
+    flex-shrink: 0;
+  }
+  @keyframes globe-spin {
+    to { transform: rotate(360deg); }
+  }
 </style>
 <script
   src="https://unpkg.com/globe.gl@2.43.0/dist/globe.gl.min.js"
@@ -116,15 +165,127 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
 <body>
 <div id="globeViz"></div>
 <div id="loading" class="loading-text">지구본 불러오는 중…</div>
+<div id="styleLoading" class="style-loading" aria-live="polite">
+  <div class="style-loading-pill">
+    <span class="spinner"></span>
+    <span id="styleLoadingText">지도 전환 중…</span>
+  </div>
+</div>
 <script>
 (function () {
   var DEG = Math.PI / 180;
   var RAD = 180 / Math.PI;
   var currentState = ${initialJson};
+  var currentMapStyle = currentState && currentState.mapStyle === 'satellite' ? 'satellite' : 'dark';
+  var styleSwitchToken = 0;
+  var styleSettleTimer = null;
+  var styleMaxTimer = null;
+  var styleLoadingSince = 0;
   var lastRouteKey = null;
   var globe = null;
   var resizeObs = null;
   var initAttempts = 0;
+
+  var styleLoadingEl = document.getElementById('styleLoading');
+  var styleLoadingTextEl = document.getElementById('styleLoadingText');
+
+  function clearStyleTimers() {
+    if (styleSettleTimer) {
+      clearTimeout(styleSettleTimer);
+      styleSettleTimer = null;
+    }
+    if (styleMaxTimer) {
+      clearTimeout(styleMaxTimer);
+      styleMaxTimer = null;
+    }
+  }
+
+  function hideStyleLoading(token) {
+    if (token !== styleSwitchToken) return;
+    clearStyleTimers();
+    if (styleLoadingEl) {
+      styleLoadingEl.className = 'style-loading';
+    }
+  }
+
+  function scheduleStyleHide(token, delayMs) {
+    if (token !== styleSwitchToken) return;
+    if (styleSettleTimer) clearTimeout(styleSettleTimer);
+    var elapsed = Date.now() - styleLoadingSince;
+    var wait = Math.max(delayMs, 420 - elapsed);
+    styleSettleTimer = setTimeout(function () {
+      hideStyleLoading(token);
+    }, wait);
+  }
+
+  function showStyleLoading(style, token) {
+    clearStyleTimers();
+    styleLoadingSince = Date.now();
+    if (styleLoadingTextEl) {
+      styleLoadingTextEl.textContent = style === 'satellite' ? '위성 지도 불러오는 중…' : '다크 지도 불러오는 중…';
+    }
+    if (styleLoadingEl) {
+      styleLoadingEl.className = 'style-loading visible';
+    }
+    styleMaxTimer = setTimeout(function () {
+      hideStyleLoading(token);
+    }, 1800);
+  }
+
+  function buildTileUrl(style, token) {
+    var baseFn = style === 'satellite'
+      ? function (x, y, l) {
+          return 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/' + l + '/' + y + '/' + x;
+        }
+      : function (x, y, l) {
+          return 'https://services.arcgisonline.com/arcgis/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/' + l + '/' + y + '/' + x;
+        };
+    return function (x, y, l) {
+      if (token && token === styleSwitchToken && styleLoadingEl && styleLoadingEl.className.indexOf('visible') !== -1) {
+        scheduleStyleHide(token, 420);
+      }
+      return baseFn(x, y, l);
+    };
+  }
+
+  function applyMapStyle(style) {
+    var container = document.getElementById('globeViz');
+    if (!container || !window.Globe) return;
+    currentMapStyle = style === 'satellite' ? 'satellite' : 'dark';
+    var token = ++styleSwitchToken;
+    showStyleLoading(currentMapStyle, token);
+
+    var savedPov = null;
+    if (globe && typeof globe.pointOfView === 'function') {
+      var pov = globe.pointOfView();
+      if (pov && isFinite(pov.lat) && isFinite(pov.lng) && isFinite(pov.altitude)) {
+        savedPov = { lat: pov.lat, lng: pov.lng, altitude: pov.altitude };
+      }
+    }
+
+    // 이미 확대된 상태에서도 three-globe 타일 캐시·LOD가 남지 않도록
+    // 현재 카메라 시점(savedPov)을 유지한 채 Globe 인스턴스를 깔끔하게 재생성한다.
+    window.requestAnimationFrame(function () {
+      if (token !== styleSwitchToken) return;
+      if (globe) {
+        try {
+          if (typeof globe.globeTileEngineClearCache === 'function') {
+            globe.globeTileEngineClearCache();
+          }
+          if (typeof globe._destructor === 'function') {
+            globe._destructor();
+          }
+        } catch (_e) {
+          // ignore cleanup error
+        }
+        globe = null;
+      }
+      lastRouteKey = null;
+      container.innerHTML = '';
+      mountGlobe(container, savedPov, token);
+      scheduleStyleHide(token, 550);
+    });
+  }
 
   // 매 초마다 DOM/SVG 요소를 새로 만들지 않고 재사용한다.
   var fromTagEl = document.createElement('div');
@@ -214,10 +375,16 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
     return { lat: mid.lat, lng: mid.lng, altitude: altitude };
   }
 
-  function renderState(st, focusCamera) {
+  function renderState(st, focusCamera, preservePov) {
     if (!st || typeof st !== 'object') return;
     currentState = st;
     if (!globe) return;
+
+    var nextStyle = st.mapStyle === 'satellite' ? 'satellite' : 'dark';
+    if (nextStyle !== currentMapStyle) {
+      applyMapStyle(nextStyle);
+      return;
+    }
 
     var t = Math.max(0, Math.min(1, Number(st.progress) || 0));
     var fromLat = Number(st.fromLat) || 0;
@@ -293,7 +460,9 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
     markerItems[2].alt = planeAlt;
     globe.htmlElementsData(markerItems.slice());
 
-    if (focusCamera || routeChanged) {
+    if (preservePov) {
+      globe.pointOfView(preservePov, 0);
+    } else if (focusCamera || routeChanged) {
       globe.pointOfView(routeView(st), focusCamera ? 650 : 0);
     }
   }
@@ -304,6 +473,56 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
       loading.textContent = '오프라인 상태에서는 3D 지구본을 불러올 수 없어요.';
       loading.style.opacity = '1';
     }
+  }
+
+  function mountGlobe(container, preservePov, token) {
+    globe = window.Globe()(container)
+      .backgroundColor('#060911')
+      .showAtmosphere(true)
+      .atmosphereColor(currentMapStyle === 'satellite' ? '#60A5FA' : '#3B82F6')
+      .atmosphereAltitude(0.16)
+      .arcColor('color')
+      .arcAltitude('altitude')
+      .arcStroke('stroke')
+      .arcDashLength('dashLen')
+      .arcDashGap('dashGap')
+      .arcDashAnimateTime('dashAnim')
+      .pointColor('color')
+      .pointAltitude(0.008)
+      .pointRadius('radius')
+      .htmlLat('lat')
+      .htmlLng('lng')
+      .htmlAltitude('alt')
+      .htmlElement(getMarkerElement)
+      .width(container.clientWidth || window.innerWidth)
+      .height(container.clientHeight || window.innerHeight);
+
+    if (typeof globe.globeTileEngineUrl === 'function') {
+      globe.globeTileEngineUrl(buildTileUrl(currentMapStyle, token));
+      if (typeof globe.globeTileEngineMaxZoom === 'function') {
+        globe.globeTileEngineMaxZoom(16);
+      }
+    } else {
+      globe.globeImageUrl('https://unpkg.com/three-globe@2.41.12/example/img/earth-night.jpg');
+    }
+
+    if (typeof globe.renderer === 'function') {
+      var renderer = globe.renderer();
+      if (renderer && typeof renderer.setPixelRatio === 'function') {
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      }
+    }
+
+    var controls = globe.controls();
+    controls.enableZoom = true;
+    controls.enableRotate = true;
+    controls.enablePan = false;
+    controls.zoomSpeed = 0.9;
+    controls.rotateSpeed = 0.65;
+    controls.minDistance = 104;
+    controls.maxDistance = 420;
+
+    renderState(currentState, !preservePov, preservePov);
   }
 
   function init() {
@@ -322,42 +541,10 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
       return;
     }
 
-    globe = window.Globe()(container)
-      .backgroundColor('#060911')
-      .globeImageUrl('https://unpkg.com/three-globe@2.41.12/example/img/earth-night.jpg')
-      .bumpImageUrl('https://unpkg.com/three-globe@2.41.12/example/img/earth-topology.png')
-      .showAtmosphere(true)
-      .atmosphereColor('#3B82F6')
-      .atmosphereAltitude(0.16)
-      .arcColor('color')
-      .arcAltitude('altitude')
-      .arcStroke('stroke')
-      .arcDashLength('dashLen')
-      .arcDashGap('dashGap')
-      .arcDashAnimateTime('dashAnim')
-      .pointColor('color')
-      .pointAltitude(0.008)
-      .pointRadius('radius')
-      .htmlLat('lat')
-      .htmlLng('lng')
-      .htmlAltitude('alt')
-      .htmlElement(getMarkerElement)
-      .width(container.clientWidth || window.innerWidth)
-      .height(container.clientHeight || window.innerHeight);
-
-    var controls = globe.controls();
-    controls.enableZoom = true;
-    controls.enableRotate = true;
-    controls.enablePan = false;
-    controls.zoomSpeed = 0.9;
-    controls.rotateSpeed = 0.65;
-    controls.minDistance = 115;
-    controls.maxDistance = 420;
+    mountGlobe(container, null, 0);
 
     var loading = document.getElementById('loading');
     if (loading) loading.style.opacity = '0';
-
-    renderState(currentState, true);
 
     function syncSize() {
       if (!globe) return;
@@ -374,6 +561,37 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
       resizeObs = new window.ResizeObserver(syncSize);
       resizeObs.observe(container);
     }
+
+    // 노트북 트랙패드 핀치 줌(ctrlKey+wheel) 및 두 손가락 스크롤 부드러운 확대/축소 지원
+    container.addEventListener('wheel', function (e) {
+      if (!globe) return;
+      if (e.ctrlKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        var dy = Math.max(-120, Math.min(120, e.deltaY));
+        var factor = Math.exp(dy * 0.012);
+        var pov = globe.pointOfView();
+        var nextAlt = Math.max(0.05, Math.min(3.0, pov.altitude * factor));
+        globe.pointOfView({ lat: pov.lat, lng: pov.lng, altitude: nextAlt }, 0);
+      }
+    }, { passive: false, capture: true });
+
+    var lastGestureScale = 1;
+    container.addEventListener('gesturestart', function (e) {
+      e.preventDefault();
+      lastGestureScale = 1;
+    }, { passive: false });
+    container.addEventListener('gesturechange', function (e) {
+      if (!globe) return;
+      e.preventDefault();
+      if (typeof e.scale === 'number' && e.scale > 0) {
+        var ratio = lastGestureScale / e.scale;
+        lastGestureScale = e.scale;
+        var pov = globe.pointOfView();
+        var nextAlt = Math.max(0.05, Math.min(3.0, pov.altitude * ratio));
+        globe.pointOfView({ lat: pov.lat, lng: pov.lng, altitude: nextAlt }, 0);
+      }
+    }, { passive: false });
   }
 
   window.updateFlight = function (next) {
@@ -386,7 +604,7 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
   window.zoomGlobe = function (factor) {
     if (!globe || typeof factor !== 'number' || !isFinite(factor)) return;
     var pov = globe.pointOfView();
-    var nextAlt = Math.max(0.2, Math.min(3.0, pov.altitude * factor));
+    var nextAlt = Math.max(0.05, Math.min(3.0, pov.altitude * factor));
     globe.pointOfView({ lat: pov.lat, lng: pov.lng, altitude: nextAlt }, 280);
   };
 
@@ -414,6 +632,7 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
   document.addEventListener('message', handleIncomingMessage);
 
   window.addEventListener('pagehide', function () {
+    clearStyleTimers();
     if (resizeObs) {
       resizeObs.disconnect();
       resizeObs = null;

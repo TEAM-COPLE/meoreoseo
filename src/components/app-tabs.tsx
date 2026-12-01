@@ -8,7 +8,7 @@ import {
     Wallet,
     type LucideIcon,
 } from "lucide-react-native";
-import { useEffect, useState, type ComponentType } from "react";
+import { useEffect, useMemo, useState, type ComponentType } from "react";
 import {
     Platform,
     Pressable,
@@ -40,7 +40,8 @@ import { SafeBoundary } from "@/components/safe-boundary";
 import { ThemedText } from "@/components/themed-text";
 import { Colors, Radius, Spacing } from "@/constants/theme";
 import { useColorScheme } from "@/hooks/use-theme";
-import { indexOfSwipeRoute, useIsSwipeLocked } from "@/lib/swipe-navigation";
+import { useIsSwipeLocked } from "@/lib/swipe-navigation";
+import { useTabPreferences } from "@/lib/tab-preferences";
 
 type TabDefinition = {
   path: "/" | "/todos" | "/calendar" | "/study" | "/notes" | "/money";
@@ -88,7 +89,6 @@ const TABS: readonly TabDefinition[] = [
   },
 ];
 
-const TAB_COUNT = TABS.length;
 const DOCK_HEIGHT = 62;
 const DOCK_PADDING = 6;
 
@@ -103,16 +103,26 @@ export default function AppTabs() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const swipeLocked = useIsSwipeLocked();
+  const { hiddenTabs } = useTabPreferences();
 
-  const initialRouteIndex = Math.max(0, indexOfSwipeRoute(pathname));
+  const visibleTabs = useMemo(
+    () => TABS.filter((t) => t.path === "/" || !hiddenTabs.has(t.path)),
+    [hiddenTabs],
+  );
+  const tabCount = visibleTabs.length;
+
+  const initialRouteIndex = Math.max(
+    0,
+    visibleTabs.findIndex((t) => t.path === pathname),
+  );
   const [prevPathname, setPrevPathname] = useState(pathname);
   const [activeIndex, setActiveIndex] = useState(initialRouteIndex);
   const [mountedIndices, setMountedIndices] = useState<ReadonlySet<number>>(
     () =>
       new Set([
         initialRouteIndex,
-        (initialRouteIndex - 1 + TAB_COUNT) % TAB_COUNT,
-        (initialRouteIndex + 1) % TAB_COUNT,
+        (initialRouteIndex - 1 + tabCount) % tabCount,
+        (initialRouteIndex + 1) % tabCount,
       ]),
   );
   const [dockWidth, setDockWidth] = useState(0);
@@ -120,17 +130,29 @@ export default function AppTabs() {
   const dragX = useSharedValue(0);
   const isAnimating = useSharedValue(false);
 
+  // 탭 숨김 변경으로 현재 인덱스가 범위를 벗어나면 오늘(0) 탭으로 안전하게 보정한다.
+  const safeActiveIndex = activeIndex >= tabCount ? 0 : activeIndex;
+
+  useEffect(() => {
+    if (activeIndex >= tabCount) {
+      activeIdxSV.set(0);
+      dragX.set(0);
+      isAnimating.set(false);
+    }
+  }, [activeIndex, activeIdxSV, dragX, isAnimating, tabCount]);
+
   // 현재 탭과 양옆 인접 탭만 미리 마운트해 첫 구동 시 불필요한 탭 렌더링·쿼리를 줄이고, 한 번 연 탭은 유지한다.
   function activateTab(nextIdx: number) {
-    setActiveIndex(nextIdx);
-    const prevIdx = (nextIdx - 1 + TAB_COUNT) % TAB_COUNT;
-    const adjIdx = (nextIdx + 1) % TAB_COUNT;
+    const safeIdx = Math.max(0, Math.min(tabCount - 1, nextIdx));
+    setActiveIndex(safeIdx);
+    const prevIdx = (safeIdx - 1 + tabCount) % tabCount;
+    const adjIdx = (safeIdx + 1) % tabCount;
     setMountedIndices((prev) => {
-      if (prev.has(nextIdx) && prev.has(prevIdx) && prev.has(adjIdx)) {
+      if (prev.has(safeIdx) && prev.has(prevIdx) && prev.has(adjIdx)) {
         return prev;
       }
       const next = new Set(prev);
-      next.add(nextIdx);
+      next.add(safeIdx);
       next.add(prevIdx);
       next.add(adjIdx);
       return next;
@@ -139,7 +161,7 @@ export default function AppTabs() {
 
   if (pathname !== prevPathname) {
     setPrevPathname(pathname);
-    const routeIdx = indexOfSwipeRoute(pathname);
+    const routeIdx = visibleTabs.findIndex((t) => t.path === pathname);
     if (routeIdx !== -1) {
       activateTab(routeIdx);
     }
@@ -147,18 +169,19 @@ export default function AppTabs() {
 
   // 위젯 딥링크 등 외부 경로 이동 시 애니메이션 상태를 맞춘다.
   useEffect(() => {
-    const routeIdx = indexOfSwipeRoute(pathname);
+    const routeIdx = visibleTabs.findIndex((t) => t.path === pathname);
     if (routeIdx === -1) return;
     activeIdxSV.set(routeIdx);
     dragX.set(0);
     isAnimating.set(false);
-  }, [activeIdxSV, dragX, isAnimating, pathname]);
+  }, [activeIdxSV, dragX, isAnimating, pathname, visibleTabs]);
 
   function handleTabPress(targetIndex: number) {
-    if (targetIndex === activeIndex || isAnimating.get()) return;
-    let step = targetIndex - activeIndex;
-    if (step > 2) step -= TAB_COUNT;
-    if (step < -2) step += TAB_COUNT;
+    if (targetIndex === safeActiveIndex || isAnimating.get()) return;
+    let step = targetIndex - safeActiveIndex;
+    const half = Math.floor(tabCount / 2);
+    if (step > half) step -= tabCount;
+    if (step < -half) step += tabCount;
 
     // 탭을 누르는 즉시 하단바 활성 상태를 먼저 바꿔 딜레이를 없앤다.
     activateTab(targetIndex);
@@ -195,7 +218,7 @@ export default function AppTabs() {
         Math.abs(event.translationX) > 16
       ) {
         const step = projected < 0 ? 1 : -1;
-        const nextIdx = (activeIdxSV.get() + step + TAB_COUNT) % TAB_COUNT;
+        const nextIdx = (activeIdxSV.get() + step + tabCount) % tabCount;
         // 손을 떼는 즉시 하단바 아이콘/라벨을 전환해 딜레이 없이 반응하게 한다.
         runOnJS(activateTab)(nextIdx);
         isAnimating.set(true);
@@ -235,7 +258,7 @@ export default function AppTabs() {
 
   const slotWidth =
     dockWidth > DOCK_PADDING * 2
-      ? (dockWidth - DOCK_PADDING * 2) / TAB_COUNT
+      ? (dockWidth - DOCK_PADDING * 2) / tabCount
       : 0;
 
   const indicatorAnimatedStyle = useAnimatedStyle(() => {
@@ -258,7 +281,7 @@ export default function AppTabs() {
           : interpolate(
               t,
               [0.5, 1],
-              [0, DOCK_PADDING + (TAB_COUNT - 1) * slotWidth],
+              [0, DOCK_PADDING + (tabCount - 1) * slotWidth],
               Extrapolation.CLAMP,
             );
       const pillWidth =
@@ -286,8 +309,8 @@ export default function AppTabs() {
     }
 
     // 가계부(4) -> 오늘(0) 경계: 4에서 전체 하단바(tintSoft)로 넓어졌다가 오늘(0)로 모인다.
-    if (rawProgress > TAB_COUNT - 1) {
-      const t = Math.min(1, Math.max(0, rawProgress - (TAB_COUNT - 1)));
+    if (rawProgress > tabCount - 1) {
+      const t = Math.min(1, Math.max(0, rawProgress - (tabCount - 1)));
       const fullFactor = t <= 0.5 ? t * 2 : (1 - t) * 2;
       const inset = interpolate(
         fullFactor,
@@ -300,7 +323,7 @@ export default function AppTabs() {
           ? interpolate(
               t,
               [0, 0.5],
-              [DOCK_PADDING + (TAB_COUNT - 1) * slotWidth, 0],
+              [DOCK_PADDING + (tabCount - 1) * slotWidth, 0],
               Extrapolation.CLAMP,
             )
           : interpolate(t, [0.5, 1], [0, DOCK_PADDING], Extrapolation.CLAMP);
@@ -344,19 +367,20 @@ export default function AppTabs() {
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <GestureDetector gesture={panGesture}>
         <View style={styles.pager}>
-          {TABS.map((tab, index) => {
+          {visibleTabs.map((tab, index) => {
             const ScreenComponent = tab.Component;
-            const prevIdx = (activeIndex - 1 + TAB_COUNT) % TAB_COUNT;
-            const nextIdx = (activeIndex + 1) % TAB_COUNT;
+            const prevIdx = (safeActiveIndex - 1 + tabCount) % tabCount;
+            const nextIdx = (safeActiveIndex + 1) % tabCount;
             const shouldMount =
               mountedIndices.has(index) ||
-              index === activeIndex ||
+              index === safeActiveIndex ||
               index === prevIdx ||
               index === nextIdx;
             return (
               <PagerPage
                 key={tab.path}
                 index={index}
+                tabCount={tabCount}
                 activeIdxSV={activeIdxSV}
                 dragX={dragX}
                 width={width}
@@ -403,8 +427,8 @@ export default function AppTabs() {
             />
           </View>
 
-          {TABS.map((tab, index) => {
-            const selected = index === activeIndex;
+          {visibleTabs.map((tab, index) => {
+            const selected = index === safeActiveIndex;
             const activeColor = scheme === "dark" ? "#FFFFFF" : colors.tint;
             const TabIcon = tab.Icon;
             return (
@@ -450,12 +474,14 @@ export default function AppTabs() {
 
 function PagerPage({
   index,
+  tabCount,
   activeIdxSV,
   dragX,
   width,
   children,
 }: {
   index: number;
+  tabCount: number;
   activeIdxSV: SharedValue<number>;
   dragX: SharedValue<number>;
   width: number;
@@ -464,8 +490,9 @@ function PagerPage({
   const animatedStyle = useAnimatedStyle(() => {
     const active = activeIdxSV.get();
     let delta = index - active;
-    if (delta > 2) delta -= TAB_COUNT;
-    if (delta < -2) delta += TAB_COUNT;
+    const half = Math.floor(tabCount / 2);
+    if (delta > half) delta -= tabCount;
+    if (delta < -half) delta += tabCount;
     return {
       transform: [{ translateX: delta * width + dragX.get() }],
     };

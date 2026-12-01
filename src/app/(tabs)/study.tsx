@@ -1,11 +1,17 @@
+import { router, useLocalSearchParams } from 'expo-router';
 import { BarChart3, Timer, Trophy, User, Users } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { StudyGroupsPanel } from '@/components/study/groups-panel';
 import { StudyProfileForm } from '@/components/study/profile-form';
 import { StudyRankingPanel } from '@/components/study/ranking-panel';
 import { StudyRecordsPanel } from '@/components/study/records-panel';
+import {
+  openFlightTimerModal,
+  openSpaceTimerModal,
+  openSubwayTimerModal,
+} from '@/components/study/study-modal-host';
 import { StudyTimerPanel } from '@/components/study/timer-panel';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
@@ -34,9 +40,19 @@ const SECTIONS = [
  */
 export default function StudyScreen() {
   const { session } = useAuth();
+  const { launch } = useLocalSearchParams<{ launch?: string }>();
   const profile = useStudyProfile();
   const [section, setSection] = useState<Section>('timer');
   const [editingProfile, setEditingProfile] = useState(false);
+
+  // 위젯 등 외부 딥링크(?launch=flight|subway|space)로 진입 시 해당 테마 타이머 모달을 즉시 연다.
+  useEffect(() => {
+    if (!launch) return;
+    if (launch === 'flight') openFlightTimerModal();
+    else if (launch === 'subway') openSubwayTimerModal();
+    else if (launch === 'space') openSpaceTimerModal();
+    router.setParams({ launch: undefined });
+  }, [launch]);
 
   const isSocialSection = section === 'groups' || section === 'ranking';
   const needsLogin = isSocialSection && !session;

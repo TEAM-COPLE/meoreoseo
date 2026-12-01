@@ -53,7 +53,8 @@ export const FlightGlobe = forwardRef<FlightGlobeHandle, Props>(function FlightG
 
   const pushState = useCallback((target: FlightGlobeState, force = false) => {
     const quantizedProgress = Math.round(target.progress * 2000) / 2000;
-    const sig = `${target.routeId}:${target.arrived ? 1 : 0}:${target.running ? 1 : 0}:${quantizedProgress}`;
+    const mapStyle = target.mapStyle ?? 'dark';
+    const sig = `${target.routeId}:${target.arrived ? 1 : 0}:${target.running ? 1 : 0}:${mapStyle}:${quantizedProgress}`;
     if (!force && sig === lastSentSigRef.current) return;
     lastSentSigRef.current = sig;
     const payload = safeJsonForScript({ ...target, progress: quantizedProgress });

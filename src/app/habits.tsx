@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { FormModal } from '@/components/ui/form-modal';
 import { Card, ListStatus, Screen } from '@/components/ui/screen';
+import { Segmented } from '@/components/ui/segmented';
 import { SelectionBar, SelectionHeaderActions, SelectionIndicator } from '@/components/ui/selection-bar';
 import { TextField } from '@/components/ui/text-field';
 import { Radius, Spacing } from '@/constants/theme';
@@ -189,6 +190,17 @@ export default function HabitsScreen() {
           />
         ) : undefined
       }>
+      <Segmented
+        options={[
+          { value: 'routines', label: '하루 루틴 (시간표)' },
+          { value: 'habits', label: '습관 (스트릭·횟수)' },
+        ]}
+        value="habits"
+        onChange={(next) => {
+          if (next === 'routines') router.replace('/routines');
+        }}
+      />
+
       {deleteError ? (
         <ThemedText type="small" themeColor="danger">
           {deleteError}

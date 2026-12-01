@@ -11,9 +11,8 @@ import {
   TrainFront,
   X,
 } from 'lucide-react-native';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -22,12 +21,12 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import { formatClock, formatDuration } from '@/lib/study';
+import { vibrateTimer } from '@/lib/timer-haptics';
 
 import { ArrivalOverlay } from './arrival-overlay';
 import { FadeSlideIn } from './common';
@@ -40,6 +39,7 @@ import {
   SUBWAY_LINES,
   withEuro,
 } from './subway-data';
+import { ThemeModalShell } from './theme-modal-shell';
 
 type Props = {
   visible: boolean;
@@ -73,7 +73,6 @@ export function SubwayTimerModal({
 }: Props) {
   const theme = useTheme();
   const { resolvedScheme } = useThemeMode();
-  const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
 
   const [startStation, setStartStation] = useState('서울역');
@@ -87,7 +86,7 @@ export function SubwayTimerModal({
   const [dismissedArrivalKey, setDismissedArrivalKey] = useState<string | null>(null);
   const [openedAt] = useState(() => Date.now());
 
-  const isLandscape = landscapeOverride ?? width > height;
+  const isLandscape = landscapeOverride ?? (width >= 900 || width > height);
 
   // 지하철 타이머가 열려 있는 동안 가로 회전을 허용하고, 닫으면 다시 세로로 되돌린다.
   useEffect(() => {
@@ -131,6 +130,13 @@ export function SubwayTimerModal({
   const percent = Math.min(100, Math.round(progress * 100));
   const arrivalKey = `${startedAt ?? 0}:${startStation}:${endStation}`;
   const showArrivalOverlay = arrived && dismissedArrivalKey !== arrivalKey;
+  const vibratedArrivalRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!arrived || vibratedArrivalRef.current === arrivalKey) return;
+    vibratedArrivalRef.current = arrivalKey;
+    vibrateTimer('complete');
+  }, [arrived, arrivalKey]);
 
   // 현재 경과 시간 기준으로 어느 역에 위치해 있는지 계산
   const currentIndex = useMemo(() => {
@@ -935,7 +941,14 @@ export function SubwayTimerModal({
       <Pressable
         accessibilityRole="button"
         disabled={busy || !path}
-        onPress={running ? onStop : onStart}
+        onPress={() => {
+          vibrateTimer(running ? 'stop' : 'start');
+          if (running) {
+            onStop();
+          } else {
+            onStart();
+          }
+        }}
         style={({ pressed }) => [
           styles.actionBtn,
           {
@@ -986,130 +999,87 @@ export function SubwayTimerModal({
     onStart,
   ]);
 
-  return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      presentationStyle="fullScreen"
-      supportedOrientations={['portrait', 'landscape', 'landscape-left', 'landscape-right']}
-      onRequestClose={onClose}>
-      <View
-        style={[
-          styles.root,
+  const toolbarNode = (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={showAnnouncement ? '안내방송 숨기기' : '안내방송 보이기'}
+        accessibilityState={{ selected: showAnnouncement }}
+        hitSlop={6}
+        onPress={() => setShowAnnouncement((prev) => !prev)}
+        style={({ pressed }) => [
+          styles.topPillBtn,
           {
-            backgroundColor: theme.background,
-            paddingTop: insets.top + Spacing.two,
-            paddingBottom: insets.bottom + Spacing.two,
-            paddingLeft: insets.left,
-            paddingRight: insets.right,
+            backgroundColor: showAnnouncement ? theme.tint : theme.backgroundElement,
+            borderColor: showAnnouncement ? theme.tint : theme.border,
+            opacity: pressed ? 0.75 : 1,
           },
         ]}>
-        {/* 상단 바 */}
-        <View style={styles.topBar}>
-          <View style={styles.topTitleRow}>
-            <TrainFront size={18} color={theme.text} strokeWidth={2} />
-            <ThemedText type="default" style={styles.topTitle}>
-              지하철 타이머
-            </ThemedText>
-          </View>
+        <Radio
+          size={13}
+          color={showAnnouncement ? theme.onTint : theme.textSecondary}
+          strokeWidth={2}
+        />
+        <ThemedText
+          type="smallBold"
+          style={{
+            color: showAnnouncement ? theme.onTint : theme.text,
+            fontSize: 12,
+          }}>
+          {showAnnouncement ? '안내방송 ON' : '안내방송 OFF'}
+        </ThemedText>
+      </Pressable>
 
-          <View style={styles.topBarActions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={showAnnouncement ? '안내방송 숨기기' : '안내방송 보이기'}
-              accessibilityState={{ selected: showAnnouncement }}
-              hitSlop={6}
-              onPress={() => setShowAnnouncement((prev) => !prev)}
-              style={({ pressed }) => [
-                styles.topPillBtn,
-                {
-                  backgroundColor: showAnnouncement
-                    ? theme.tint
-                    : theme.backgroundElement,
-                  borderColor: showAnnouncement ? theme.tint : theme.border,
-                  opacity: pressed ? 0.75 : 1,
-                },
-              ]}>
-              <Radio
-                size={13}
-                color={showAnnouncement ? theme.onTint : theme.textSecondary}
-                strokeWidth={2}
-              />
-              <ThemedText
-                type="smallBold"
-                style={{
-                  color: showAnnouncement ? theme.onTint : theme.text,
-                  fontSize: 12,
-                }}>
-                {showAnnouncement ? '안내방송 ON' : '안내방송 OFF'}
-              </ThemedText>
-            </Pressable>
+      {Platform.OS !== 'web' ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={isLandscape ? '세로 모드로 전환' : '가로 모드로 전환'}
+          hitSlop={6}
+          onPress={handleToggleOrientation}
+          style={({ pressed }) => [
+            styles.topPillBtn,
+            {
+              backgroundColor: theme.backgroundElement,
+              borderColor: theme.border,
+              opacity: pressed ? 0.75 : 1,
+            },
+          ]}>
+          {isLandscape ? (
+            <Rows2 size={13} color={theme.textSecondary} strokeWidth={2} />
+          ) : (
+            <Columns2 size={13} color={theme.textSecondary} strokeWidth={2} />
+          )}
+          <ThemedText type="smallBold" style={{ fontSize: 12 }}>
+            {isLandscape ? '세로' : '가로'}
+          </ThemedText>
+        </Pressable>
+      ) : null}
+    </>
+  );
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={isLandscape ? '세로 모드로 전환' : '가로 모드로 전환'}
-              hitSlop={6}
-              onPress={handleToggleOrientation}
-              style={({ pressed }) => [
-                styles.topPillBtn,
-                {
-                  backgroundColor: theme.backgroundElement,
-                  borderColor: theme.border,
-                  opacity: pressed ? 0.75 : 1,
-                },
-              ]}>
-              {isLandscape ? (
-                <Rows2 size={13} color={theme.textSecondary} strokeWidth={2} />
-              ) : (
-                <Columns2 size={13} color={theme.textSecondary} strokeWidth={2} />
-              )}
-              <ThemedText type="smallBold" style={{ fontSize: 12 }}>
-                {isLandscape ? '세로' : '가로'}
-              </ThemedText>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="지하철 타이머 닫기"
-              hitSlop={10}
-              onPress={onClose}
-              style={({ pressed }) => [
-                styles.closeBtn,
-                { backgroundColor: theme.backgroundSelected, opacity: pressed ? 0.7 : 1 },
-              ]}>
-              <X size={18} color={theme.text} strokeWidth={2} />
-            </Pressable>
-          </View>
-        </View>
-
-        {isLandscape ? (
-          /* 가로 모드: 왼쪽 LCD 전광판·안내방송, 오른쪽 역 선택·출발 제어 */
-          <View style={styles.landscapeBody}>
-            <ScrollView
-              style={styles.landscapeMainPane}
-              contentContainerStyle={styles.landscapePaneContent}
-              showsVerticalScrollIndicator={false}>
-              {lcdDisplaySection}
-            </ScrollView>
-            <ScrollView
-              style={styles.landscapeSidePane}
-              contentContainerStyle={styles.landscapePaneContent}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}>
-              {controlsSection}
-            </ScrollView>
-          </View>
-        ) : (
-          /* 세로 모드 */
-          <ScrollView
-            contentContainerStyle={styles.scrollContent}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}>
-            {lcdDisplaySection}
-            {controlsSection}
-          </ScrollView>
-        )}
-
+  return (
+    <ThemeModalShell
+      visible={visible}
+      title="지하철 타이머"
+      Icon={TrainFront}
+      toolbar={toolbarNode}
+      wide={isLandscape}
+      leftPane={
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={styles.landscapePaneContent}
+          showsVerticalScrollIndicator={false}>
+          {lcdDisplaySection}
+        </ScrollView>
+      }
+      rightPane={controlsSection}
+      portraitBody={
+        <>
+          {lcdDisplaySection}
+          {controlsSection}
+        </>
+      }
+      overlays={
         <ArrivalOverlay
           visible={showArrivalOverlay}
           backgroundColor={destinationLineColor}
@@ -1123,8 +1093,9 @@ export function SubwayTimerModal({
           }}
           onDismiss={() => setDismissedArrivalKey(arrivalKey)}
         />
-      </View>
-    </Modal>
+      }
+      onClose={onClose}
+    />
   );
 }
 
