@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
+import { ConfirmOverlaySlot } from '@/components/ui/confirm-modal';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -35,6 +36,8 @@ type Props = {
   portraitBody: ReactNode;
   /** 모달 위 오버레이들 (카운트다운, 도착 축하, 오디오 팝업 등) */
   overlays?: ReactNode;
+  /** 시스템 뒤로가기(Android 백 버튼·제스처) 처리. 미지정 시 onClose 호출 */
+  onRequestClose?: () => void;
   onClose: () => void;
 };
 
@@ -55,6 +58,7 @@ export function ThemeModalShell({
   rightPane,
   portraitBody,
   overlays,
+  onRequestClose,
   onClose,
 }: Props) {
   const theme = useTheme();
@@ -69,7 +73,7 @@ export function ThemeModalShell({
       animationType="slide"
       presentationStyle="fullScreen"
       supportedOrientations={['portrait', 'landscape', 'landscape-left', 'landscape-right']}
-      onRequestClose={onClose}>
+      onRequestClose={onRequestClose ?? onClose}>
       <View
         style={[
           styles.root,
@@ -164,6 +168,7 @@ export function ThemeModalShell({
         )}
 
         {overlays}
+        <ConfirmOverlaySlot />
       </View>
     </Modal>
   );

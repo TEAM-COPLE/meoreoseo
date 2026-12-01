@@ -13,10 +13,13 @@ import {
   Rows2,
   Save,
   Sparkles,
+  Volume2,
+  VolumeX,
   Zap,
 } from 'lucide-react-native';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BackHandler,
   Platform,
   Pressable,
   StyleSheet,
@@ -25,6 +28,7 @@ import {
 } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { dismissActiveConfirm } from '@/components/ui/confirm-modal';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import { confirm } from '@/lib/format';
@@ -46,6 +50,7 @@ import { FadeSlideIn } from './common';
 import { SpaceSolar, type SpaceSolarHandle } from './space-solar';
 import type { SpaceCameraMode, SpaceSolarState } from './space-solar-html';
 import { ThemeModalShell } from './theme-modal-shell';
+import { useSpaceAudio, useSpaceAudioSettings } from './use-space-audio';
 
 const SECRET_TEST_ORDER: readonly PlanetId[] = [
   'mercury',
@@ -61,6 +66,20 @@ const SECRET_TEST_ORDER: readonly PlanetId[] = [
 const SECRET_TEST_SEQUENCE: readonly PlanetId[] = [...SECRET_TEST_ORDER, ...SECRET_TEST_ORDER];
 const TEST_MODE_SECONDS = 10;
 
+// 모달을 닫았다가 다시 열어도 테스트 모드 해금 여부를 유지한다.
+const persistedSpaceTestUi = {
+  testModeUnlocked: false,
+  testModeEnabled: false,
+};
+
+function setPersistedTestModeUnlocked(value: boolean) {
+  persistedSpaceTestUi.testModeUnlocked = value;
+}
+
+function setPersistedTestModeEnabled(value: boolean) {
+  persistedSpaceTestUi.testModeEnabled = value;
+}
+
 type Props = {
   visible: boolean;
   running: boolean;
@@ -69,8 +88,8 @@ type Props = {
   subjectName: string | null;
   subjectColor: string;
   busy?: boolean;
-  onStart: () => void;
-  onStop: () => void;
+  onStart: () => void | Promise<void>;
+  onStop: () => void | Promise<void>;
   onClose: () => void;
 };
 
@@ -131,12 +150,23 @@ export function SpaceTimerModal({
   const {
     store,
     setSelectedDestination,
+    setActiveSession,
     saveProgress,
     resetCurrentRoute,
     returnToEarthBase,
   } = useSpaceMissionStore();
-  const origin: PlanetId = store.currentBody;
-  const destination: PlanetId = store.selectedDestination;
+
+  // 진행 중인 비행 세션이 있으면 모달을 닫았다 다시 열거나 앱을 재시작해도 출발·도착 행성과 테스트 모드를 그대로 유지한다.
+  const activeSession =
+    running &&
+    store.activeSession &&
+    (store.activeSession.startedAt === null || store.activeSession.startedAt === startedAt)
+      ? store.activeSession
+      : null;
+  const origin: PlanetId = activeSession ? activeSession.origin : store.currentBody;
+  const destination: PlanetId = activeSession
+    ? activeSession.destination
+    : store.selectedDestination;
   const spec = useMemo(
     () => buildInterplanetaryRoute(origin, destination),
     [origin, destination],
@@ -154,17 +184,58 @@ export function SpaceTimerModal({
 
   const [cameraMode, setCameraMode] = useState<SpaceCameraMode>('ship');
   const [showComms, setShowComms] = useState(true);
+  const { settings: audioSettings, updateSettings: updateAudioSettings } = useSpaceAudioSettings();
   const [mapInteracting, setMapInteracting] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
+  const [exitGuardOpen, setExitGuardOpen] = useState(false);
+  const [closingWithFade, setClosingWithFade] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [lockedNotice, setLockedNotice] = useState<string | null>(null);
   const [dismissedArrivalKey, setDismissedArrivalKey] = useState<string | null>(null);
-  const [testModeUnlocked, setTestModeUnlocked] = useState(false);
-  const [testModeEnabled, setTestModeEnabled] = useState(false);
+  const [testModeUnlocked, setTestModeUnlocked] = useState(
+    () => persistedSpaceTestUi.testModeUnlocked,
+  );
+  const [testModeEnabled, setTestModeEnabled] = useState(
+    () => persistedSpaceTestUi.testModeEnabled,
+  );
   const secretStepRef = useRef(0);
+  const launchingRef = useRef(false);
+  const stoppingRef = useRef(false);
 
-  const effectiveTargetSeconds = testModeEnabled ? TEST_MODE_SECONDS : spec.targetSeconds;
-  const effectiveSavedSeconds = testModeEnabled ? 0 : saved.accumulatedSeconds;
+  const effectiveTestMode = activeSession ? activeSession.testMode : testModeEnabled;
+
+  useEffect(() => {
+    if (!running) {
+      if (!launchingRef.current && store.activeSession) {
+        setActiveSession(null);
+      }
+      stoppingRef.current = false;
+      return;
+    }
+    launchingRef.current = false;
+    const existing = store.activeSession;
+    if (existing && existing.startedAt === null && startedAt !== null) {
+      setActiveSession({ ...existing, startedAt });
+    } else if (!existing) {
+      setActiveSession({
+        startedAt,
+        origin: store.currentBody,
+        destination: store.selectedDestination,
+        testMode: testModeEnabled,
+      });
+    }
+  }, [
+    running,
+    startedAt,
+    store.activeSession,
+    store.currentBody,
+    store.selectedDestination,
+    testModeEnabled,
+    setActiveSession,
+  ]);
+
+  const effectiveTargetSeconds = effectiveTestMode ? TEST_MODE_SECONDS : spec.targetSeconds;
+  const effectiveSavedSeconds = effectiveTestMode ? 0 : saved.accumulatedSeconds;
   const sessionElapsed = running ? elapsedSeconds : 0;
   const totalMissionSeconds = Math.min(
     effectiveTargetSeconds,
@@ -184,6 +255,67 @@ export function SpaceTimerModal({
     vibrateTimer('complete');
   }, [running, arrived, arrivalKey]);
 
+  const { onMissionStart, onMissionStop } = useSpaceAudio({
+    visible,
+    running,
+    arrived,
+    remainingSeconds,
+    arrivalKey,
+    settings: audioSettings,
+  });
+
+  const handleBackRequest = useCallback(() => {
+    if (closingWithFade) return;
+    if (dismissActiveConfirm()) return;
+    if (exitGuardOpen) {
+      setExitGuardOpen(false);
+      return;
+    }
+    if (countdown !== null) {
+      setCountdown(null);
+      return;
+    }
+    if (showArrivalOverlay) {
+      setDismissedArrivalKey(arrivalKey);
+      return;
+    }
+    if (running) {
+      setExitGuardOpen(true);
+      return;
+    }
+    onClose();
+  }, [
+    closingWithFade,
+    exitGuardOpen,
+    countdown,
+    showArrivalOverlay,
+    arrivalKey,
+    running,
+    onClose,
+  ]);
+
+  // Android 하드웨어 뒤로가기 버튼·제스처 및 웹 ESC 키 대비책
+  useEffect(() => {
+    if (!visible) return;
+    if (Platform.OS === 'android') {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        handleBackRequest();
+        return true;
+      });
+      return () => sub.remove();
+    }
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        handleBackRequest();
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
+    }
+    return undefined;
+  }, [visible, handleBackRequest]);
+
   // 발사 카운트다운 타이머
   useEffect(() => {
     if (countdown === null) return;
@@ -191,7 +323,15 @@ export function SpaceTimerModal({
       const doneTimer = setTimeout(() => {
         setCountdown(null);
         vibrateTimer('complete');
-        onStart();
+        launchingRef.current = true;
+        setActiveSession({
+          startedAt: null,
+          origin: spec.origin,
+          destination: spec.destination,
+          testMode: testModeEnabled,
+        });
+        onMissionStart();
+        void onStart();
       }, 450);
       return () => clearTimeout(doneTimer);
     }
@@ -200,7 +340,7 @@ export function SpaceTimerModal({
       setCountdown((prev) => (prev !== null ? prev - 1 : null));
     }, 850);
     return () => clearTimeout(tick);
-  }, [countdown, onStart]);
+  }, [countdown, spec.origin, spec.destination, testModeEnabled, setActiveSession, onMissionStart, onStart]);
 
   const flownKm = Math.round(spec.distanceKm * progress);
   const remainingKm = Math.max(0, spec.distanceKm - flownKm);
@@ -210,8 +350,8 @@ export function SpaceTimerModal({
     const rounded = Math.round(days * 10) / 10;
     return Number.isInteger(rounded) ? `${rounded}일` : `약 ${rounded}일`;
   };
-  const targetDaysLabel = testModeEnabled ? '10초 테스트' : formatDaysLabel(spec.targetSeconds);
-  const remainingDaysLabel = testModeEnabled
+  const targetDaysLabel = effectiveTestMode ? '10초 테스트' : formatDaysLabel(spec.targetSeconds);
+  const remainingDaysLabel = effectiveTestMode
     ? `${remainingSeconds}초`
     : formatDaysLabel(remainingSeconds);
   const percentText =
@@ -358,6 +498,7 @@ export function SpaceTimerModal({
       secretStepRef.current += 1;
       if (secretStepRef.current >= SECRET_TEST_SEQUENCE.length) {
         secretStepRef.current = 0;
+        setPersistedTestModeUnlocked(true);
         setTestModeUnlocked(true);
         vibrateTimer('complete');
         setSaveNotice('⚡ 10초 도착 테스트 모드 버튼이 상단에 해금되었어요!');
@@ -367,12 +508,13 @@ export function SpaceTimerModal({
     }
   }
 
-  function handleSaveAndStop() {
-    if (!running || busy) return;
+  function handleSaveAndStop(afterFadeOut?: () => void) {
+    if (!running || busy || stoppingRef.current) return;
+    stoppingRef.current = true;
     const added = sessionElapsed;
     vibrateTimer('stop');
     if (added > 0) {
-      const saveAmount = testModeEnabled && arrived ? spec.targetSeconds : added;
+      const saveAmount = effectiveTestMode && arrived ? spec.targetSeconds : added;
       const { arrivedNow } = saveProgress(spec.origin, spec.destination, saveAmount);
       if (arrivedNow) {
         setSaveNotice(
@@ -388,7 +530,15 @@ export function SpaceTimerModal({
         );
       }
     }
-    onStop();
+    setActiveSession(null);
+    const fadeDone = new Promise<void>((resolve) => {
+      onMissionStop(resolve);
+    });
+    const stopDone = Promise.resolve(onStop());
+    void Promise.all([fadeDone, stopDone]).finally(() => {
+      stoppingRef.current = false;
+      afterFadeOut?.();
+    });
   }
 
   async function handleResetVoyage() {
@@ -625,7 +775,7 @@ export function SpaceTimerModal({
           <Pressable
             accessibilityRole="button"
             disabled={busy}
-            onPress={handleSaveAndStop}
+            onPress={() => handleSaveAndStop()}
             style={({ pressed }) => [
               styles.mainActionBtn,
               {
@@ -927,6 +1077,30 @@ export function SpaceTimerModal({
       })}
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel={audioSettings.enabled ? '우주선 소리 끄기' : '우주선 소리 켜기'}
+        accessibilityState={{ selected: audioSettings.enabled }}
+        onPress={() => updateAudioSettings({ enabled: !audioSettings.enabled })}
+        style={({ pressed }) => [
+          styles.topPillBtn,
+          {
+            backgroundColor: audioSettings.enabled ? theme.tint : theme.backgroundElement,
+            borderColor: audioSettings.enabled ? theme.tint : theme.border,
+            opacity: pressed ? 0.75 : 1,
+          },
+        ]}>
+        {audioSettings.enabled ? (
+          <Volume2 size={13} color={theme.onTint} strokeWidth={2} />
+        ) : (
+          <VolumeX size={13} color={theme.textSecondary} strokeWidth={2} />
+        )}
+        <ThemedText
+          type="smallBold"
+          style={{ color: audioSettings.enabled ? theme.onTint : theme.text, fontSize: 12 }}>
+          {audioSettings.enabled ? '소리 ON' : '소리 OFF'}
+        </ThemedText>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
         accessibilityState={{ selected: showComms }}
         onPress={() => setShowComms((prev) => !prev)}
         style={({ pressed }) => [
@@ -978,9 +1152,11 @@ export function SpaceTimerModal({
           accessibilityState={{ selected: testModeEnabled }}
           disabled={running}
           onPress={() => {
-            setTestModeEnabled((prev) => !prev);
+            const nextEnabled = !testModeEnabled;
+            setPersistedTestModeEnabled(nextEnabled);
+            setTestModeEnabled(nextEnabled);
             setSaveNotice(
-              !testModeEnabled
+              nextEnabled
                 ? '⚡ 테스트 모드 ON: 모든 행성에 10초 만에 도착합니다.'
                 : '테스트 모드를 끄고 현실 속도로 복귀했어요.',
             );
@@ -1046,20 +1222,26 @@ export function SpaceTimerModal({
             <View style={styles.countdownOverlay}>
               <View style={styles.countdownCard}>
                 <Rocket size={36} color="#38BDF8" strokeWidth={1.8} />
-                <ThemedText type="smallBold" style={{ color: '#93C5FD', letterSpacing: 1.5 }}>
+                <ThemedText
+                  type="smallBold"
+                  style={styles.countdownMissionLabel}>
                   {saved.accumulatedSeconds > 0
                     ? `${spec.missionCode} · 추진기 재점화`
                     : `${spec.missionCode} · 발사 시퀀스`}
                 </ThemedText>
-                <ThemedText type="default" style={styles.countdownNumber}>
+                <ThemedText
+                  type="default"
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  style={styles.countdownNumber}>
                   {countdown > 0 ? `T - ${countdown}` : saved.accumulatedSeconds > 0 ? 'IGNITION!' : 'LIFTOFF!'}
                 </ThemedText>
                 {countdownCallout ? (
-                  <View style={{ alignItems: 'center', gap: 4 }}>
-                    <ThemedText type="smallBold" style={{ color: '#38BDF8', fontSize: 11, letterSpacing: 1 }}>
+                  <View style={styles.countdownCalloutWrap}>
+                    <ThemedText type="smallBold" style={styles.countdownCallsign}>
                       {countdownCallout.callsign}
                     </ThemedText>
-                    <ThemedText type="small" style={{ color: 'rgba(255,255,255,0.86)', textAlign: 'center' }}>
+                    <ThemedText type="small" style={styles.countdownCalloutText}>
                       {countdownCallout.text}
                     </ThemedText>
                   </View>
@@ -1081,8 +1263,106 @@ export function SpaceTimerModal({
             }}
             onDismiss={() => setDismissedArrivalKey(arrivalKey)}
           />
+
+          {exitGuardOpen ? (
+            <View style={styles.exitGuardBackdrop}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="계속 비행하기"
+                onPress={() => setExitGuardOpen(false)}
+                style={StyleSheet.absoluteFill}
+              />
+              <View
+                style={[
+                  styles.exitGuardCard,
+                  { backgroundColor: theme.backgroundElement, borderColor: theme.border },
+                ]}>
+                <View style={[styles.exitGuardIconWrap, { backgroundColor: theme.tintSoft }]}>
+                  <Rocket size={22} color={theme.tint} strokeWidth={2} />
+                </View>
+
+                <View style={styles.exitGuardTextWrap}>
+                  <ThemedText type="default" style={styles.exitGuardTitle}>
+                    {arrived ? '착륙 기록을 저장할까요?' : '우주선이 비행 중이에요'}
+                  </ThemedText>
+                  <ThemedText
+                    type="small"
+                    themeColor="textSecondary"
+                    style={styles.exitGuardDesc}>
+                    {arrived
+                      ? `${spec.destBody.name}에 도착했어요. 지금 나가면 착륙 위치가 저장되지 않아요.`
+                      : `뒤로가면 우주선 화면이 닫히고 엔진음이 서서히 꺼져요. (${spec.originBody.name}→${spec.destBody.name} ${percentText}%)`}
+                  </ThemedText>
+                </View>
+
+                <View style={styles.exitGuardActions}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setExitGuardOpen(false)}
+                    style={({ pressed }) => [
+                      styles.exitGuardBtn,
+                      { backgroundColor: theme.tint, opacity: pressed ? 0.82 : 1 },
+                    ]}>
+                    <ThemedText
+                      type="smallBold"
+                      style={{ color: theme.onTint, fontSize: 14 }}>
+                      {arrived ? '화면에 남기' : '계속 비행하기'}
+                    </ThemedText>
+                  </Pressable>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={busy || closingWithFade}
+                    onPress={() => {
+                      setExitGuardOpen(false);
+                      setClosingWithFade(true);
+                      handleSaveAndStop(() => {
+                        setClosingWithFade(false);
+                        onClose();
+                      });
+                    }}
+                    style={({ pressed }) => [
+                      styles.exitGuardBtn,
+                      styles.exitGuardSecondaryBtn,
+                      {
+                        backgroundColor: theme.backgroundSelected,
+                        borderColor: theme.border,
+                        opacity: busy || closingWithFade ? 0.55 : pressed ? 0.78 : 1,
+                      },
+                    ]}>
+                    <ThemedText type="smallBold" style={{ color: theme.text, fontSize: 14 }}>
+                      {arrived ? '착륙 기록 저장하고 나가기' : '현재 위치 저장하고 종료'}
+                    </ThemedText>
+                  </Pressable>
+
+                  {!arrived ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={closingWithFade}
+                      onPress={() => {
+                        setExitGuardOpen(false);
+                        setClosingWithFade(true);
+                        onMissionStop(() => {
+                          setClosingWithFade(false);
+                          onClose();
+                        });
+                      }}
+                      style={({ pressed }) => [
+                        styles.exitGuardTextBtn,
+                        { opacity: closingWithFade ? 0.5 : pressed ? 0.65 : 1 },
+                      ]}>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        타이머 유지하고 화면만 닫기
+                      </ThemedText>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
+            </View>
+          ) : null}
         </>
       }
+      onRequestClose={handleBackRequest}
       onClose={onClose}
     />
   );
@@ -1382,11 +1662,98 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 340,
   },
+  countdownMissionLabel: {
+    width: '100%',
+    color: '#93C5FD',
+    letterSpacing: 1.5,
+    textAlign: 'center',
+  },
   countdownNumber: {
+    width: '100%',
     fontSize: 48,
     lineHeight: 56,
     fontWeight: '800',
     color: '#FFFFFF',
     letterSpacing: 2,
+    textAlign: 'center',
+  },
+  countdownCalloutWrap: {
+    width: '100%',
+    alignItems: 'center',
+    gap: 4,
+  },
+  countdownCallsign: {
+    color: '#38BDF8',
+    fontSize: 11,
+    letterSpacing: 1,
+    textAlign: 'center',
+  },
+  countdownCalloutText: {
+    color: 'rgba(255,255,255,0.86)',
+    textAlign: 'center',
+  },
+  exitGuardBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 70,
+    backgroundColor: 'rgba(2, 6, 16, 0.72)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.four,
+  },
+  exitGuardCard: {
+    width: '100%',
+    maxWidth: 340,
+    borderRadius: 22,
+    borderWidth: 1,
+    paddingHorizontal: 20,
+    paddingTop: 22,
+    paddingBottom: 18,
+    alignItems: 'center',
+    gap: Spacing.three,
+  },
+  exitGuardIconWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: Radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  exitGuardTextWrap: {
+    width: '100%',
+    alignItems: 'center',
+    gap: 6,
+  },
+  exitGuardTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  exitGuardDesc: {
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+  },
+  exitGuardActions: {
+    width: '100%',
+    gap: 8,
+  },
+  exitGuardBtn: {
+    minHeight: 44,
+    borderRadius: Radius.medium,
+    paddingHorizontal: Spacing.three,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  exitGuardSecondaryBtn: {
+    borderWidth: 1,
+  },
+  exitGuardTextBtn: {
+    minHeight: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

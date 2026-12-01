@@ -343,6 +343,13 @@ export type RouteProgress = {
   lastSavedAt: string | null;
 };
 
+export type ActiveSpaceSession = {
+  startedAt: number | null;
+  origin: PlanetId;
+  destination: PlanetId;
+  testMode: boolean;
+};
+
 export type SpaceMissionStore = {
   /** 현재 우주선이 정박 중인 천체 (도착하면 이 위치가 자동으로 갱신됨) */
   currentBody: PlanetId;
@@ -352,6 +359,8 @@ export type SpaceMissionStore = {
   routes: Record<string, RouteProgress>;
   /** 행성별 누적 착륙/도착 횟수 */
   visitedCounts: Record<PlanetId, number>;
+  /** 현재 비행 중인 세션 스냅샷 (모달 재오픈·앱 재시작 시에도 항로·테스트모드·도착 상태 유지) */
+  activeSession?: ActiveSpaceSession | null;
 };
 
 const STORAGE_KEY = 'meoreoseo:space_mission_v2';
@@ -376,6 +385,7 @@ const DEFAULT_STORE: SpaceMissionStore = {
   selectedDestination: 'moon',
   routes: {},
   visitedCounts: createEmptyVisited(),
+  activeSession: null,
 };
 
 export function routeKeyOf(origin: PlanetId, destination: PlanetId): string {
@@ -431,7 +441,28 @@ function parseStore(raw: string | null): SpaceMissionStore {
         }
       }
     }
-    return { currentBody, selectedDestination, routes, visitedCounts };
+    let activeSession: ActiveSpaceSession | null = null;
+    if (parsed.activeSession && typeof parsed.activeSession === 'object') {
+      const rawSession = parsed.activeSession as Partial<ActiveSpaceSession>;
+      if (
+        typeof rawSession.origin === 'string' &&
+        VALID_PLANET_SET.has(rawSession.origin) &&
+        typeof rawSession.destination === 'string' &&
+        VALID_PLANET_SET.has(rawSession.destination) &&
+        rawSession.origin !== rawSession.destination
+      ) {
+        activeSession = {
+          startedAt:
+            typeof rawSession.startedAt === 'number' && Number.isFinite(rawSession.startedAt)
+              ? rawSession.startedAt
+              : null,
+          origin: rawSession.origin as PlanetId,
+          destination: rawSession.destination as PlanetId,
+          testMode: Boolean(rawSession.testMode),
+        };
+      }
+    }
+    return { currentBody, selectedDestination, routes, visitedCounts, activeSession };
   } catch {
     return DEFAULT_STORE;
   }
@@ -465,6 +496,22 @@ export function useSpaceMissionStore() {
   const setSelectedDestination = useCallback((dest: PlanetId) => {
     if (dest === cachedStore.currentBody) return;
     broadcast({ ...cachedStore, selectedDestination: dest });
+  }, []);
+
+  const setActiveSession = useCallback((session: ActiveSpaceSession | null) => {
+    const prev = cachedStore.activeSession ?? null;
+    if (
+      prev === session ||
+      (prev &&
+        session &&
+        prev.startedAt === session.startedAt &&
+        prev.origin === session.origin &&
+        prev.destination === session.destination &&
+        prev.testMode === session.testMode)
+    ) {
+      return;
+    }
+    broadcast({ ...cachedStore, activeSession: session });
   }, []);
 
   /** 현재 구간의 진행도를 저장한다. 100% 도착 시 현재 정박 행성(currentBody)을 도착 행성으로 자동 이동한다. */
@@ -510,12 +557,14 @@ export function useSpaceMissionStore() {
             ...cachedStore.visitedCounts,
             [destination]: (cachedStore.visitedCounts[destination] ?? 0) + 1,
           },
+          activeSession: null,
         });
         return { arrivedNow: true };
       }
 
       broadcast({
         ...cachedStore,
+        activeSession: null,
         routes: {
           ...cachedStore.routes,
           [key]: {
@@ -550,6 +599,7 @@ export function useSpaceMissionStore() {
   return {
     store,
     setSelectedDestination,
+    setActiveSession,
     saveProgress,
     resetCurrentRoute,
     returnToEarthBase,
