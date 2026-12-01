@@ -11,6 +11,7 @@ import {
 import {
   Calendar,
   CheckSquare,
+  Search,
   StickyNote,
   Sun,
   Timer,
@@ -19,13 +20,17 @@ import {
 } from 'lucide-react-native';
 import { Pressable, StyleSheet, useWindowDimensions, View, type PressableProps } from 'react-native';
 
+import { openCommandPalette } from '@/components/command-palette';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useColorScheme, useTheme } from '@/hooks/use-theme';
+import { useTabPreferences } from '@/lib/tab-preferences';
 
 import { ThemedText } from './themed-text';
 
-/** 웹용 위쪽 메뉴. 휴대폰 탭 막대와 같은 여섯 화면으로 이동한다. */
+/** 웹용 위쪽 메뉴. 휴대폰 탭 막대와 같은 화면으로 이동한다. */
 export default function AppTabs() {
+  const { hiddenTabs } = useTabPreferences();
+
   return (
     <Tabs style={styles.root}>
       <TabList asChild>
@@ -33,21 +38,31 @@ export default function AppTabs() {
           <TabTrigger name="today" href="/" asChild>
             <TabButton Icon={Sun}>오늘</TabButton>
           </TabTrigger>
-          <TabTrigger name="todos" href="/todos" asChild>
-            <TabButton Icon={CheckSquare}>할 일</TabButton>
-          </TabTrigger>
-          <TabTrigger name="calendar" href="/calendar" asChild>
-            <TabButton Icon={Calendar}>일정</TabButton>
-          </TabTrigger>
-          <TabTrigger name="study" href="/study" asChild>
-            <TabButton Icon={Timer}>공부</TabButton>
-          </TabTrigger>
-          <TabTrigger name="notes" href="/notes" asChild>
-            <TabButton Icon={StickyNote}>메모</TabButton>
-          </TabTrigger>
-          <TabTrigger name="money" href="/money" asChild>
-            <TabButton Icon={Wallet}>가계부</TabButton>
-          </TabTrigger>
+          {!hiddenTabs.has('/todos') ? (
+            <TabTrigger name="todos" href="/todos" asChild>
+              <TabButton Icon={CheckSquare}>할 일</TabButton>
+            </TabTrigger>
+          ) : null}
+          {!hiddenTabs.has('/calendar') ? (
+            <TabTrigger name="calendar" href="/calendar" asChild>
+              <TabButton Icon={Calendar}>일정</TabButton>
+            </TabTrigger>
+          ) : null}
+          {!hiddenTabs.has('/study') ? (
+            <TabTrigger name="study" href="/study" asChild>
+              <TabButton Icon={Timer}>공부</TabButton>
+            </TabTrigger>
+          ) : null}
+          {!hiddenTabs.has('/notes') ? (
+            <TabTrigger name="notes" href="/notes" asChild>
+              <TabButton Icon={StickyNote}>메모</TabButton>
+            </TabTrigger>
+          ) : null}
+          {!hiddenTabs.has('/money') ? (
+            <TabTrigger name="money" href="/money" asChild>
+              <TabButton Icon={Wallet}>가계부</TabButton>
+            </TabTrigger>
+          ) : null}
         </TabBar>
       </TabList>
       <TabSlot style={styles.slot} />
@@ -94,7 +109,8 @@ function TabBar(props: TabListProps) {
   const scheme = useColorScheme();
   const pathname = usePathname();
   const { width } = useWindowDimensions();
-  const barMaxWidth = pathname === '/' && width >= 960 ? 1080 : MaxContentWidth;
+  const wideRoute = pathname === '/' || pathname === '/notes' || pathname === '/money';
+  const barMaxWidth = wideRoute && width >= 960 ? 1080 : MaxContentWidth;
 
   return (
     <View
@@ -108,6 +124,26 @@ function TabBar(props: TabListProps) {
       ]}>
       <View style={[styles.barInner, { maxWidth: barMaxWidth }]}>
         <HomeLogo />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="전역 검색 및 빠른 추가 열기"
+          onPress={openCommandPalette}
+          style={({ pressed }) => [
+            styles.cmdBtn,
+            {
+              backgroundColor: scheme === 'dark' ? '#141418' : theme.backgroundSelected,
+              borderColor: theme.border,
+              opacity: pressed ? 0.72 : 1,
+            },
+          ]}>
+          <Search size={13} color={theme.textSecondary} strokeWidth={2} />
+          <ThemedText type="small" themeColor="textSecondary">
+            검색 · 추가
+          </ThemedText>
+          <ThemedText type="small" themeColor="textSecondary" style={styles.kbdHint}>
+            ⌘K
+          </ThemedText>
+        </Pressable>
         <View style={styles.tabs}>{props.children}</View>
       </View>
     </View>
@@ -165,6 +201,19 @@ const styles = StyleSheet.create({
   logo: {
     width: 36,
     height: 36,
+  },
+  cmdBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 34,
+    paddingHorizontal: 10,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+  },
+  kbdHint: {
+    fontSize: 11,
+    opacity: 0.75,
   },
   tabs: {
     flexDirection: 'row',

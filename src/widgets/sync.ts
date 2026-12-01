@@ -6,12 +6,22 @@ import type { Transaction } from '@/hooks/use-transactions';
 import { formatDate, todayISO, toISODate, yearMonthOf } from '@/lib/dates';
 import { formatWon } from '@/lib/format';
 import { isWaitingRepeat } from '@/lib/repeat';
+import {
+  formatDuration,
+  studyStreak,
+  totalsByDate,
+  totalsBySubject,
+  type StudyProfile,
+  type StudySession,
+  type StudySubject,
+} from '@/lib/study';
 
 import DashboardWidget from './DashboardWidget';
 import EventsWidget from './EventsWidget';
 import HabitsWidget from './HabitsWidget';
 import MoneyWidget from './MoneyWidget';
 import NotesWidget from './NotesWidget';
+import StudyWidget from './StudyWidget';
 import TodoWidget from './TodoWidget';
 import type {
   DashboardWidgetProps,
@@ -19,6 +29,7 @@ import type {
   HabitsWidgetProps,
   MoneyWidgetProps,
   NotesWidgetProps,
+  StudyWidgetProps,
   TodoWidgetProps,
   WidgetColorScheme,
 } from './types';
@@ -32,6 +43,9 @@ export type WidgetSyncInput = {
   habitLogs?: Map<string, Set<string>>;
   transactions?: Transaction[];
   monthlyBudget: number | null;
+  studySessions?: StudySession[];
+  studySubjects?: StudySubject[];
+  studyProfile?: StudyProfile | null;
 };
 
 /** 이전 스냅샷과 동일한 위젯은 네이티브 브리지를 다시 호출하지 않도록 직렬화 값을 기억한다. */
@@ -198,6 +212,50 @@ export function buildMoneyWidgetProps(input: WidgetSyncInput, today = todayISO()
   };
 }
 
+export function buildStudyWidgetProps(input: WidgetSyncInput, today = todayISO()): StudyWidgetProps {
+  const sessions = input.studySessions ?? [];
+  const subjects = input.studySubjects ?? [];
+  const byDate = totalsByDate(sessions);
+  const todaySeconds = byDate.get(today) ?? 0;
+  const streakDays = studyStreak(byDate, today);
+
+  const goalMinutes = input.studyProfile?.daily_goal_minutes ?? 0;
+  let goalLabel = '오늘 집중 기록';
+  let goalProgress = -1;
+  let isGoalMet = false;
+
+  if (goalMinutes > 0) {
+    const goalSeconds = goalMinutes * 60;
+    const ratio = todaySeconds / goalSeconds;
+    const pct = Math.min(999, Math.round(ratio * 100));
+    isGoalMet = ratio >= 1;
+    goalProgress = Math.min(1, Math.max(0, ratio));
+    goalLabel = isGoalMet
+      ? `목표 달성 · ${pct}%`
+      : `목표 ${formatDuration(goalSeconds)} · ${pct}%`;
+  }
+
+  const subjectMap = new Map(subjects.map((s) => [s.id, s.name]));
+  const todaySessions = sessions.filter((s) => s.study_date === today);
+  const topSubjects = totalsBySubject(todaySessions)
+    .slice(0, 3)
+    .map((entry) => ({
+      name: (subjectMap.get(entry.subjectId) ?? '자유 공부').slice(0, 40),
+      durationLabel: formatDuration(entry.seconds),
+    }));
+
+  return {
+    colorScheme: input.colorScheme,
+    dateLabel: formatDate(today),
+    todayDurationLabel: formatDuration(todaySeconds),
+    goalLabel,
+    goalProgress,
+    isGoalMet,
+    streakDays,
+    topSubjects,
+  };
+}
+
 function composeDashboardProps(
   colorScheme: WidgetColorScheme,
   today: string,
@@ -268,6 +326,8 @@ export function syncAllWidgets(input: WidgetSyncInput): void {
       : undefined;
   const moneyProps =
     input.transactions !== undefined ? buildMoneyWidgetProps(input, today) : undefined;
+  const studyProps =
+    input.studySessions !== undefined ? buildStudyWidgetProps(input, today) : undefined;
 
   const jobs: (() => void)[] = [];
   if (todoProps) {
@@ -284,6 +344,9 @@ export function syncAllWidgets(input: WidgetSyncInput): void {
   }
   if (moneyProps) {
     jobs.push(() => pushIfChanged('money', moneyProps, (p) => MoneyWidget.updateSnapshot(p)));
+  }
+  if (studyProps) {
+    jobs.push(() => pushIfChanged('study', studyProps, (p) => StudyWidget.updateSnapshot(p)));
   }
   if (todoProps && eventProps && noteProps && habitProps && moneyProps) {
     const dashboardProps = composeDashboardProps(
@@ -322,6 +385,9 @@ export function clearAllWidgets(colorScheme: WidgetColorScheme = 'dark'): void {
     habitLogs: new Map(),
     transactions: [],
     monthlyBudget: null,
+    studySessions: [],
+    studySubjects: [],
+    studyProfile: null,
   };
   syncAllWidgets(emptyInput);
   // 다음 로그인 후 첫 동기화가 반드시 실행되도록 직렬화 캐시를 다시 비운다.

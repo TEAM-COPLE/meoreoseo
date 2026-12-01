@@ -1,10 +1,12 @@
 import * as ScreenOrientation from 'expo-screen-orientation';
 import {
   Armchair,
+  Award,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Columns2,
+  Layers,
   LocateFixed,
   Minus,
   Plane,
@@ -21,7 +23,6 @@ import {
 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -30,15 +31,17 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import { formatClock } from '@/lib/study';
+import { useFlightMapStyle, useFlightPassport } from '@/lib/flight-passport';
+import { vibrateTimer } from '@/lib/timer-haptics';
 
 import { ArrivalOverlay } from './arrival-overlay';
 import { FadeSlideIn } from './common';
+import { FlightPassportModal } from './flight-passport-modal';
 import {
   BoardingPassTearOverlay,
   FlightSeatSelector,
@@ -62,6 +65,7 @@ import {
   type FlightRegion,
 } from './flight-routes';
 import { FlightAudioPopup } from './flight-audio-popup';
+import { ThemeModalShell } from './theme-modal-shell';
 import { useFlightAudio, useFlightAudioSettings } from './use-flight-audio';
 
 type Props = {
@@ -97,7 +101,6 @@ export function FlightTimerModal({
 }: Props) {
   const theme = useTheme();
   const { resolvedScheme } = useThemeMode();
-  const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const globeRef = useRef<FlightGlobeHandle>(null);
 
@@ -105,6 +108,10 @@ export function FlightTimerModal({
   const [regionFilter, setRegionFilter] = useState<'전체' | FlightRegion>('전체');
   const [routeQuery, setRouteQuery] = useState('');
   const [mapInteracting, setMapInteracting] = useState(false);
+  const [mapStyle, setMapStyle] = useFlightMapStyle();
+  const { passport, recordFlight } = useFlightPassport();
+  const [passportOpen, setPassportOpen] = useState(false);
+  const recordedArrivalKeyRef = useRef<string | null>(null);
   const [showAtc, setShowAtc] = useState(true);
   const [audioPanelOpen, setAudioPanelOpen] = useState(false);
   const { settings: audioSettings, updateSettings: updateAudioSettings } = useFlightAudioSettings();
@@ -115,7 +122,7 @@ export function FlightTimerModal({
   const [landscapeOverride, setLandscapeOverride] = useState<boolean | null>(null);
   const [dismissedArrivalKey, setDismissedArrivalKey] = useState<string | null>(null);
 
-  const isLandscape = landscapeOverride ?? width > height;
+  const isLandscape = landscapeOverride ?? (width >= 900 || width > height);
 
   const filteredRoutes = useMemo(() => {
     const q = routeQuery.trim().toLowerCase();
@@ -189,6 +196,16 @@ export function FlightTimerModal({
   const arrivalKey = `${startedAt ?? 0}:${routeId}`;
   const showArrivalOverlay = arrived && dismissedArrivalKey !== arrivalKey;
 
+  useEffect(() => {
+    if (!arrived) return;
+    if (recordedArrivalKeyRef.current === arrivalKey) return;
+    recordedArrivalKeyRef.current = arrivalKey;
+    vibrateTimer('complete');
+    if (!isShortTestRoute) {
+      recordFlight(route, targetSeconds);
+    }
+  }, [arrived, arrivalKey, isShortTestRoute, recordFlight, route, targetSeconds]);
+
   const {
     onFlightStart,
     onFlightStop,
@@ -239,8 +256,9 @@ export function FlightTimerModal({
       arrived,
       running,
       routeId: route.id,
+      mapStyle,
     }),
-    [route, airProgress, arrived, running],
+    [route, airProgress, arrived, running, mapStyle],
   );
 
   const [openedAt] = useState(() => Date.now());
@@ -336,8 +354,27 @@ export function FlightTimerModal({
         </View>
       </View>
 
-      {/* 우측 하단 오버레이: 확대 / 축소 / 경로 초점 버튼 */}
+      {/* 우측 하단 오버레이: 지도 스타일 / 확대 / 축소 / 경로 초점 버튼 */}
       <View style={styles.zoomControls}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={mapStyle === 'dark' ? '위성 지도로 전환' : '다크 지도로 전환'}
+          hitSlop={6}
+          onPress={() => setMapStyle((prev) => (prev === 'dark' ? 'satellite' : 'dark'))}
+          style={({ pressed }) => [
+            styles.zoomBtn,
+            mapStyle === 'satellite' && {
+              borderColor: 'rgba(96, 165, 250, 0.7)',
+              backgroundColor: 'rgba(20, 38, 68, 0.88)',
+            },
+            { opacity: pressed ? 0.65 : 1 },
+          ]}>
+          <Layers
+            size={14}
+            color={mapStyle === 'satellite' ? '#93C5FD' : '#FFFFFF'}
+            strokeWidth={2}
+          />
+        </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="지도 확대"
@@ -811,229 +848,215 @@ export function FlightTimerModal({
     ],
   );
 
-  return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      presentationStyle="fullScreen"
-      supportedOrientations={['portrait', 'landscape', 'landscape-left', 'landscape-right']}
-      onRequestClose={onClose}>
-      <View
-        style={[
-          styles.root,
+  const toolbarNode = (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="비행 여권 및 마일리지 보기"
+        hitSlop={6}
+        onPress={() => setPassportOpen(true)}
+        style={({ pressed }) => [
+          styles.topPillBtn,
           {
-            backgroundColor: theme.background,
-            paddingTop: insets.top + Spacing.two,
-            paddingBottom: insets.bottom + Spacing.two,
-            paddingLeft: insets.left,
-            paddingRight: insets.right,
+            backgroundColor: theme.backgroundElement,
+            borderColor: theme.border,
+            opacity: pressed ? 0.75 : 1,
           },
         ]}>
-        {/* 상단 바 */}
-        <View style={styles.topBar}>
-          <View style={styles.topTitleRow}>
-            <Plane size={18} color={theme.text} strokeWidth={2} />
-            <ThemedText type="default" style={styles.topTitle}>
-              비행 타이머
-            </ThemedText>
-          </View>
+        <Award size={13} color={theme.tint} strokeWidth={2} />
+        <ThemedText type="smallBold" numberOfLines={1} style={{ fontSize: 12 }}>
+          여권 {Object.keys(passport.stamps).length}
+        </ThemedText>
+      </Pressable>
 
-          <View style={styles.topBarActions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="비행 오디오 설정 열기"
-              accessibilityState={{ expanded: audioPanelOpen, selected: anyAudioActive }}
-              hitSlop={6}
-              onPress={() => setAudioPanelOpen((prev) => !prev)}
-              style={({ pressed }) => [
-                styles.topPillBtn,
-                {
-                  backgroundColor: anyAudioActive ? theme.tint : theme.backgroundElement,
-                  borderColor: anyAudioActive ? theme.tint : theme.border,
-                  opacity: pressed ? 0.75 : 1,
-                },
-              ]}>
-              {anyAudioActive ? (
-                <Volume2 size={13} color={theme.onTint} strokeWidth={2} />
-              ) : (
-                <VolumeX size={13} color={theme.textSecondary} strokeWidth={2} />
-              )}
-              <ThemedText
-                type="smallBold"
-                numberOfLines={1}
-                style={{
-                  color: anyAudioActive ? theme.onTint : theme.text,
-                  fontSize: 12,
-                }}>
-                {anyAudioActive ? '소리 ON' : '소리 OFF'}
-              </ThemedText>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={showAtc ? '비행기 교신 숨기기' : '비행기 교신 보이기'}
-              accessibilityState={{ selected: showAtc }}
-              hitSlop={6}
-              onPress={() => setShowAtc((prev) => !prev)}
-              style={({ pressed }) => [
-                styles.topPillBtn,
-                styles.atcToggleBtn,
-                {
-                  backgroundColor: showAtc ? theme.tint : theme.backgroundElement,
-                  borderColor: showAtc ? theme.tint : theme.border,
-                  opacity: pressed ? 0.75 : 1,
-                },
-              ]}>
-              <Radio
-                size={13}
-                color={showAtc ? theme.onTint : theme.textSecondary}
-                strokeWidth={2}
-              />
-              <ThemedText
-                type="smallBold"
-                numberOfLines={1}
-                style={{
-                  color: showAtc ? theme.onTint : theme.text,
-                  fontSize: 12,
-                }}>
-                {showAtc ? '교신 ON' : '교신 OFF'}
-              </ThemedText>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={isLandscape ? '세로 모드로 전환' : '가로 모드로 전환'}
-              hitSlop={6}
-              onPress={handleToggleOrientation}
-              style={({ pressed }) => [
-                styles.topPillBtn,
-                {
-                  backgroundColor: theme.backgroundElement,
-                  borderColor: theme.border,
-                  opacity: pressed ? 0.75 : 1,
-                },
-              ]}>
-              {isLandscape ? (
-                <Rows2 size={13} color={theme.textSecondary} strokeWidth={2} />
-              ) : (
-                <Columns2 size={13} color={theme.textSecondary} strokeWidth={2} />
-              )}
-              <ThemedText type="smallBold" style={{ fontSize: 12 }}>
-                {isLandscape ? '세로' : '가로'}
-              </ThemedText>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="비행 타이머 닫기"
-              hitSlop={10}
-              onPress={onClose}
-              style={({ pressed }) => [
-                styles.closeBtn,
-                { backgroundColor: theme.backgroundSelected, opacity: pressed ? 0.7 : 1 },
-              ]}>
-              <X size={18} color={theme.text} strokeWidth={2} />
-            </Pressable>
-          </View>
-        </View>
-
-        {isLandscape ? (
-          /* 가로 모드: 왼쪽 3D 지구본(여백 없음), 오른쪽 계기판·교신·노선 제어 */
-          <View style={styles.landscapeBody}>
-            <View
-              style={[
-                styles.landscapeMapPane,
-                { backgroundColor: cockpitBg, borderColor: cockpitBorder },
-              ]}>
-              {globeNode}
-            </View>
-
-            <ScrollView
-              style={styles.landscapeSidePane}
-              contentContainerStyle={styles.landscapeSideContent}
-              showsVerticalScrollIndicator={false}>
-              <View
-                style={[
-                  styles.flightCard,
-                  { backgroundColor: cockpitBg, borderColor: cockpitBorder },
-                ]}>
-                {telemetryBlock}
-              </View>
-              {atcPanel}
-              {controlsSection}
-            </ScrollView>
-          </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="비행 오디오 설정 열기"
+        accessibilityState={{ expanded: audioPanelOpen, selected: anyAudioActive }}
+        hitSlop={6}
+        onPress={() => setAudioPanelOpen((prev) => !prev)}
+        style={({ pressed }) => [
+          styles.topPillBtn,
+          {
+            backgroundColor: anyAudioActive ? theme.tint : theme.backgroundElement,
+            borderColor: anyAudioActive ? theme.tint : theme.border,
+            opacity: pressed ? 0.75 : 1,
+          },
+        ]}>
+        {anyAudioActive ? (
+          <Volume2 size={13} color={theme.onTint} strokeWidth={2} />
         ) : (
-          /* 세로 모드 */
-          <ScrollView
-            scrollEnabled={!mapInteracting}
-            contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}>
-            <View
-              style={[
-                styles.flightCard,
-                { backgroundColor: cockpitBg, borderColor: cockpitBorder },
-              ]}>
-              {globeNode}
-              {telemetryBlock}
-            </View>
-
-            {atcPanel}
-            {controlsSection}
-
-            <ThemedText type="small" themeColor="textSecondary" style={styles.footerHint}>
-              지구본을 드래그하거나 두 손가락으로 확대·축소할 수 있어요.
-            </ThemedText>
-          </ScrollView>
+          <VolumeX size={13} color={theme.textSecondary} strokeWidth={2} />
         )}
+        <ThemedText
+          type="smallBold"
+          numberOfLines={1}
+          style={{
+            color: anyAudioActive ? theme.onTint : theme.text,
+            fontSize: 12,
+          }}>
+          {anyAudioActive ? '소리 ON' : '소리 OFF'}
+        </ThemedText>
+      </Pressable>
 
-        <FlightAudioPopup
-          visible={audioPanelOpen}
-          settings={audioSettings}
-          onUpdate={updateAudioSettings}
-          onPreviewSignVolume={previewSignVolume}
-          onPreviewSignPlay={previewSignPlay}
-          onPreviewFlyVolume={previewFlyVolume}
-          onPreviewFlyRelease={previewFlyRelease}
-          onClose={() => {
-            stopAudioPreview();
-            setAudioPanelOpen(false);
-          }}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={showAtc ? '비행기 교신 숨기기' : '비행기 교신 보이기'}
+        accessibilityState={{ selected: showAtc }}
+        hitSlop={6}
+        onPress={() => setShowAtc((prev) => !prev)}
+        style={({ pressed }) => [
+          styles.topPillBtn,
+          styles.atcToggleBtn,
+          {
+            backgroundColor: showAtc ? theme.tint : theme.backgroundElement,
+            borderColor: showAtc ? theme.tint : theme.border,
+            opacity: pressed ? 0.75 : 1,
+          },
+        ]}>
+        <Radio
+          size={13}
+          color={showAtc ? theme.onTint : theme.textSecondary}
+          strokeWidth={2}
         />
+        <ThemedText
+          type="smallBold"
+          numberOfLines={1}
+          style={{
+            color: showAtc ? theme.onTint : theme.text,
+            fontSize: 12,
+          }}>
+          {showAtc ? '교신 ON' : '교신 OFF'}
+        </ThemedText>
+      </Pressable>
 
-        <BoardingPassTearOverlay
-          visible={tearingMode !== null}
-          route={route}
-          seat={selectedSeat}
-          subjectName={subjectName}
-          totalMinutes={
-            tearingMode === 'immediate'
-              ? route.minutes
-              : Math.round(totalWithTaxiSeconds / 60)
-          }
-          modeLabel={tearingMode === 'immediate' ? '바로 이륙' : '택싱 포함'}
-          onComplete={() => {
-            setTearingMode(null);
-            onFlightStart();
-            onStart();
-          }}
-        />
+      {Platform.OS !== 'web' ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={isLandscape ? '세로 모드로 전환' : '가로 모드로 전환'}
+          hitSlop={6}
+          onPress={handleToggleOrientation}
+          style={({ pressed }) => [
+            styles.topPillBtn,
+            {
+              backgroundColor: theme.backgroundElement,
+              borderColor: theme.border,
+              opacity: pressed ? 0.75 : 1,
+            },
+          ]}>
+          {isLandscape ? (
+            <Rows2 size={13} color={theme.textSecondary} strokeWidth={2} />
+          ) : (
+            <Columns2 size={13} color={theme.textSecondary} strokeWidth={2} />
+          )}
+          <ThemedText type="smallBold" style={{ fontSize: 12 }}>
+            {isLandscape ? '세로' : '가로'}
+          </ThemedText>
+        </Pressable>
+      ) : null}
+    </>
+  );
 
-        <ArrivalOverlay
-          visible={showArrivalOverlay}
-          backgroundColor="#1D4ED8"
-          icon={PlaneLanding}
-          badge={route.flightNo}
-          destination={`${route.cityFrom}(${route.codeFrom}) → ${route.cityTo}(${route.codeTo})`}
-          saving={busy}
-          onSave={() => {
-            setDismissedArrivalKey(arrivalKey);
-            handleStop();
-          }}
-          onDismiss={() => setDismissedArrivalKey(arrivalKey)}
-        />
-      </View>
-    </Modal>
+  return (
+    <ThemeModalShell
+      visible={visible}
+      title="비행 타이머"
+      Icon={Plane}
+      toolbar={toolbarNode}
+      wide={isLandscape}
+      scrollEnabled={!mapInteracting}
+      leftPane={globeNode}
+      leftPaneCardStyle={{ backgroundColor: cockpitBg, borderColor: cockpitBorder }}
+      rightPane={
+        <>
+          <View
+            style={[
+              styles.flightCard,
+              { backgroundColor: cockpitBg, borderColor: cockpitBorder },
+            ]}>
+            {telemetryBlock}
+          </View>
+          {atcPanel}
+          {controlsSection}
+        </>
+      }
+      portraitBody={
+        <>
+          <View
+            style={[
+              styles.flightCard,
+              { backgroundColor: cockpitBg, borderColor: cockpitBorder },
+            ]}>
+            {globeNode}
+            {telemetryBlock}
+          </View>
+
+          {atcPanel}
+          {controlsSection}
+
+          <ThemedText type="small" themeColor="textSecondary" style={styles.footerHint}>
+            지구본을 드래그하거나 두 손가락으로 확대·축소할 수 있어요.
+          </ThemedText>
+        </>
+      }
+      overlays={
+        <>
+          <FlightPassportModal
+            visible={passportOpen}
+            passport={passport}
+            onClose={() => setPassportOpen(false)}
+          />
+
+          <FlightAudioPopup
+            visible={audioPanelOpen}
+            settings={audioSettings}
+            onUpdate={updateAudioSettings}
+            onPreviewSignVolume={previewSignVolume}
+            onPreviewSignPlay={previewSignPlay}
+            onPreviewFlyVolume={previewFlyVolume}
+            onPreviewFlyRelease={previewFlyRelease}
+            onClose={() => {
+              stopAudioPreview();
+              setAudioPanelOpen(false);
+            }}
+          />
+
+          <BoardingPassTearOverlay
+            visible={tearingMode !== null}
+            route={route}
+            seat={selectedSeat}
+            subjectName={subjectName}
+            totalMinutes={
+              tearingMode === 'immediate'
+                ? route.minutes
+                : Math.round(totalWithTaxiSeconds / 60)
+            }
+            modeLabel={tearingMode === 'immediate' ? '바로 이륙' : '택싱 포함'}
+            onComplete={() => {
+              setTearingMode(null);
+              vibrateTimer('start');
+              onFlightStart();
+              onStart();
+            }}
+          />
+
+          <ArrivalOverlay
+            visible={showArrivalOverlay}
+            backgroundColor="#1D4ED8"
+            icon={PlaneLanding}
+            badge={route.flightNo}
+            destination={`${route.cityFrom}(${route.codeFrom}) → ${route.cityTo}(${route.codeTo})`}
+            saving={busy}
+            onSave={() => {
+              setDismissedArrivalKey(arrivalKey);
+              handleStop();
+            }}
+            onDismiss={() => setDismissedArrivalKey(arrivalKey)}
+          />
+        </>
+      }
+      onClose={onClose}
+    />
   );
 }
 
@@ -1042,12 +1065,14 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   topBar: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     paddingHorizontal: Spacing.three,
     paddingBottom: Spacing.two,
+    gap: 8,
+  },
+  topHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: Spacing.two,
   },
   topTitleRow: {
@@ -1061,7 +1086,6 @@ const styles = StyleSheet.create({
   },
   topBarActions: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 6,
   },

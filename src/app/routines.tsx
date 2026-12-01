@@ -128,6 +128,17 @@ export default function RoutinesScreen() {
           onPress={() => setEditing('new')}
         />
       }>
+      <Segmented
+        options={[
+          { value: 'routines', label: '하루 루틴 (시간표)' },
+          { value: 'habits', label: '습관 (스트릭·횟수)' },
+        ]}
+        value="routines"
+        onChange={(next) => {
+          if (next === 'habits') router.replace('/habits');
+        }}
+      />
+
       <View style={[styles.hint, { backgroundColor: theme.tintSoft }]}>
         <ThemedText type="small" themeColor="tint" style={styles.hintText}>
           {notifyHint}

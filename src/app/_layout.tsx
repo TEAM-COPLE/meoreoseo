@@ -15,8 +15,10 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { Colors } from '@/constants/theme';
 import { ThemeModeProvider, useColorScheme } from '@/hooks/use-theme';
+import { CommandPaletteHost } from '@/components/command-palette';
 import { NotificationSync } from '@/components/notification-sync';
 import { SafeBoundary } from '@/components/safe-boundary';
+import { StudyModalHost } from '@/components/study/study-modal-host';
 import { StudyTimerSync } from '@/components/study-timer-sync';
 import { WidgetSync } from '@/components/widget-sync';
 import { ConfirmRootHost } from '@/components/ui/confirm-modal';
@@ -149,6 +151,8 @@ function ThemedRootNavigator() {
             <Stack.Screen name="habits" />
             {/* 하루 루틴 관리. 오늘 화면에서 연다. */}
             <Stack.Screen name="routines" />
+            {/* 주간·월간 통합 회고 리포트. */}
+            <Stack.Screen name="report" />
             {/* 스터디 그룹 자세히 보기. 공부 탭에서 연다. */}
             <Stack.Screen name="study-group/[id]" />
             {/* 설정 화면. 자체 헤더와 뒤로 가기 버튼을 사용해 웹 새로고침 후에도 유지된다. */}
@@ -166,6 +170,8 @@ function ThemedRootNavigator() {
         </Stack>
       ) : null}
       <ConfirmRootHost />
+      <CommandPaletteHost enabled={signedIn && !loading} />
+      <StudyModalHost enabled={signedIn && !loading} />
       <InitialDbLoadingOverlay authLoading={loading} signedIn={signedIn} />
     </ThemeProvider>
   );

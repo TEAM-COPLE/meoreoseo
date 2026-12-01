@@ -1,9 +1,10 @@
 import { router } from 'expo-router';
-import { Pin, Search } from 'lucide-react-native';
+import { Edit3, Pin, Search } from 'lucide-react-native';
 import { useDeferredValue, useMemo, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { Button } from '@/components/ui/button';
 import { Card, ListStatus, Screen } from '@/components/ui/screen';
 import { SelectionBar, SelectionHeaderActions, SelectionIndicator } from '@/components/ui/selection-bar';
 import { TextField, type TextFieldRef } from '@/components/ui/text-field';
@@ -20,10 +21,13 @@ import { confirm, errorMessage } from '@/lib/format';
  */
 export default function NotesScreen() {
   const theme = useTheme();
+  const { width } = useWindowDimensions();
+  const isWideWeb = Platform.OS === 'web' && width >= 900;
   const notes = useNotes();
   const removeMany = useDeleteNotes();
   const multi = useMultiSelect();
   const [query, setQuery] = useState('');
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const [bulkError, setBulkError] = useState<string | null>(null);
   const deferredQuery = useDeferredValue(query);
   const searchRef = useRef<TextFieldRef | null>(null);
@@ -52,6 +56,10 @@ export default function NotesScreen() {
   const visibleIds = useMemo(() => visible.map((item) => item.note.id), [visible]);
   const selectedVisibleIds = visibleIds.filter((id) => multi.isSelected(id));
   const isSelecting = visibleIds.length > 0 && (multi.active || selectedVisibleIds.length > 0);
+  const activePreview = useMemo(() => {
+    if (!isWideWeb || visible.length === 0) return null;
+    return visible.find((item) => item.note.id === previewId) ?? visible[0];
+  }, [isWideWeb, previewId, visible]);
 
   async function deleteSelected() {
     if (selectedVisibleIds.length === 0) return;
@@ -74,6 +82,7 @@ export default function NotesScreen() {
   return (
     <Screen
       title="메모"
+      wide={isWideWeb}
       onRefresh={() => notes.refetch()}
       action={
         <SelectionHeaderActions
@@ -141,57 +150,122 @@ export default function NotesScreen() {
         onRetry={notes.refetch}
       />
 
-      {visible.map(({ note, dateLabel }) => {
-        const selected = multi.isSelected(note.id);
-        return (
-          <Card
-            key={note.id}
-            selected={selected}
-            selecting={isSelecting}
-            onPress={(e) => {
-              if (isSelecting) {
-                multi.handlePress(note.id, visibleIds, e);
-              } else if (hasSelectionModifier(e)) {
-                setBulkError(null);
-                multi.start(note.id);
-              } else {
-                router.push(`/note/${note.id}`);
-              }
-            }}
-            onLongPress={() => {
-              setBulkError(null);
-              multi.start(note.id);
-            }}>
-            <View style={styles.header}>
-              {isSelecting ? <SelectionIndicator selected={selected} /> : null}
-              <ThemedText type="default" numberOfLines={1} style={styles.title}>
-                {note.title || '제목 없음'}
-              </ThemedText>
-              {note.pinned ? (
-                <View style={styles.pinnedBadge}>
-                  <Pin size={12} color={theme.tint} strokeWidth={2} />
-                  <ThemedText type="small" themeColor="tint">
-                    고정
+      <View style={isWideWeb ? styles.splitWrap : styles.listCol}>
+        <View style={isWideWeb ? styles.splitLeft : styles.listCol}>
+          {visible.map(({ note, dateLabel }) => {
+            const selected = multi.isSelected(note.id);
+            const isPreviewed = isWideWeb && activePreview?.note.id === note.id;
+            return (
+              <Card
+                key={note.id}
+                selected={selected || isPreviewed}
+                selecting={isSelecting}
+                onPress={(e) => {
+                  if (isSelecting) {
+                    multi.handlePress(note.id, visibleIds, e);
+                  } else if (hasSelectionModifier(e)) {
+                    setBulkError(null);
+                    multi.start(note.id);
+                  } else if (isWideWeb) {
+                    setPreviewId(note.id);
+                  } else {
+                    router.push(`/note/${note.id}`);
+                  }
+                }}
+                onLongPress={() => {
+                  setBulkError(null);
+                  multi.start(note.id);
+                }}>
+                <View style={styles.header}>
+                  {isSelecting ? <SelectionIndicator selected={selected} /> : null}
+                  <ThemedText type="default" numberOfLines={1} style={styles.title}>
+                    {note.title || '제목 없음'}
+                  </ThemedText>
+                  {note.pinned ? (
+                    <View style={styles.pinnedBadge}>
+                      <Pin size={12} color={theme.tint} strokeWidth={2} />
+                      <ThemedText type="small" themeColor="tint">
+                        고정
+                      </ThemedText>
+                    </View>
+                  ) : null}
+                </View>
+                {note.body ? (
+                  <ThemedText type="small" themeColor="textSecondary" numberOfLines={3}>
+                    {note.body}
+                  </ThemedText>
+                ) : null}
+                <ThemedText type="small" themeColor="textSecondary">
+                  {dateLabel} · {note.body.length}자
+                </ThemedText>
+              </Card>
+            );
+          })}
+        </View>
+
+        {isWideWeb && activePreview ? (
+          <View style={styles.splitRight}>
+            <Card style={styles.previewCard}>
+              <View style={styles.previewHeader}>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <ThemedText type="default" style={styles.previewTitle}>
+                    {activePreview.note.title || '제목 없음'}
+                  </ThemedText>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    {activePreview.dateLabel} · {activePreview.note.body.length}자
                   </ThemedText>
                 </View>
-              ) : null}
-            </View>
-            {note.body ? (
-              <ThemedText type="small" themeColor="textSecondary" numberOfLines={3}>
-                {note.body}
+                <Button
+                  label="편집 열기"
+                  icon={(color) => <Edit3 size={14} color={color} strokeWidth={2} />}
+                  size="small"
+                  onPress={() => router.push(`/note/${activePreview.note.id}`)}
+                />
+              </View>
+              <ThemedText type="default" style={styles.previewBody}>
+                {activePreview.note.body || '내용이 비어 있습니다. "편집 열기"를 눌러 작성해 보세요.'}
               </ThemedText>
-            ) : null}
-            <ThemedText type="small" themeColor="textSecondary">
-              {dateLabel} · {note.body.length}자
-            </ThemedText>
-          </Card>
-        );
-      })}
+            </Card>
+          </View>
+        ) : null}
+      </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  listCol: {
+    gap: Spacing.two,
+  },
+  splitWrap: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.three,
+  },
+  splitLeft: {
+    width: 340,
+    gap: Spacing.two,
+  },
+  splitRight: {
+    flex: 1,
+  },
+  previewCard: {
+    minHeight: 380,
+    gap: Spacing.three,
+  },
+  previewHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  previewTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  previewBody: {
+    lineHeight: 24,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -18,12 +18,16 @@ import { supabase } from './supabase';
  * 앱을 벗어날 때 멈추는 일은 components/study-timer-sync.tsx 가 맡는다.
  */
 
+export type StudyTimerMode = 'normal' | 'flight' | 'subway' | 'space' | 'pomodoro';
+
 type RunningTimer = {
   userId: string;
   subjectId: string | null;
   subjectName: string | null;
   /** 알림 배지에 표시할 과목 강조 색(HEX). 없으면 기본 색을 쓴다. */
   subjectColor?: string | null;
+  /** 시작한 타이머 모드 (일반 / 비행기 / 지하철 / 뽀모도로). 미지정 시 'normal'. */
+  mode?: StudyTimerMode;
   /** 시작한 시각(밀리초) — 일시정지 후 재개 시 정지 시간만큼 뒤로 밀어 경과 시간을 유지한다. */
   startedAt: number;
   /** 일시정지된 시각(밀리초). 값이 있으면 일시정지 상태다. */
@@ -179,6 +183,7 @@ async function clearLive(userId: string) {
 export async function startStudy(
   userId: string,
   subject: { id: string; name: string; color?: string | null } | null,
+  mode: StudyTimerMode = 'normal',
 ): Promise<void> {
   await loadStudyTimer();
   if (state.running) await stopStudy();
@@ -187,6 +192,7 @@ export async function startStudy(
     subjectId: subject?.id ?? null,
     subjectName: subject?.name ?? null,
     subjectColor: subject?.color ?? null,
+    mode,
     startedAt: Date.now(),
   };
   setState({ running, notice: null });
