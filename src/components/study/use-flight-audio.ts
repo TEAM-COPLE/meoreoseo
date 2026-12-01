@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 const AIRPLANE_SIGN_SOUND = require('@/assets/sounds/Airplane_Sign.wav');
 const AIRPLANE_FLY_SOUND = require('@/assets/sounds/Airplane_Fly.wav');
+const PAPER_TEAR_SOUND = require('@/assets/sounds/Paper.mp3');
 
 const SETTINGS_KEY = 'meoreoseo:flight-audio-settings';
 
@@ -115,17 +116,20 @@ export function useFlightAudio({
 
   const signPlayerRef = useRef<AudioPlayer | null>(null);
   const flyPlayerRef = useRef<AudioPlayer | null>(null);
+  const paperPlayerRef = useRef<AudioPlayer | null>(null);
+  const audioEnabledRef = useRef(settings.enabled);
   const signActiveRef = useRef(signActive);
   const flyAllowedRef = useRef(flyAllowed);
   const signVolumeRef = useRef(signVolume);
   const flyTargetVolumeRef = useRef(flyTargetVolume);
 
   useEffect(() => {
+    audioEnabledRef.current = settings.enabled;
     signActiveRef.current = signActive;
     flyAllowedRef.current = flyAllowed;
     signVolumeRef.current = signVolume;
     flyTargetVolumeRef.current = flyTargetVolume;
-  }, [signActive, flyAllowed, signVolume, flyTargetVolume]);
+  }, [settings.enabled, signActive, flyAllowed, signVolume, flyTargetVolume]);
 
   const fadeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const delayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -198,6 +202,28 @@ export function useFlightAudio({
         player.play();
       } catch {
         // 오디오 재생이 실패해도 타이머 동작은 계속한다.
+      }
+    })();
+  }, []);
+
+  /** 탑승권(티켓)이 절취선을 따라 찢어질 때 Paper.mp3 효과음을 재생한다. */
+  const playPaperTear = useCallback(() => {
+    if (!audioEnabledRef.current) return;
+    void (async () => {
+      const player = paperPlayerRef.current;
+      if (!player) return;
+      const targetVol =
+        signActiveRef.current && signVolumeRef.current > 0 ? signVolumeRef.current : 0.9;
+      try {
+        player.volume = targetVol;
+        await player.seekTo(0);
+      } catch {
+        // seekTo 실패해도 재생 시도
+      }
+      try {
+        player.play();
+      } catch {
+        // 오디오 재생이 실패해도 탑승 애니메이션은 계속한다.
       }
     })();
   }, []);
@@ -279,9 +305,11 @@ export function useFlightAudio({
   useEffect(() => {
     let sign: AudioPlayer | null = null;
     let fly: AudioPlayer | null = null;
+    let paper: AudioPlayer | null = null;
     try {
       sign = createAudioPlayer(AIRPLANE_SIGN_SOUND);
       fly = createAudioPlayer(AIRPLANE_FLY_SOUND);
+      paper = createAudioPlayer(PAPER_TEAR_SOUND);
       fly.loop = true;
       fly.volume = 0;
     } catch {
@@ -289,6 +317,7 @@ export function useFlightAudio({
     }
     signPlayerRef.current = sign;
     flyPlayerRef.current = fly;
+    paperPlayerRef.current = paper;
 
     return () => {
       manualStoppingRef.current = false;
@@ -296,6 +325,7 @@ export function useFlightAudio({
       stopFlyImmediate();
       signPlayerRef.current = null;
       flyPlayerRef.current = null;
+      paperPlayerRef.current = null;
       try {
         sign?.remove();
       } catch {
@@ -303,6 +333,11 @@ export function useFlightAudio({
       }
       try {
         fly?.remove();
+      } catch {
+        // 무시
+      }
+      try {
+        paper?.remove();
       } catch {
         // 무시
       }
@@ -570,6 +605,7 @@ export function useFlightAudio({
   return {
     onFlightStart,
     onFlightStop,
+    playPaperTear,
     previewSignVolume,
     previewSignPlay,
     previewFlyVolume,

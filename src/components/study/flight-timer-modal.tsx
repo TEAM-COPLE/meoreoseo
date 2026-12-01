@@ -209,6 +209,7 @@ export function FlightTimerModal({
   const {
     onFlightStart,
     onFlightStop,
+    playPaperTear,
     previewSignVolume,
     previewSignPlay,
     previewFlyVolume,
@@ -1032,6 +1033,7 @@ export function FlightTimerModal({
                 : Math.round(totalWithTaxiSeconds / 60)
             }
             modeLabel={tearingMode === 'immediate' ? '바로 이륙' : '택싱 포함'}
+            onTearStart={playPaperTear}
             onComplete={() => {
               setTearingMode(null);
               vibrateTimer('start');

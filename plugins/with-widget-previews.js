@@ -355,11 +355,93 @@ const PREVIEW_LAYOUTS = {
 `,
 };
 
+function createBaseWidgetProviderKt(androidPackage, scheme) {
+  return `package ${androidPackage}
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import expo.modules.widgets.ExpoWidgetsAppWidgetProvider
+
+/**
+ * Android 홈 화면 위젯에서 "open:..." 버튼을 눌렀을 때 앱을 포그라운드로 실행하고
+ * 해당 Expo Router 딥링크(${scheme}://...)로 즉시 이동한다.
+ * (expo-widgets 기본 브로드캐스트만으로는 백그라운드/종료 상태에서 앱이 열리지 않는다.)
+ */
+open class MeoreoseoWidgetProvider(
+  widgetName: String
+) : ExpoWidgetsAppWidgetProvider(widgetName) {
+  override fun onReceive(context: Context, intent: Intent) {
+    if (intent.action == WIDGET_INTERACTION_ACTION) {
+      val target = intent.getStringExtra(WIDGET_INTERACTION_TARGET_EXTRA)
+      if (target != null && target.startsWith("open:")) {
+        if (openAppRoute(context, target.removePrefix("open:"))) {
+          return
+        }
+      }
+    }
+    super.onReceive(context, intent)
+  }
+
+  private fun openAppRoute(context: Context, rawRoute: String): Boolean {
+    if (!ALLOWED_ROUTE_REGEX.matches(rawRoute)) return false
+
+    val nonce = System.currentTimeMillis()
+    val normalizedRoute = when {
+      rawRoute.startsWith("/note/preview-") -> "/notes"
+      rawRoute == "/note/new" -> "/note/new?t=$nonce"
+      rawRoute.contains("add=1") -> rawRoute.replace("add=1", "add=$nonce")
+      rawRoute.contains("launch=") -> "$rawRoute&t=$nonce"
+      else -> rawRoute
+    }
+
+    val pathWithoutLeadingSlash = normalizedRoute.removePrefix("/")
+    val uriString = if (pathWithoutLeadingSlash.isEmpty()) {
+      "${scheme}://"
+    } else {
+      "${scheme}://$pathWithoutLeadingSlash"
+    }
+
+    val launchIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uriString)).apply {
+      setPackage(context.packageName)
+      addFlags(
+        Intent.FLAG_ACTIVITY_NEW_TASK or
+          Intent.FLAG_ACTIVITY_CLEAR_TOP or
+          Intent.FLAG_ACTIVITY_SINGLE_TOP
+      )
+    }
+
+    return try {
+      context.startActivity(launchIntent)
+      true
+    } catch (_: Exception) {
+      val fallback = context.packageManager.getLaunchIntentForPackage(context.packageName)
+      if (fallback != null) {
+        fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(fallback) }.isSuccess
+      } else {
+        false
+      }
+    }
+  }
+
+  companion object {
+    private const val WIDGET_INTERACTION_ACTION = "expo.modules.widgets.ACTION_WIDGET_INTERACTION"
+    private const val WIDGET_INTERACTION_TARGET_EXTRA = "expo.modules.widgets.extra.TARGET"
+    private val ALLOWED_ROUTE_REGEX = Regex(
+      "^/(\\\\$|(todos|calendar|notes|habits|money|study|routines|settings|note/[A-Za-z0-9_-]+)(\\\\?[A-Za-z0-9=&_-]+)?\\\\$)"
+    )
+  }
+}
+`;
+}
+
 module.exports = function withWidgetPreviews(config) {
   return withFinalizedMod(config, [
     'android',
     async (modConfig) => {
-      const resRoot = path.join(modConfig.modRequest.platformProjectRoot, 'app/src/main/res');
+      const platformRoot = modConfig.modRequest.platformProjectRoot;
+      const resRoot = path.join(platformRoot, 'app/src/main/res');
       const valuesDir = path.join(resRoot, 'values');
       const valuesNightDir = path.join(resRoot, 'values-night');
       const drawableDir = path.join(resRoot, 'drawable');
@@ -392,6 +474,41 @@ module.exports = function withWidgetPreviews(config) {
               `android:initialLayout="@layout/expo_widgets_initial_layout"\n  android:previewLayout="@layout/${previewLayoutName}"`,
             );
             fs.writeFileSync(infoPath, infoXml);
+          }
+        }
+      }
+
+      // Android 위젯 버튼("open:...") 클릭 시 앱을 포그라운드로 실행하고 딥링크로 이동하도록
+      // 공통 베이스 Provider(MeoreoseoWidgetProvider)를 생성하고 모든 *WidgetProvider.kt에 적용한다.
+      const androidPackage =
+        (modConfig.android && modConfig.android.package) || 'com.meoreoseo.app';
+      const schemeRaw = modConfig.scheme;
+      const scheme = Array.isArray(schemeRaw)
+        ? schemeRaw[0] || 'meoreoseo'
+        : typeof schemeRaw === 'string' && schemeRaw.length > 0
+          ? schemeRaw
+          : 'meoreoseo';
+      const packageDir = path.join(
+        platformRoot,
+        'app/src/main/java',
+        ...androidPackage.split('.'),
+      );
+      if (fs.existsSync(packageDir)) {
+        fs.writeFileSync(
+          path.join(packageDir, 'MeoreoseoWidgetProvider.kt'),
+          createBaseWidgetProviderKt(androidPackage, scheme),
+        );
+        for (const entry of fs.readdirSync(packageDir)) {
+          if (!entry.endsWith('WidgetProvider.kt') || entry === 'MeoreoseoWidgetProvider.kt') {
+            continue;
+          }
+          const providerPath = path.join(packageDir, entry);
+          const content = fs.readFileSync(providerPath, 'utf8');
+          if (content.includes('ExpoWidgetsAppWidgetProvider(')) {
+            const updated = content
+              .replace(/import expo\.modules\.widgets\.ExpoWidgetsAppWidgetProvider\r?\n\r?\n?/, '')
+              .replace(/ExpoWidgetsAppWidgetProvider\(/g, 'MeoreoseoWidgetProvider(');
+            fs.writeFileSync(providerPath, updated);
           }
         }
       }
