@@ -101,7 +101,7 @@ export function useSearchPlaces() {
 /** 고른 지역의 오늘 날씨. 지역을 아직 읽는 중이면 기다린다. */
 export function useWeather(city: City | undefined, enabled = true) {
   return useQuery({
-    queryKey: ['weather', city?.id, city?.latitude, city?.longitude],
+    queryKey: ['weather', 'v2', city?.id, city?.latitude, city?.longitude],
     queryFn: () => fetchWeather(city as City),
     enabled: enabled && city !== undefined,
     staleTime: WEATHER_STALE_MS,
