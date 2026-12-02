@@ -22,11 +22,12 @@ alter table public.keep_alive enable row level security;
 
 drop policy if exists "keep_alive 읽기" on public.keep_alive;
 create policy "keep_alive 읽기" on public.keep_alive
-  for select to anon, authenticated
+  for select to anon
   using (id = 1);
 
 revoke all on public.keep_alive from anon, authenticated;
-grant select on public.keep_alive to anon, authenticated;
+-- keep-alive ping 은 공개 키(anon)로 id 컬럼만 읽으므로 최소 권한만 부여한다.
+grant select (id) on public.keep_alive to anon;
 
 -- 3. 6시간마다(0시·6시·12시·18시 17분, UTC 기준) 위 표를 API 로 읽는다.
 --    apikey 는 코드에 직접 적지 않고 Supabase Vault 에 저장해 사용한다:
