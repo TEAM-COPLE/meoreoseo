@@ -386,7 +386,15 @@ export async function fetchWeather(city: City): Promise<Weather> {
       }
     }
     try {
-      return await fetchKmaWeather(city);
+      const kma = await fetchKmaWeather(city);
+      if (kma.hourly.length > 0) return kma;
+      // 서버 함수(kma-weather) 재배포 전이라 hourly 가 비어 있으면 Open-Meteo 시간별 예보로 보충한다.
+      try {
+        const fallback = await fetchOpenMeteoWeather(city);
+        return { ...kma, hourly: fallback.hourly };
+      } catch {
+        return kma;
+      }
     } catch (kmaError) {
       console.warn('[날씨] 기상청 실패, Open-Meteo 로 다시 시도', kmaError);
       try {
