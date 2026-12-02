@@ -1,4 +1,4 @@
-import { BookOpen, Pause, Plane, Play, Plus, Rocket, TrainFront, Trophy, X } from 'lucide-react-native';
+import { BookOpen, Pause, Plane, Play, Plus, Rocket, Trophy, X } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -45,7 +45,6 @@ import { PomodoroCard } from './pomodoro-card';
 import {
   openFlightTimerModal,
   openSpaceTimerModal,
-  openSubwayTimerModal,
 } from './study-modal-host';
 import { StudySubjectForm } from './subject-form';
 
@@ -87,12 +86,8 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
   const running = timer.running && !timer.running.leftAt ? timer.running : null;
   const runningMode = running ? (running.mode ?? 'normal') : null;
   const isFlightRunning = runningMode === 'flight';
-  const isSubwayRunning = runningMode === 'subway';
   const isSpaceRunning = runningMode === 'space';
-  const isNormalLocked = isFlightRunning || isSubwayRunning || isSpaceRunning;
-  const isFlightDisabled = !timer.loaded || (running !== null && !isFlightRunning);
-  const isSubwayDisabled = !timer.loaded || (running !== null && !isSubwayRunning);
-  const isSpaceDisabled = !timer.loaded || (running !== null && !isSpaceRunning);
+  const isNormalLocked = isFlightRunning || isSpaceRunning;
   const isPaused = Boolean(running?.pausedAt);
   const now = useNow(running !== null && !isPaused);
   const subjectList = subjects.data ?? [];
@@ -113,12 +108,23 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
   const goalSeconds = (profile?.daily_goal_minutes ?? 180) * 60;
   const goalRatio = todayTotal / goalSeconds;
 
-  // 고른 과목: 타이머가 돌면 그 과목, 아니면 마지막으로 누른 과목(없으면 첫 과목)
-  const activeSubjectId = running ? running.subjectId : (selectedId ?? subjectList[0]?.id ?? null);
+  // 고른 과목: 타이머가 돌면 그 과목, 아니면 사용자가 직접 선택한 과목 (미선택 시 시작 불가)
+  const activeSubjectId = running
+    ? running.subjectId
+    : selectedId && subjectById.has(selectedId)
+      ? selectedId
+      : null;
   const activeSubject = activeSubjectId ? (subjectById.get(activeSubjectId) ?? null) : null;
+  const needsSubject = !running && !activeSubject;
+  const isFlightDisabled = !timer.loaded || needsSubject || (running !== null && !isFlightRunning);
+  const isSpaceDisabled = !timer.loaded || needsSubject || (running !== null && !isSpaceRunning);
 
   async function toggleTimer() {
     if (!userId || busy || isNormalLocked) return;
+    if (!running && !activeSubject) {
+      setError('과목을 먼저 선택해 주세요.');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -129,18 +135,13 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
         vibrateTimer('stop');
         const seconds = await stopStudy();
         if (seconds === 0) setError('5초보다 짧은 기록은 남기지 않아요.');
-      } else {
+      } else if (activeSubject) {
         vibrateTimer('start');
-        await startStudy(
-          userId,
-          activeSubject
-            ? {
-                id: activeSubject.id,
-                name: activeSubject.name,
-                color: tagColorValue(activeSubject.color, scheme),
-              }
-            : null,
-        );
+        await startStudy(userId, {
+          id: activeSubject.id,
+          name: activeSubject.name,
+          color: tagColorValue(activeSubject.color, scheme),
+        });
       }
     } catch (e) {
       setError(errorMessage(e));
@@ -249,8 +250,12 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
               </ThemedText>
             </View>
           ) : (
-            <ThemedText type="small" themeColor="textSecondary">
-              {subjectList.length > 0 ? '과목을 고르고 시작을 눌러 보세요' : '시작을 눌러 공부 시간을 재 보세요'}
+            <ThemedText type="small" themeColor={needsSubject ? 'accentWarm' : 'textSecondary'}>
+              {subjectList.length === 0
+                ? '아래에서 과목을 먼저 추가하고 선택해야 시작할 수 있어요'
+                : activeSubject
+                  ? `${activeSubject.name} 과목으로 시작할 준비가 됐어요`
+                  : '아래에서 공부할 과목을 먼저 선택해 주세요'}
             </ThemedText>
           )}
 
@@ -259,22 +264,29 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
             accessibilityLabel={
               isFlightRunning
                 ? '비행 모드 작동 중'
-                : isSubwayRunning
-                  ? '지하철 모드 작동 중'
-                  : running
-                    ? isPaused
-                      ? '타이머 재개하기'
-                      : '타이머 멈추기'
-                    : '타이머 시작하기'
+                : isSpaceRunning
+                  ? '우주선 모드 작동 중'
+                  : needsSubject
+                    ? '과목을 먼저 선택해 주세요'
+                    : running
+                      ? isPaused
+                        ? '타이머 재개하기'
+                        : '타이머 멈추기'
+                      : '타이머 시작하기'
             }
-            disabled={busy || !timer.loaded || isNormalLocked}
+            disabled={busy || !timer.loaded || isNormalLocked || needsSubject}
             onPress={toggleTimer}
             style={({ pressed }) => [
               styles.bigButton,
               {
                 backgroundColor: running && !isPaused ? theme.backgroundSelected : subjectColor,
                 borderColor: subjectColor,
-                opacity: busy || !timer.loaded || isNormalLocked ? 0.45 : pressed ? 0.85 : 1,
+                opacity:
+                  busy || !timer.loaded || isNormalLocked || needsSubject
+                    ? 0.45
+                    : pressed
+                      ? 0.85
+                      : 1,
               },
             ]}>
             <View style={styles.bigButtonInner}>
@@ -300,15 +312,13 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
                 ]}>
                 {isFlightRunning
                   ? '비행 중'
-                  : isSubwayRunning
-                    ? '운행 중'
-                    : isSpaceRunning
-                      ? '탐사 중'
-                      : running
-                        ? isPaused
-                          ? '재개'
-                          : '멈춤'
-                        : '시작'}
+                  : isSpaceRunning
+                    ? '탐사 중'
+                    : running
+                      ? isPaused
+                        ? '재개'
+                        : '멈춤'
+                      : '시작'}
               </ThemedText>
             </View>
           </Pressable>
@@ -350,32 +360,6 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
                 numberOfLines={1}
                 style={isFlightRunning ? { color: theme.tint } : undefined}>
                 {isFlightRunning ? '비행 중 · 열기' : '비행 모드'}
-              </ThemedText>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="지하철 타이머 열기"
-              disabled={isSubwayDisabled}
-              onPress={() => openSubwayTimerModal(activeSubjectId)}
-              style={({ pressed }) => [
-                styles.flightBtn,
-                {
-                  backgroundColor: isSubwayRunning ? theme.tintSoft : theme.backgroundSelected,
-                  borderColor: isSubwayRunning ? theme.tint : theme.border,
-                  opacity: isSubwayDisabled ? 0.4 : pressed ? 0.75 : 1,
-                },
-              ]}>
-              <TrainFront
-                size={15}
-                color={isSubwayRunning ? theme.tint : theme.text}
-                strokeWidth={1.9}
-              />
-              <ThemedText
-                type="smallBold"
-                numberOfLines={1}
-                style={isSubwayRunning ? { color: theme.tint } : undefined}>
-                {isSubwayRunning ? '운행 중 · 열기' : '지하철 모드'}
               </ThemedText>
             </Pressable>
 
@@ -569,7 +553,7 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
           }}
         />
         <ThemedText type="small" themeColor="textSecondary">
-          타이머 시작·멈춤, 뽀모도로 단계 전환, 비행·지하철 도착 시 진동으로 알려줘요.
+          타이머 시작·멈춤, 뽀모도로 단계 전환, 비행·우주선 도착 시 진동으로 알려줘요.
         </ThemedText>
 
         <Segmented

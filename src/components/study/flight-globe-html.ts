@@ -281,7 +281,7 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
         globe = null;
       }
       lastRouteKey = null;
-      container.innerHTML = '';
+      container.replaceChildren();
       mountGlobe(container, savedPov, token);
       scheduleStyleHide(token, 550);
     });

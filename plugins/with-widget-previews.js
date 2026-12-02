@@ -109,6 +109,35 @@ const DRAWABLES = {
 };
 
 const PREVIEW_LAYOUTS = {
+  RoutinesWidget: `<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:orientation="vertical"
+  android:background="@drawable/widget_preview_bg"
+  android:padding="12dp">
+
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+    <ImageView android:layout_width="8dp" android:layout_height="8dp" android:background="@drawable/widget_preview_dot_warm" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="하루 루틴" android:textColor="@color/widget_text" android:textSize="14sp" android:textStyle="bold" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:background="@drawable/widget_preview_tint_pill" android:paddingHorizontal="7dp" android:paddingVertical="2dp" android:text="2/4" android:textColor="@color/widget_tint" android:textSize="11sp" android:textStyle="bold" />
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/widget_preview_tint_pill" android:paddingHorizontal="9dp" android:paddingVertical="4dp" android:text="+ 추가" android:textColor="@color/widget_tint" android:textSize="11sp" android:textStyle="bold" />
+  </LinearLayout>
+
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:background="@drawable/widget_preview_surface" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="10dp" android:paddingVertical="7dp">
+    <TextView android:layout_width="18dp" android:layout_height="18dp" android:background="@drawable/widget_preview_check_done" android:gravity="center" android:text="✓" android:textColor="#FFFFFF" android:textSize="11sp" android:textStyle="bold" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="07:00" android:textColor="@color/widget_tint" android:textSize="11sp" android:textStyle="bold" />
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:layout_weight="1" android:maxLines="1" android:text="기상 · 물 한 잔" android:textColor="@color/widget_text_secondary" android:textSize="12sp" />
+  </LinearLayout>
+
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:background="@drawable/widget_preview_surface" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="10dp" android:paddingVertical="7dp">
+    <TextView android:layout_width="18dp" android:layout_height="18dp" android:background="@drawable/widget_preview_check_empty" android:gravity="center" android:text="" android:textSize="11sp" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="09:00" android:textColor="@color/widget_tint" android:textSize="11sp" android:textStyle="bold" />
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:layout_weight="1" android:maxLines="1" android:text="오전 집중 공부" android:textColor="@color/widget_text" android:textSize="12sp" />
+  </LinearLayout>
+</LinearLayout>
+`,
   TodoWidget: `<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
   android:layout_width="match_parent"
@@ -311,9 +340,15 @@ const PREVIEW_LAYOUTS = {
     <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:maxLines="1" android:text="✓ 아침 스트레칭" android:textColor="@color/widget_text" android:textSize="12sp" />
   </LinearLayout>
 
-  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:background="@drawable/widget_preview_surface" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="10dp" android:paddingVertical="8dp">
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="메모" android:textColor="@color/widget_tint" android:textSize="11sp" android:textStyle="bold" />
-    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:maxLines="1" android:text="📌 이번 주 목표" android:textColor="@color/widget_text" android:textSize="12sp" />
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:background="@drawable/widget_preview_surface" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="10dp" android:paddingVertical="7dp">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="루틴 (2/4)" android:textColor="@color/widget_warm" android:textSize="11sp" android:textStyle="bold" />
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:maxLines="1" android:text="○ 09:00 오전 집중 공부" android:textColor="@color/widget_text" android:textSize="12sp" />
+  </LinearLayout>
+
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:background="@drawable/widget_preview_surface" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="10dp" android:paddingVertical="7dp">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="공부" android:textColor="@color/widget_tint" android:textSize="11sp" android:textStyle="bold" />
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:maxLines="1" android:text="2시간 15분" android:textColor="@color/widget_text" android:textSize="12sp" android:textStyle="bold" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="목표 75%" android:textColor="@color/widget_text_secondary" android:textSize="10sp" />
   </LinearLayout>
 
   <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:background="@drawable/widget_preview_surface" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="10dp" android:paddingVertical="8dp">
@@ -348,7 +383,6 @@ const PREVIEW_LAYOUTS = {
 
   <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="horizontal">
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/widget_preview_tint_pill" android:paddingHorizontal="9dp" android:paddingVertical="5dp" android:text="✈️ 비행기" android:textColor="@color/widget_tint" android:textSize="11sp" android:textStyle="bold" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:background="@drawable/widget_preview_tint_pill" android:paddingHorizontal="9dp" android:paddingVertical="5dp" android:text="🚇 지하철" android:textColor="@color/widget_tint" android:textSize="11sp" android:textStyle="bold" />
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:background="@drawable/widget_preview_tint_pill" android:paddingHorizontal="9dp" android:paddingVertical="5dp" android:text="🚀 우주선" android:textColor="@color/widget_tint" android:textSize="11sp" android:textStyle="bold" />
   </LinearLayout>
 </LinearLayout>
@@ -383,8 +417,18 @@ open class MeoreoseoWidgetProvider(
     super.onReceive(context, intent)
   }
 
+  private fun isAllowedRoute(rawRoute: String): Boolean {
+    if (!rawRoute.startsWith("/")) return false
+    if (rawRoute == "/") return true
+    val parts = rawRoute.split("?", limit = 2)
+    val path = parts[0]
+    val query = if (parts.size == 2) parts[1] else null
+    if (query != null && !QUERY_REGEX.matches(query)) return false
+    return path in ALLOWED_EXACT_PATHS || NOTE_PATH_REGEX.matches(path)
+  }
+
   private fun openAppRoute(context: Context, rawRoute: String): Boolean {
-    if (!ALLOWED_ROUTE_REGEX.matches(rawRoute)) return false
+    if (!isAllowedRoute(rawRoute)) return false
 
     val nonce = System.currentTimeMillis()
     val normalizedRoute = when {
@@ -428,9 +472,18 @@ open class MeoreoseoWidgetProvider(
   companion object {
     private const val WIDGET_INTERACTION_ACTION = "expo.modules.widgets.ACTION_WIDGET_INTERACTION"
     private const val WIDGET_INTERACTION_TARGET_EXTRA = "expo.modules.widgets.extra.TARGET"
-    private val ALLOWED_ROUTE_REGEX = Regex(
-      "^/(\\\\$|(todos|calendar|notes|habits|money|study|routines|settings|note/[A-Za-z0-9_-]+)(\\\\?[A-Za-z0-9=&_-]+)?\\\\$)"
+    private val ALLOWED_EXACT_PATHS = setOf(
+      "/todos",
+      "/calendar",
+      "/notes",
+      "/habits",
+      "/money",
+      "/study",
+      "/routines",
+      "/settings"
     )
+    private val NOTE_PATH_REGEX = Regex("^/note/[A-Za-z0-9_-]+$")
+    private val QUERY_REGEX = Regex("^[A-Za-z0-9=&_-]+$")
   }
 }
 `;
@@ -468,13 +521,23 @@ module.exports = function withWidgetPreviews(config) {
         const infoPath = path.join(xmlDir, `${snake}_info.xml`);
         if (fs.existsSync(infoPath)) {
           let infoXml = fs.readFileSync(infoPath, 'utf8');
+          const isDashboard = widgetName === 'DashboardWidget';
+          const minResizeAttrs = isDashboard
+            ? '\n  android:minResizeWidth="220dp"\n  android:minResizeHeight="180dp"'
+            : '\n  android:minResizeWidth="180dp"\n  android:minResizeHeight="40dp"';
+          if (!infoXml.includes('android:minResizeHeight=')) {
+            infoXml = infoXml.replace(
+              'android:initialLayout="@layout/expo_widgets_initial_layout"',
+              `android:initialLayout="@layout/expo_widgets_initial_layout"${minResizeAttrs}`,
+            );
+          }
           if (!infoXml.includes('android:previewLayout=')) {
             infoXml = infoXml.replace(
               'android:initialLayout="@layout/expo_widgets_initial_layout"',
               `android:initialLayout="@layout/expo_widgets_initial_layout"\n  android:previewLayout="@layout/${previewLayoutName}"`,
             );
-            fs.writeFileSync(infoPath, infoXml);
           }
+          fs.writeFileSync(infoPath, infoXml);
         }
       }
 

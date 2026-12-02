@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import {
@@ -17,7 +18,6 @@ import {
     Search,
     Sun,
     Timer,
-    TrainFront,
     Wallet,
     type LucideIcon,
 } from "lucide-react-native";
@@ -33,6 +33,7 @@ import {
     AppState,
     Platform,
     Pressable,
+    ScrollView,
     StyleSheet,
     useWindowDimensions,
     View,
@@ -46,7 +47,6 @@ import { ProgressBar, SubjectDot, useNow } from "@/components/study/common";
 import {
     openFlightTimerModal,
     openSpaceTimerModal,
-    openSubwayTimerModal,
 } from "@/components/study/study-modal-host";
 import { ThemedText } from "@/components/themed-text";
 import { TodoPriorityBadge } from "@/components/todo-priority";
@@ -122,7 +122,12 @@ import {
     useStudyTimer,
 } from "@/lib/study-timer";
 import { tagColorValue } from "@/lib/tags";
-import { describeWeather, formatTemperature } from "@/lib/weather";
+import {
+    buildMockKmaWeather,
+    describeWeather,
+    formatTemperature,
+    type WeatherTestPreset,
+} from "@/lib/weather";
 
 /**
  * 오늘 화면. 앱을 열면 가장 먼저 보인다.
@@ -468,6 +473,9 @@ export default function TodayScreen() {
 /** 비 올 확률이 이 값(%) 이상이면 우산을 챙기라고 알려준다. */
 const UMBRELLA_RAIN_CHANCE = 50;
 
+const WEATHER_VIEW_MODE_KEY = "meoreoseo:weather-view-mode";
+type WeatherViewMode = "simple" | "detail";
+
 /** 고른 도시의 지금 날씨와 오늘 최고·최저 기온. "지역 변경"으로 도시를 바꾼다. */
 function WeatherSection({
   index,
@@ -484,8 +492,30 @@ function WeatherSection({
   const saveCity = useSaveWeatherCity();
   // 도시 고르는 목록을 펼쳤는지 여부
   const [picking, setPicking] = useState(false);
+  const [testPreset, setTestPreset] = useState<WeatherTestPreset>("clear");
+  const [viewMode, setViewMode] = useState<WeatherViewMode>("simple");
 
-  const now = weather.data;
+  useEffect(() => {
+    let mounted = true;
+    AsyncStorage.getItem(WEATHER_VIEW_MODE_KEY)
+      .then((saved) => {
+        if (mounted && (saved === "simple" || saved === "detail")) {
+          setViewMode(saved);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  function handleChangeViewMode(next: WeatherViewMode) {
+    setViewMode(next);
+    void AsyncStorage.setItem(WEATHER_VIEW_MODE_KEY, next).catch(() => {});
+  }
+
+  const isTestMode = Boolean(weather.data?.isTest);
+  const now = isTestMode ? buildMockKmaWeather(testPreset) : weather.data;
   const look = now ? describeWeather(now.code, now.isDay) : null;
   const atmosphere = now
     ? getWeatherAtmosphere(now.code, now.isDay, resolvedScheme)
@@ -535,6 +565,71 @@ function WeatherSection({
 
       {now && look ? (
         <>
+          {isTestMode ? (
+            <View style={styles.weatherTestBar}>
+              <View
+                style={[
+                  styles.weatherTestBadge,
+                  resolvedScheme === "dark"
+                    ? styles.weatherForecastSurfaceDark
+                    : styles.weatherForecastSurfaceLight,
+                ]}
+              >
+                <ThemedText type="smallBold" style={styles.weatherTestBadgeText}>
+                  기상청 테스트 (오프라인)
+                </ThemedText>
+              </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.weatherTestPresets}
+              >
+                {(
+                  [
+                    { id: "clear", label: "☀️ 맑음" },
+                    { id: "cloudy", label: "⛅ 구름" },
+                    { id: "rain", label: "🌧️ 비" },
+                    { id: "snow", label: "🌨️ 눈" },
+                    { id: "night", label: "🌙 밤" },
+                  ] as const
+                ).map((item) => {
+                  const active = testPreset === item.id;
+                  return (
+                    <Pressable
+                      key={item.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      onPress={() => setTestPreset(item.id)}
+                      style={({ pressed }) => [
+                        styles.weatherTestChip,
+                        resolvedScheme === "dark"
+                          ? styles.weatherForecastSurfaceDark
+                          : styles.weatherForecastSurfaceLight,
+                        active && styles.weatherTestChipActive,
+                        { opacity: pressed ? 0.72 : 1 },
+                      ]}
+                    >
+                      <ThemedText
+                        type="small"
+                        numberOfLines={1}
+                        style={[
+                          styles.weatherTestChipText,
+                          active
+                            ? styles.weatherTestChipTextActive
+                            : resolvedScheme === "dark"
+                              ? styles.weatherSubDark
+                              : undefined,
+                        ]}
+                      >
+                        {item.label}
+                      </ThemedText>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          ) : null}
+
           <View style={styles.weatherMain}>
             <ThemedText
               style={styles.weatherIcon}
@@ -559,26 +654,270 @@ function WeatherSection({
               </ThemedText>
             </View>
           </View>
-          {now.rainChance !== null ? (
-            <ThemedText
-              type="small"
-              themeColor={
-                now.rainChance >= UMBRELLA_RAIN_CHANCE
-                  ? "accentWarm"
-                  : "textSecondary"
-              }
-              style={
-                resolvedScheme === "dark" &&
-                now.rainChance < UMBRELLA_RAIN_CHANCE
-                  ? styles.weatherSubDark
-                  : undefined
-              }
+          <View style={styles.weatherMetaRow}>
+            {now.rainChance !== null ? (
+              <ThemedText
+                type="small"
+                themeColor={
+                  now.rainChance >= UMBRELLA_RAIN_CHANCE
+                    ? "accentWarm"
+                    : "textSecondary"
+                }
+                style={[
+                  styles.weatherRainText,
+                  resolvedScheme === "dark" &&
+                  now.rainChance < UMBRELLA_RAIN_CHANCE
+                    ? styles.weatherSubDark
+                    : undefined,
+                ]}
+              >
+                {`비 올 확률 ${now.rainChance}%`}
+                {now.rainChance >= UMBRELLA_RAIN_CHANCE
+                  ? " · 우산을 챙기세요"
+                  : ""}
+              </ThemedText>
+            ) : (
+              <View style={styles.weatherRainText} />
+            )}
+
+            <View
+              style={[
+                styles.weatherModeToggle,
+                resolvedScheme === "dark"
+                  ? styles.weatherToggleTrackDark
+                  : styles.weatherToggleTrackLight,
+              ]}
             >
-              {`비 올 확률 ${now.rainChance}%`}
-              {now.rainChance >= UMBRELLA_RAIN_CHANCE
-                ? " · 우산을 챙기세요"
-                : ""}
-            </ThemedText>
+              {(
+                [
+                  { id: "simple", label: "간단" },
+                  { id: "detail", label: "자세히" },
+                ] as const
+              ).map((option) => {
+                const active = viewMode === option.id;
+                return (
+                  <Pressable
+                    key={option.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => handleChangeViewMode(option.id)}
+                    style={({ pressed }) => [
+                      styles.weatherModeBtn,
+                      active && styles.weatherModeBtnActive,
+                      { opacity: pressed ? 0.78 : 1 },
+                    ]}
+                  >
+                    <ThemedText
+                      type="small"
+                      numberOfLines={1}
+                      style={[
+                        styles.weatherModeBtnText,
+                        active
+                          ? styles.weatherModeBtnTextActive
+                          : resolvedScheme === "dark"
+                            ? styles.weatherSubDark
+                            : undefined,
+                      ]}
+                    >
+                      {option.label}
+                    </ThemedText>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          {viewMode === "detail" && (now.hourly.length > 0 || now.days.length > 1) ? (
+            <View
+              style={[
+                styles.weatherForecastCard,
+                resolvedScheme === "dark"
+                  ? styles.weatherForecastSurfaceDark
+                  : styles.weatherForecastSurfaceLight,
+              ]}
+            >
+              {now.hourly.length > 0 ? (
+                <View style={styles.weatherForecastBlock}>
+                  <ThemedText
+                    type="small"
+                    themeColor="textSecondary"
+                    style={[
+                      styles.weatherForecastTitle,
+                      resolvedScheme === "dark" ? styles.weatherSubDark : undefined,
+                    ]}
+                  >
+                    시간별 예보
+                  </ThemedText>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.weatherHourlyList}
+                  >
+                    {now.hourly.map((slot, idx) => {
+                      const slotLook = describeWeather(slot.code, slot.isDay);
+                      const prevDate = idx > 0 ? now.hourly[idx - 1].date : now.days[0]?.date;
+                      const isNextDayStart = slot.hour === 0 || (prevDate && slot.date !== prevDate);
+                      const timeText = isNextDayStart ? `내일 ${slot.hour}시` : `${slot.hour}시`;
+                      const rainVal = slot.rainChance ?? 0;
+                      const highRain = rainVal >= 30;
+                      return (
+                        <View key={`${slot.date}-${slot.hour}`} style={styles.weatherHourCol}>
+                          <ThemedText
+                            type="small"
+                            themeColor="textSecondary"
+                            numberOfLines={1}
+                            style={[
+                              styles.weatherHourTime,
+                              resolvedScheme === "dark" ? styles.weatherSubDark : undefined,
+                            ]}
+                          >
+                            {timeText}
+                          </ThemedText>
+                          <ThemedText style={styles.weatherHourIcon} accessibilityLabel={slotLook.label}>
+                            {slotLook.icon}
+                          </ThemedText>
+                          <ThemedText type="smallBold" style={styles.weatherHourTemp}>
+                            {formatTemperature(slot.temperature)}
+                          </ThemedText>
+                          <ThemedText
+                            type="small"
+                            style={[
+                              styles.weatherHourRain,
+                              {
+                                color: highRain
+                                  ? resolvedScheme === "dark"
+                                    ? "#7dd3fc"
+                                    : "#2563eb"
+                                  : resolvedScheme === "dark"
+                                    ? "rgba(255, 255, 255, 0.58)"
+                                    : "rgba(15, 23, 42, 0.42)",
+                              },
+                            ]}
+                          >
+                            {`${rainVal}%`}
+                          </ThemedText>
+                        </View>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+              ) : null}
+
+              {now.hourly.length > 0 && now.days.length > 1 ? (
+                <View
+                  style={[
+                    styles.weatherForecastDivider,
+                    {
+                      backgroundColor:
+                        resolvedScheme === "dark"
+                          ? "rgba(255, 255, 255, 0.14)"
+                          : "rgba(15, 23, 42, 0.08)",
+                    },
+                  ]}
+                />
+              ) : null}
+
+              {now.days.length > 1 ? (() => {
+                const upcoming = now.days.slice(1, 3);
+                const minAll = Math.min(now.low, ...upcoming.map((d) => d.low));
+                const maxAll = Math.max(now.high, ...upcoming.map((d) => d.high));
+                const span = Math.max(1, maxAll - minAll);
+                return (
+                  <View style={styles.weatherForecastBlock}>
+                    <ThemedText
+                      type="small"
+                      themeColor="textSecondary"
+                      style={[
+                        styles.weatherForecastTitle,
+                        resolvedScheme === "dark" ? styles.weatherSubDark : undefined,
+                      ]}
+                    >
+                      내일 · 모레 예보
+                    </ThemedText>
+                    <View style={styles.weatherDaysList}>
+                      {upcoming.map((day, idx) => {
+                        const dayLook = describeWeather(day.code, true);
+                        const dayLabel = idx === 0 ? "내일" : "모레";
+                        const leftPct = Math.max(0, Math.min(100, ((day.low - minAll) / span) * 100));
+                        const widthPct = Math.max(
+                          16,
+                          Math.min(100 - leftPct, ((day.high - day.low) / span) * 100),
+                        );
+                        const dayRainVal = day.rainChance ?? 0;
+                        const dayHighRain = dayRainVal >= 30;
+                        return (
+                          <View key={day.date} style={styles.weatherDayRow}>
+                            <ThemedText type="smallBold" style={styles.weatherDayLabel}>
+                              {dayLabel}
+                            </ThemedText>
+                            <View style={styles.weatherDayIconWrap}>
+                              <ThemedText style={styles.weatherDayIcon} accessibilityLabel={dayLook.label}>
+                                {dayLook.icon}
+                              </ThemedText>
+                              <ThemedText
+                                type="small"
+                                style={[
+                                  styles.weatherDayRain,
+                                  {
+                                    color: dayHighRain
+                                      ? resolvedScheme === "dark"
+                                        ? "#7dd3fc"
+                                        : "#2563eb"
+                                      : resolvedScheme === "dark"
+                                        ? "rgba(255, 255, 255, 0.58)"
+                                        : "rgba(15, 23, 42, 0.42)",
+                                  },
+                                ]}
+                              >
+                                {`${dayRainVal}%`}
+                              </ThemedText>
+                            </View>
+                            <View style={styles.weatherRangeWrap}>
+                              <ThemedText
+                                type="small"
+                                themeColor="textSecondary"
+                                style={[
+                                  styles.weatherDayLow,
+                                  resolvedScheme === "dark" ? styles.weatherSubDark : undefined,
+                                ]}
+                              >
+                                {formatTemperature(day.low)}
+                              </ThemedText>
+                              <View
+                                style={[
+                                  styles.weatherRangeTrack,
+                                  {
+                                    backgroundColor:
+                                      resolvedScheme === "dark"
+                                        ? "rgba(255, 255, 255, 0.14)"
+                                        : "rgba(15, 23, 42, 0.10)",
+                                  },
+                                ]}
+                              >
+                                <View
+                                  style={[
+                                    styles.weatherRangeFill,
+                                    {
+                                      left: `${leftPct}%`,
+                                      width: `${widthPct}%`,
+                                      backgroundColor:
+                                        resolvedScheme === "dark" ? "#fbbf24" : "#f59e0b",
+                                    },
+                                  ]}
+                                />
+                              </View>
+                              <ThemedText type="smallBold" style={styles.weatherDayHigh}>
+                                {formatTemperature(day.high)}
+                              </ThemedText>
+                            </View>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  </View>
+                );
+              })() : null}
+            </View>
           ) : null}
         </>
       ) : null}
@@ -1204,29 +1543,35 @@ function StudySection({
 
   const activeSubjectId = running
     ? running.subjectId
-    : (selectedId ?? subjectList[0]?.id ?? null);
+    : selectedId && subjectById.has(selectedId)
+      ? selectedId
+      : null;
   const activeSubject = activeSubjectId
     ? (subjectById.get(activeSubjectId) ?? null)
     : null;
+  const needsSubject = !running && !activeSubject;
   const subjectColor = activeSubject
     ? tagColorValue(activeSubject.color, scheme)
     : theme.tint;
 
   async function toggleTimer() {
     if (!userId || busy) return;
+    if (!running && !activeSubject) {
+      setError("과목을 먼저 선택해 주세요.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       if (running) {
         const seconds = await stopStudy();
         if (seconds === 0) setError("5초보다 짧은 기록은 남기지 않아요.");
-      } else {
-        await startStudy(
-          userId,
-          activeSubject
-            ? { id: activeSubject.id, name: activeSubject.name }
-            : null,
-        );
+      } else if (activeSubject) {
+        await startStudy(userId, {
+          id: activeSubject.id,
+          name: activeSubject.name,
+          color: tagColorValue(activeSubject.color, scheme),
+        });
       }
     } catch (e) {
       setError(errorMessage(e));
@@ -1279,21 +1624,29 @@ function StudySection({
             >
               {running
                 ? `${running.subjectName ?? "공부"} 중 · 이번 ${formatClock(runningSeconds(running, now))}`
-                : `목표 ${formatDuration(goalSeconds)} · ${Math.floor(goalRatio * 100)}%`}
+                : needsSubject
+                  ? subjectList.length === 0
+                    ? "공부 탭에서 과목을 먼저 추가해 주세요"
+                    : "아래에서 과목을 먼저 선택해 주세요"
+                  : `목표 ${formatDuration(goalSeconds)} · ${Math.floor(goalRatio * 100)}%`}
             </ThemedText>
           </View>
 
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={
-              running ? "공부 타이머 멈추기" : "공부 타이머 시작하기"
+              running
+                ? "공부 타이머 멈추기"
+                : needsSubject
+                  ? "과목을 먼저 선택해 주세요"
+                  : "공부 타이머 시작하기"
             }
             disabled={
               busy ||
               !timer.loaded ||
+              needsSubject ||
               (running !== null &&
                 ((running.mode ?? "normal") === "flight" ||
-                  (running.mode ?? "normal") === "subway" ||
                   (running.mode ?? "normal") === "space"))
             }
             onPress={toggleTimer}
@@ -1304,7 +1657,12 @@ function StudySection({
                   ? theme.backgroundSelected
                   : subjectColor,
                 borderColor: subjectColor,
-                opacity: busy || !timer.loaded ? 0.55 : pressed ? 0.8 : 1,
+                opacity:
+                  busy || !timer.loaded || needsSubject
+                    ? 0.45
+                    : pressed
+                      ? 0.8
+                      : 1,
               },
             ]}
           >
@@ -1338,6 +1696,7 @@ function StudySection({
             accessibilityLabel="비행 타이머 열기"
             disabled={
               !timer.loaded ||
+              needsSubject ||
               (running !== null && (running.mode ?? "normal") !== "flight")
             }
             onPress={() => openFlightTimerModal(activeSubjectId)}
@@ -1354,6 +1713,7 @@ function StudySection({
                     : theme.border,
                 opacity:
                   !timer.loaded ||
+                  needsSubject ||
                   (running !== null && (running.mode ?? "normal") !== "flight")
                     ? 0.4
                     : pressed
@@ -1386,60 +1746,10 @@ function StudySection({
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="지하철 타이머 열기"
-            disabled={
-              !timer.loaded ||
-              (running !== null && (running.mode ?? "normal") !== "subway")
-            }
-            onPress={() => openSubwayTimerModal(activeSubjectId)}
-            style={({ pressed }) => [
-              styles.studyThemeBtn,
-              {
-                backgroundColor:
-                  running && (running.mode ?? "normal") === "subway"
-                    ? theme.tintSoft
-                    : theme.backgroundSelected,
-                borderColor:
-                  running && (running.mode ?? "normal") === "subway"
-                    ? theme.tint
-                    : theme.border,
-                opacity:
-                  !timer.loaded ||
-                  (running !== null && (running.mode ?? "normal") !== "subway")
-                    ? 0.4
-                    : pressed
-                      ? 0.72
-                      : 1,
-              },
-            ]}
-          >
-            <TrainFront
-              size={14}
-              color={
-                running && (running.mode ?? "normal") === "subway"
-                  ? theme.tint
-                  : theme.text
-              }
-              strokeWidth={1.9}
-            />
-            <ThemedText
-              type="smallBold"
-              style={{
-                color:
-                  running && (running.mode ?? "normal") === "subway"
-                    ? theme.tint
-                    : theme.text,
-                fontSize: 12,
-              }}
-            >
-              지하철
-            </ThemedText>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
             accessibilityLabel="우주선 타이머 열기"
             disabled={
               !timer.loaded ||
+              needsSubject ||
               (running !== null && (running.mode ?? "normal") !== "space")
             }
             onPress={() => openSpaceTimerModal(activeSubjectId)}
@@ -1456,6 +1766,7 @@ function StudySection({
                     : theme.border,
                 opacity:
                   !timer.loaded ||
+                  needsSubject ||
                   (running !== null && (running.mode ?? "normal") !== "space")
                     ? 0.4
                     : pressed
@@ -1686,6 +1997,7 @@ function Section({
     <StaggeredReveal index={index}>
       <Card highlight={highlight} style={cardStyle}>
         {backdrop}
+        <View style={styles.sectionForeground}>
         <View style={styles.sectionHeader}>
           <Pressable
             accessibilityRole="button"
@@ -1758,6 +2070,7 @@ function Section({
           </View>
         </View>
         {!collapsed ? children : null}
+        </View>
       </Card>
     </StaggeredReveal>
   );
@@ -1826,6 +2139,10 @@ function Stat({
 }
 
 const styles = StyleSheet.create({
+  sectionForeground: {
+    zIndex: 1,
+    gap: Spacing.three,
+  },
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -1936,6 +2253,198 @@ const styles = StyleSheet.create({
   },
   weatherSubDark: {
     color: "rgba(255, 255, 255, 0.82)",
+  },
+  weatherForecastSurfaceLight: {
+    backgroundColor: "rgba(255, 255, 255, 0.62)",
+    borderColor: "rgba(15, 23, 42, 0.08)",
+  },
+  weatherForecastSurfaceDark: {
+    backgroundColor: "rgba(15, 23, 42, 0.34)",
+    borderColor: "rgba(255, 255, 255, 0.14)",
+  },
+  weatherToggleTrackLight: {
+    backgroundColor: "rgba(15, 23, 42, 0.08)",
+    borderColor: "rgba(15, 23, 42, 0.06)",
+  },
+  weatherToggleTrackDark: {
+    backgroundColor: "rgba(255, 255, 255, 0.14)",
+    borderColor: "rgba(255, 255, 255, 0.12)",
+  },
+  weatherForecastCard: {
+    marginTop: 2,
+    borderRadius: Radius.large,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.three - 2,
+    gap: Spacing.two + 2,
+  },
+  weatherForecastBlock: {
+    gap: 8,
+  },
+  weatherForecastTitle: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.2,
+  },
+  weatherForecastDivider: {
+    height: StyleSheet.hairlineWidth,
+    width: "100%",
+  },
+  weatherHourlyList: {
+    flexDirection: "row",
+    gap: 14,
+    paddingHorizontal: 2,
+  },
+  weatherHourCol: {
+    minWidth: 44,
+    alignItems: "center",
+    gap: 3,
+  },
+  weatherHourTime: {
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  weatherHourIcon: {
+    fontSize: 22,
+    lineHeight: 26,
+  },
+  weatherHourTemp: {
+    fontSize: 14,
+    fontVariant: ["tabular-nums"],
+  },
+  weatherHourRain: {
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+  weatherDaysList: {
+    gap: 8,
+  },
+  weatherDayRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: Spacing.two,
+  },
+  weatherDayLabel: {
+    width: 34,
+    fontSize: 13,
+  },
+  weatherDayIconWrap: {
+    width: 56,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  weatherDayIcon: {
+    fontSize: 18,
+    lineHeight: 22,
+  },
+  weatherDayRain: {
+    fontSize: 11,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  weatherRangeWrap: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  weatherDayLow: {
+    width: 28,
+    textAlign: "right",
+    fontSize: 12,
+    fontVariant: ["tabular-nums"],
+  },
+  weatherRangeTrack: {
+    flex: 1,
+    height: 5,
+    borderRadius: Radius.full,
+    overflow: "hidden",
+    position: "relative",
+  },
+  weatherRangeFill: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    borderRadius: Radius.full,
+  },
+  weatherDayHigh: {
+    width: 28,
+    fontSize: 12,
+    fontVariant: ["tabular-nums"],
+  },
+  weatherTestBar: {
+    gap: 6,
+  },
+  weatherTestBadge: {
+    alignSelf: "flex-start",
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: Radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  weatherTestBadgeText: {
+    fontSize: 11,
+  },
+  weatherTestPresets: {
+    flexDirection: "row",
+    gap: 6,
+  },
+  weatherTestChip: {
+    flexShrink: 0,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  weatherTestChipActive: {
+    borderColor: "rgba(15, 23, 42, 0.12)",
+    backgroundColor: "#FFFFFF",
+  },
+  weatherTestChipText: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: "600",
+  },
+  weatherTestChipTextActive: {
+    color: "#171626",
+    fontWeight: "700",
+  },
+  weatherMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: Spacing.two,
+  },
+  weatherRainText: {
+    flex: 1,
+  },
+  weatherModeToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 3,
+    borderRadius: Radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: 2,
+  },
+  weatherModeBtn: {
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    borderRadius: Radius.full,
+  },
+  weatherModeBtnActive: {
+    backgroundColor: "#FFFFFF",
+  },
+  weatherModeBtnText: {
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  weatherModeBtnTextActive: {
+    color: "#171626",
+    fontWeight: "700",
   },
   topMetaRow: {
     flexDirection: "row",

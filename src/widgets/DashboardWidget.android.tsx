@@ -42,8 +42,11 @@ function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetE
         danger: '#D92D46',
       };
 
+  const firstRoutine = props.routines.find((r) => !r.done) ?? props.routines[0] ?? null;
+  const firstHabit = props.habits.find((h) => !h.done) ?? props.habits[0] ?? null;
+
   return (
-    <Column modifiers={[fillMaxSize(), background(c.bg), cornerRadius(18), paddingAll(14)]}>
+    <Column modifiers={[fillMaxSize(), background(c.bg), cornerRadius(18), paddingAll(12)]}>
       {/* 헤더 */}
       <Box modifiers={[fillMaxWidth()]}>
         <Box contentAlignment="centerStart" modifiers={[fillMaxWidth()]}>
@@ -54,7 +57,7 @@ function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetE
             <Row verticalAlignment="center">
               <Box modifiers={[size(8, 8), background(c.tint), cornerRadius(99)]} />
               <Spacer modifiers={[width(6)]} />
-              <Text color={c.text} style={{ fontSize: 15, fontWeight: '700' }}>
+              <Text color={c.text} style={{ fontSize: 14, fontWeight: '700' }}>
                 {`멀어서 · ${props.dateLabel}`}
               </Text>
             </Row>
@@ -63,20 +66,20 @@ function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetE
         <Box contentAlignment="centerEnd" modifiers={[fillMaxWidth()]}>
           <Box modifiers={[background(c.tintSoft), cornerRadius(99), padding(7, 2, 7, 2)]}>
             <Text color={c.tint} style={{ fontSize: 10, fontWeight: '600' }}>
-              {`할 일 ${props.todoPendingCount} · 일정 ${props.eventCount}`}
+              {`루틴 ${props.routineDoneCount}/${props.routineTotalCount} · 할 일 ${props.todoPendingCount}`}
             </Text>
           </Box>
         </Box>
       </Box>
 
-      <Spacer modifiers={[height(8)]} />
+      <Spacer modifiers={[height(6)]} />
 
-      {/* 빠른 추가 바 */}
+      {/* 빠른 실행 바 */}
       <Row verticalAlignment="center" modifiers={[fillMaxWidth()]}>
         <Button
           {...({ target: 'open:/todos?add=1' } as object)}
           colors={{ containerColor: c.tintSoft, contentColor: c.tint }}
-          contentPadding={{ start: 8, top: 4, end: 8, bottom: 4 }}
+          contentPadding={{ start: 7, top: 4, end: 7, bottom: 4 }}
           modifiers={[cornerRadius(99)]}>
           <Box contentAlignment="center">
             <Text color={c.tint} style={{ fontSize: 10, fontWeight: '700' }}>
@@ -84,11 +87,11 @@ function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetE
             </Text>
           </Box>
         </Button>
-        <Spacer modifiers={[width(5)]} />
+        <Spacer modifiers={[width(4)]} />
         <Button
           {...({ target: 'open:/calendar?add=1' } as object)}
           colors={{ containerColor: c.tintSoft, contentColor: c.tint }}
-          contentPadding={{ start: 8, top: 4, end: 8, bottom: 4 }}
+          contentPadding={{ start: 7, top: 4, end: 7, bottom: 4 }}
           modifiers={[cornerRadius(99)]}>
           <Box contentAlignment="center">
             <Text color={c.tint} style={{ fontSize: 10, fontWeight: '700' }}>
@@ -96,23 +99,23 @@ function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetE
             </Text>
           </Box>
         </Button>
-        <Spacer modifiers={[width(5)]} />
+        <Spacer modifiers={[width(4)]} />
         <Button
-          {...({ target: 'open:/note/new' } as object)}
+          {...({ target: 'open:/study' } as object)}
           colors={{ containerColor: c.tintSoft, contentColor: c.tint }}
-          contentPadding={{ start: 8, top: 4, end: 8, bottom: 4 }}
+          contentPadding={{ start: 7, top: 4, end: 7, bottom: 4 }}
           modifiers={[cornerRadius(99)]}>
           <Box contentAlignment="center">
             <Text color={c.tint} style={{ fontSize: 10, fontWeight: '700' }}>
-              + 메모
+              ▶ 공부
             </Text>
           </Box>
         </Button>
-        <Spacer modifiers={[width(5)]} />
+        <Spacer modifiers={[width(4)]} />
         <Button
           {...({ target: 'open:/money?add=1' } as object)}
           colors={{ containerColor: c.tintSoft, contentColor: c.tint }}
-          contentPadding={{ start: 8, top: 4, end: 8, bottom: 4 }}
+          contentPadding={{ start: 7, top: 4, end: 7, bottom: 4 }}
           modifiers={[cornerRadius(99)]}>
           <Box contentAlignment="center">
             <Text color={c.tint} style={{ fontSize: 10, fontWeight: '700' }}>
@@ -122,14 +125,57 @@ function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetE
         </Button>
       </Row>
 
-      <Spacer modifiers={[height(8)]} />
+      <Spacer modifiers={[height(6)]} />
 
-      {/* 할 일 */}
-      <Column modifiers={[fillMaxWidth(), background(c.surface), cornerRadius(10), paddingAll(10)]}>
+      {/* 1. 하루 루틴 */}
+      <Button
+        {...({
+          target: firstRoutine ? `toggle-routine:${firstRoutine.id}` : 'open:/routines',
+          onClick: firstRoutine
+            ? () => {
+                const nextRoutines = props.routines.map((r) =>
+                  r.id === firstRoutine.id ? { ...r, done: !r.done } : r,
+                );
+                const delta = firstRoutine.done ? -1 : 1;
+                return {
+                  routineDoneCount: Math.max(0, props.routineDoneCount + delta),
+                  routines: nextRoutines,
+                };
+              }
+            : undefined,
+        } as object)}
+        colors={{ containerColor: c.surface, contentColor: c.text }}
+        contentPadding={{ start: 10, top: 7, end: 10, bottom: 7 }}
+        modifiers={[fillMaxWidth(), cornerRadius(10)]}>
+        <Row verticalAlignment="center" modifiers={[fillMaxWidth()]}>
+          <Text color={c.warm} style={{ fontSize: 11, fontWeight: '700' }}>
+            {`루틴 (${props.routineDoneCount}/${props.routineTotalCount})`}
+          </Text>
+          <Spacer modifiers={[width(8)]} />
+          <Text
+            color={firstRoutine ? (firstRoutine.done ? c.textSecondary : c.text) : c.textSecondary}
+            maxLines={1}
+            overflow="ellipsis"
+            style={{
+              fontSize: 12,
+              fontWeight: '500',
+              textDecoration: firstRoutine?.done ? 'lineThrough' : 'none',
+            }}>
+            {firstRoutine
+              ? `${firstRoutine.done ? '✓' : '○'} ${firstRoutine.timeLabel} ${firstRoutine.title}`
+              : '오늘 루틴 없음'}
+          </Text>
+        </Row>
+      </Button>
+
+      <Spacer modifiers={[height(5)]} />
+
+      {/* 2. 할 일 */}
+      <Column modifiers={[fillMaxWidth(), background(c.surface), cornerRadius(10), paddingAll(8)]}>
         <Button
           {...({ target: 'open:/todos' } as object)}
           colors={{ containerColor: c.surface, contentColor: c.tint }}
-          contentPadding={{ start: 0, top: 0, end: 0, bottom: 0 }}
+          contentPadding={{ start: 2, top: 0, end: 2, bottom: 0 }}
           modifiers={[fillMaxWidth()]}>
           <Box modifiers={[fillMaxWidth()]}>
             <Box contentAlignment="centerStart" modifiers={[fillMaxWidth()]}>
@@ -144,7 +190,7 @@ function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetE
             </Box>
           </Box>
         </Button>
-        <Spacer modifiers={[height(4)]} />
+        <Spacer modifiers={[height(3)]} />
         {props.todos.length === 0 ? (
           <Text color={c.textSecondary} style={{ fontSize: 12 }}>
             남은 할 일이 없어요
@@ -167,7 +213,7 @@ function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetE
                 },
               } as object)}
               colors={{ containerColor: c.surface, contentColor: c.text }}
-              contentPadding={{ start: 0, top: 3, end: 0, bottom: 3 }}
+              contentPadding={{ start: 2, top: 2, end: 2, bottom: 2 }}
               modifiers={[fillMaxWidth()]}>
               <Row verticalAlignment="center" modifiers={[fillMaxWidth()]}>
                 <Box
@@ -201,13 +247,13 @@ function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetE
         )}
       </Column>
 
-      <Spacer modifiers={[height(6)]} />
+      <Spacer modifiers={[height(5)]} />
 
-      {/* 일정 */}
+      {/* 3. 일정 */}
       <Button
         {...({ target: 'open:/calendar' } as object)}
         colors={{ containerColor: c.surface, contentColor: c.text }}
-        contentPadding={{ start: 10, top: 8, end: 10, bottom: 8 }}
+        contentPadding={{ start: 10, top: 7, end: 10, bottom: 7 }}
         modifiers={[fillMaxWidth(), cornerRadius(10)]}>
         <Row verticalAlignment="center" modifiers={[fillMaxWidth()]}>
           <Text color={c.warm} style={{ fontSize: 11, fontWeight: '700' }}>
@@ -226,35 +272,63 @@ function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetE
         </Row>
       </Button>
 
-      <Spacer modifiers={[height(6)]} />
+      <Spacer modifiers={[height(5)]} />
 
-      {/* 습관 */}
+      {/* 4. 공부 타이머 */}
+      <Button
+        {...({ target: 'open:/study' } as object)}
+        colors={{ containerColor: c.surface, contentColor: c.text }}
+        contentPadding={{ start: 10, top: 7, end: 10, bottom: 7 }}
+        modifiers={[fillMaxWidth(), cornerRadius(10)]}>
+        <Box modifiers={[fillMaxWidth()]}>
+          <Box contentAlignment="centerStart" modifiers={[fillMaxWidth(), padding(0, 0, 96, 0)]}>
+            <Row verticalAlignment="center">
+              <Text color={c.tint} style={{ fontSize: 11, fontWeight: '700' }}>
+                공부
+              </Text>
+              <Spacer modifiers={[width(8)]} />
+              <Text color={c.text} maxLines={1} overflow="ellipsis" style={{ fontSize: 12, fontWeight: '700' }}>
+                {props.studyDurationLabel}
+              </Text>
+            </Row>
+          </Box>
+          <Box contentAlignment="centerEnd" modifiers={[fillMaxWidth()]}>
+            <Text
+              color={props.studyIsGoalMet ? c.success : c.textSecondary}
+              style={{ fontSize: 10, fontWeight: '600' }}>
+              {props.studyGoalLabel}
+            </Text>
+          </Box>
+        </Box>
+      </Button>
+
+      <Spacer modifiers={[height(5)]} />
+
+      {/* 5. 습관 */}
       <Button
         {...({
-          target: props.habits.length > 0 ? `toggle-habit:${props.habits[0].id}` : 'open:/habits',
-          onClick:
-            props.habits.length > 0
-              ? () => {
-                  const first = props.habits[0];
-                  const nextHabits = props.habits.map((item) => {
-                    if (item.id !== first.id) return item;
-                    const nextDone = !item.done;
-                    return {
-                      ...item,
-                      done: nextDone,
-                      streak: nextDone ? item.streak + 1 : Math.max(0, item.streak - 1),
-                    };
-                  });
-                  const delta = first.done ? -1 : 1;
+          target: firstHabit ? `toggle-habit:${firstHabit.id}` : 'open:/habits',
+          onClick: firstHabit
+            ? () => {
+                const nextHabits = props.habits.map((item) => {
+                  if (item.id !== firstHabit.id) return item;
+                  const nextDone = !item.done;
                   return {
-                    habitDoneCount: Math.max(0, props.habitDoneCount + delta),
-                    habits: nextHabits,
+                    ...item,
+                    done: nextDone,
+                    streak: nextDone ? item.streak + 1 : Math.max(0, item.streak - 1),
                   };
-                }
-              : undefined,
+                });
+                const delta = firstHabit.done ? -1 : 1;
+                return {
+                  habitDoneCount: Math.max(0, props.habitDoneCount + delta),
+                  habits: nextHabits,
+                };
+              }
+            : undefined,
         } as object)}
         colors={{ containerColor: c.surface, contentColor: c.text }}
-        contentPadding={{ start: 10, top: 8, end: 10, bottom: 8 }}
+        contentPadding={{ start: 10, top: 7, end: 10, bottom: 7 }}
         modifiers={[fillMaxWidth(), cornerRadius(10)]}>
         <Row verticalAlignment="center" modifiers={[fillMaxWidth()]}>
           <Text color={c.success} style={{ fontSize: 11, fontWeight: '700' }}>
@@ -262,53 +336,28 @@ function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetE
           </Text>
           <Spacer modifiers={[width(8)]} />
           <Text
-            color={props.habits.length > 0 ? c.text : c.textSecondary}
+            color={firstHabit ? (firstHabit.done ? c.textSecondary : c.text) : c.textSecondary}
             maxLines={1}
             overflow="ellipsis"
-            style={{ fontSize: 12, fontWeight: '500' }}>
-            {props.habits.length > 0
-              ? `${props.habits[0].done ? '✓' : '○'} ${props.habits[0].name}`
+            style={{
+              fontSize: 12,
+              fontWeight: '500',
+              textDecoration: firstHabit?.done ? 'lineThrough' : 'none',
+            }}>
+            {firstHabit
+              ? `${firstHabit.done ? '✓' : '○'} ${firstHabit.name}`
               : '등록된 습관 없음'}
           </Text>
         </Row>
       </Button>
 
-      <Spacer modifiers={[height(6)]} />
+      <Spacer modifiers={[height(5)]} />
 
-      {/* 메모 */}
-      <Button
-        {...({
-          target: props.latestNote.id ? `open:/note/${props.latestNote.id}` : 'open:/notes',
-        } as object)}
-        colors={{ containerColor: c.surface, contentColor: c.text }}
-        contentPadding={{ start: 10, top: 8, end: 10, bottom: 8 }}
-        modifiers={[fillMaxWidth(), cornerRadius(10)]}>
-        <Row verticalAlignment="center" modifiers={[fillMaxWidth()]}>
-          <Text color={c.tint} style={{ fontSize: 11, fontWeight: '700' }}>
-            메모
-          </Text>
-          <Spacer modifiers={[width(8)]} />
-          <Text
-            color={props.latestNote.id ? c.text : c.textSecondary}
-            maxLines={1}
-            overflow="ellipsis"
-            style={{ fontSize: 12, fontWeight: '500' }}>
-            {props.latestNote.id
-              ? props.latestNote.pinned
-                ? `📌 ${props.latestNote.title}`
-                : props.latestNote.title
-              : '작성된 메모 없음'}
-          </Text>
-        </Row>
-      </Button>
-
-      <Spacer modifiers={[height(6)]} />
-
-      {/* 가계부 */}
+      {/* 6. 가계부 */}
       <Button
         {...({ target: 'open:/money' } as object)}
         colors={{ containerColor: c.surface, contentColor: c.text }}
-        contentPadding={{ start: 10, top: 8, end: 10, bottom: 8 }}
+        contentPadding={{ start: 10, top: 7, end: 10, bottom: 7 }}
         modifiers={[fillMaxWidth(), cornerRadius(10)]}>
         <Box modifiers={[fillMaxWidth()]}>
           <Box contentAlignment="centerStart" modifiers={[fillMaxWidth(), padding(0, 0, 88, 0)]}>
@@ -323,7 +372,7 @@ function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetE
             </Row>
           </Box>
           <Box contentAlignment="centerEnd" modifiers={[fillMaxWidth()]}>
-            <Text color={c.textSecondary} style={{ fontSize: 11, fontWeight: '500' }}>
+            <Text color={c.textSecondary} style={{ fontSize: 10, fontWeight: '500' }}>
               {`오늘 ${props.moneyTodayExpenseLabel}`}
             </Text>
           </Box>

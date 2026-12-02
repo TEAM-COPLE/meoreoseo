@@ -32,6 +32,15 @@ type DayForecast = {
   code: number;
 };
 
+type HourForecast = {
+  date: string;
+  hour: number;
+  temperature: number;
+  rainChance: number | null;
+  code: number;
+  isDay: boolean;
+};
+
 type Weather = {
   temperature: number;
   feelsLike: number;
@@ -40,7 +49,9 @@ type Weather = {
   rainChance: number | null;
   code: number;
   isDay: boolean;
-  /** 오늘부터 3일간의 예보 (아침 브리핑 알림용) */
+  /** 앞으로 최대 12시간의 시간별 예보 */
+  hourly: HourForecast[];
+  /** 오늘부터 3일간의 예보 (아침 브리핑 알림 · 예보 카드용) */
   days: DayForecast[];
 };
 
@@ -416,6 +427,60 @@ async function loadWeather(latitude: number, longitude: number, serviceKey: stri
       });
     }
 
+    // 앞으로 12시간의 시간별 예보를 시각순으로 정리한다.
+    const slotMap = new Map<
+      string,
+      {
+        fcstDate: string;
+        hour: number;
+        tmp: number | null;
+        pop: number | null;
+        pty: number | null;
+        sky: number | null;
+      }
+    >();
+    for (const item of latest) {
+      if (!item.fcstDate || !item.fcstTime) continue;
+      const hour = Number(item.fcstTime.slice(0, 2));
+      if (!Number.isFinite(hour)) continue;
+      if (item.fcstDate < now.ymd || (item.fcstDate === now.ymd && hour <= now.hour)) continue;
+      const key = `${item.fcstDate}_${item.fcstTime}`;
+      let slot = slotMap.get(key);
+      if (!slot) {
+        slot = { fcstDate: item.fcstDate, hour, tmp: null, pop: null, pty: null, sky: null };
+        slotMap.set(key, slot);
+      }
+      const val = toNumber(item.fcstValue);
+      if (item.category === 'TMP') slot.tmp = val;
+      else if (item.category === 'POP') slot.pop = val;
+      else if (item.category === 'PTY') slot.pty = val;
+      else if (item.category === 'SKY') slot.sky = val;
+    }
+
+    const hourly: HourForecast[] = [...slotMap.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, slot]) => slot)
+      .filter((slot): slot is typeof slot & { tmp: number } => slot.tmp !== null)
+      .slice(0, 12)
+      .map((slot) => {
+        const slotDate = new Date(
+          Date.UTC(
+            Number(slot.fcstDate.slice(0, 4)),
+            Number(slot.fcstDate.slice(4, 6)) - 1,
+            Number(slot.fcstDate.slice(6, 8)),
+            slot.hour - 9,
+          ),
+        );
+        return {
+          date: isoOf(slot.fcstDate),
+          hour: slot.hour,
+          temperature: slot.tmp,
+          rainChance: slot.pop,
+          code: toWeatherCode(slot.pty, slot.sky),
+          isDay: isDaytime(latitude, longitude, slotDate),
+        };
+      });
+
     const weather: Weather = {
       temperature,
       feelsLike: feelsLike(temperature, observedValue('REH'), observedValue('WSD'), month),
@@ -424,6 +489,7 @@ async function loadWeather(latitude: number, longitude: number, serviceKey: stri
       rainChance,
       code: toWeatherCode(observedValue('PTY'), nextSky),
       isDay: isDaytime(latitude, longitude),
+      hourly,
       days,
     };
 

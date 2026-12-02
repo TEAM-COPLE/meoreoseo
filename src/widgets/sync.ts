@@ -1,11 +1,13 @@
 import { timeLabel, type CalendarEvent } from '@/hooks/use-events';
 import { streakOf, type Habit } from '@/hooks/use-habits';
 import type { Note } from '@/hooks/use-notes';
+import type { Routine } from '@/hooks/use-routines';
 import type { Todo } from '@/hooks/use-todos';
 import type { Transaction } from '@/hooks/use-transactions';
 import { formatDate, todayISO, toISODate, yearMonthOf } from '@/lib/dates';
 import { formatWon } from '@/lib/format';
 import { isWaitingRepeat } from '@/lib/repeat';
+import { routinesForDate, routineTimeLabel } from '@/lib/routines';
 import {
   formatDuration,
   studyStreak,
@@ -21,6 +23,7 @@ import EventsWidget from './EventsWidget';
 import HabitsWidget from './HabitsWidget';
 import MoneyWidget from './MoneyWidget';
 import NotesWidget from './NotesWidget';
+import RoutinesWidget from './RoutinesWidget';
 import StudyWidget from './StudyWidget';
 import TodoWidget from './TodoWidget';
 import type {
@@ -29,6 +32,7 @@ import type {
   HabitsWidgetProps,
   MoneyWidgetProps,
   NotesWidgetProps,
+  RoutinesWidgetProps,
   StudyWidgetProps,
   TodoWidgetProps,
   WidgetColorScheme,
@@ -36,6 +40,8 @@ import type {
 
 export type WidgetSyncInput = {
   colorScheme: WidgetColorScheme;
+  routines?: Routine[];
+  routineLogs?: Map<string, Set<string>>;
   todos?: Todo[];
   events?: CalendarEvent[];
   notes?: Note[];
@@ -256,11 +262,45 @@ export function buildStudyWidgetProps(input: WidgetSyncInput, today = todayISO()
   };
 }
 
+export function buildRoutinesWidgetProps(
+  input: WidgetSyncInput,
+  today = todayISO(),
+): RoutinesWidgetProps {
+  const todayRoutines = routinesForDate(input.routines ?? [], today);
+  const logs = input.routineLogs ?? new Map<string, Set<string>>();
+  let doneCount = 0;
+  const allItems = todayRoutines.map((r) => {
+    const done = logs.get(r.id)?.has(today) ?? false;
+    if (done) doneCount += 1;
+    return {
+      id: r.id,
+      title: r.title.slice(0, 100),
+      timeLabel: routineTimeLabel(r),
+      done,
+    };
+  });
+
+  // 미완료 루틴을 우선 보여주되 시간순 유지
+  const pending = allItems.filter((r) => !r.done);
+  const completed = allItems.filter((r) => r.done);
+  const items = [...pending, ...completed].slice(0, 6);
+
+  return {
+    colorScheme: input.colorScheme,
+    dateLabel: formatDate(today),
+    doneCount,
+    totalCount: todayRoutines.length,
+    items,
+  };
+}
+
 function composeDashboardProps(
   colorScheme: WidgetColorScheme,
   today: string,
+  routineProps: RoutinesWidgetProps,
   todoProps: TodoWidgetProps,
   eventProps: EventsWidgetProps,
+  studyProps: StudyWidgetProps,
   habitProps: HabitsWidgetProps,
   noteProps: NotesWidgetProps,
   moneyProps: MoneyWidgetProps,
@@ -268,6 +308,9 @@ function composeDashboardProps(
   return {
     colorScheme,
     dateLabel: formatDate(today),
+    routineDoneCount: routineProps.doneCount,
+    routineTotalCount: routineProps.totalCount,
+    routines: routineProps.items.slice(0, 2),
     todoPendingCount: todoProps.pendingCount,
     todos: todoProps.items.slice(0, 2).map((t) => ({
       id: t.id,
@@ -280,6 +323,11 @@ function composeDashboardProps(
       title: e.title,
       timeLabel: e.isAllDay ? '종일' : e.timeLabel.split(' – ')[0],
     })),
+    studyDurationLabel: studyProps.todayDurationLabel,
+    studyGoalLabel: studyProps.goalLabel,
+    studyGoalProgress: studyProps.goalProgress,
+    studyIsGoalMet: studyProps.isGoalMet,
+    studyStreakDays: studyProps.streakDays,
     habitDoneCount: habitProps.doneCount,
     habitTotalCount: habitProps.totalCount,
     habits: habitProps.items.slice(0, 2).map((h) => ({
@@ -306,8 +354,10 @@ export function buildDashboardWidgetProps(input: WidgetSyncInput, today = todayI
   return composeDashboardProps(
     input.colorScheme,
     today,
+    buildRoutinesWidgetProps(input, today),
     buildTodoWidgetProps(input, today),
     buildEventsWidgetProps(input, today),
+    buildStudyWidgetProps(input, today),
     buildHabitsWidgetProps(input, today),
     buildNotesWidgetProps(input, today),
     buildMoneyWidgetProps(input, today),
@@ -316,7 +366,11 @@ export function buildDashboardWidgetProps(input: WidgetSyncInput, today = todayI
 
 export function syncAllWidgets(input: WidgetSyncInput): void {
   const today = todayISO();
-  // 로딩 전(undefined) 데이터로 기존 위젯 내용을 덮어쓰지 않고, 이미 계산한 값을 재사용한다.
+  // 로딩 전(undefined) 데이터로 기존 위젯 내용을 덮어쓰지 않고, 준비된 위젯부터 즉시 반영한다.
+  const routineProps =
+    input.routines !== undefined && input.routineLogs !== undefined
+      ? buildRoutinesWidgetProps(input, today)
+      : undefined;
   const todoProps = input.todos !== undefined ? buildTodoWidgetProps(input, today) : undefined;
   const eventProps = input.events !== undefined ? buildEventsWidgetProps(input, today) : undefined;
   const noteProps = input.notes !== undefined ? buildNotesWidgetProps(input, today) : undefined;
@@ -330,6 +384,9 @@ export function syncAllWidgets(input: WidgetSyncInput): void {
     input.studySessions !== undefined ? buildStudyWidgetProps(input, today) : undefined;
 
   const jobs: (() => void)[] = [];
+  if (routineProps) {
+    jobs.push(() => pushIfChanged('routines', routineProps, (p) => RoutinesWidget.updateSnapshot(p)));
+  }
   if (todoProps) {
     jobs.push(() => pushIfChanged('todo', todoProps, (p) => TodoWidget.updateSnapshot(p)));
   }
@@ -348,15 +405,18 @@ export function syncAllWidgets(input: WidgetSyncInput): void {
   if (studyProps) {
     jobs.push(() => pushIfChanged('study', studyProps, (p) => StudyWidget.updateSnapshot(p)));
   }
-  if (todoProps && eventProps && noteProps && habitProps && moneyProps) {
+  // 일부 쿼리가 아직 로딩 중이어도 준비된 데이터만으로 통합 위젯을 즉시 갱신한다.
+  if (routineProps || todoProps || eventProps || studyProps || habitProps || moneyProps) {
     const dashboardProps = composeDashboardProps(
       input.colorScheme,
       today,
-      todoProps,
-      eventProps,
-      habitProps,
-      noteProps,
-      moneyProps,
+      routineProps ?? buildRoutinesWidgetProps(input, today),
+      todoProps ?? buildTodoWidgetProps(input, today),
+      eventProps ?? buildEventsWidgetProps(input, today),
+      studyProps ?? buildStudyWidgetProps(input, today),
+      habitProps ?? buildHabitsWidgetProps(input, today),
+      noteProps ?? buildNotesWidgetProps(input, today),
+      moneyProps ?? buildMoneyWidgetProps(input, today),
     );
     jobs.push(() =>
       pushIfChanged('dashboard', dashboardProps, (p) => DashboardWidget.updateSnapshot(p)),
@@ -375,9 +435,10 @@ export function syncAllWidgets(input: WidgetSyncInput): void {
 /** 로그아웃·개발 데이터 초기화 시 홈/잠금 화면 위젯에 남은 개인 데이터를 비운다. */
 export function clearAllWidgets(colorScheme: WidgetColorScheme = 'dark'): void {
   lastSnapshotJson.clear();
-  const today = todayISO();
   const emptyInput: WidgetSyncInput = {
     colorScheme,
+    routines: [],
+    routineLogs: new Map(),
     todos: [],
     events: [],
     notes: [],
@@ -392,5 +453,4 @@ export function clearAllWidgets(colorScheme: WidgetColorScheme = 'dark'): void {
   syncAllWidgets(emptyInput);
   // 다음 로그인 후 첫 동기화가 반드시 실행되도록 직렬화 캐시를 다시 비운다.
   lastSnapshotJson.clear();
-  void today;
 }

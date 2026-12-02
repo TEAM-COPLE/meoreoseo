@@ -41,21 +41,6 @@ function TodoWidgetLayout(props: TodoWidgetProps, environment: WidgetEnvironment
         dangerSoft: '#FFF0F2',
       };
 
-  const target = (environment as { target?: string }).target;
-  if (target && target.startsWith('toggle-todo:')) {
-    const id = target.slice('toggle-todo:'.length);
-    const nextItems = props.items.map((item) =>
-      item.id === id ? { ...item, done: !item.done } : item,
-    );
-    const toggled = nextItems.find((item) => item.id === id);
-    const delta = toggled ? (toggled.done ? -1 : 1) : 0;
-    return {
-      ...props,
-      pendingCount: Math.max(0, props.pendingCount + delta),
-      items: nextItems,
-    } as unknown as React.JSX.Element;
-  }
-
   const maxItems = environment.widgetFamily === 'systemLarge' ? 6 : 3;
 
   return (
@@ -118,6 +103,16 @@ function TodoWidgetLayout(props: TodoWidgetProps, environment: WidgetEnvironment
             <Button
               key={item.id}
               target={`toggle-todo:${item.id}`}
+              onPress={() => {
+                const nextItems = props.items.map((t) =>
+                  t.id === item.id ? { ...t, done: !t.done } : t,
+                );
+                const delta = item.done ? 1 : -1;
+                return {
+                  pendingCount: Math.max(0, props.pendingCount + delta),
+                  items: nextItems,
+                };
+              }}
               modifiers={[buttonStyle('plain')]}>
               <HStack
                 spacing={8}

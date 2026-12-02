@@ -294,6 +294,7 @@ export function PomodoroCard({ subject = null }: { subject?: PomodoroSubject }) 
       }
       setRunning(false);
     } else {
+      if (!subjectRef.current) return;
       vibrateTimer('start');
       if (phase === 'focus') {
         ensureStudyRunning();
@@ -350,6 +351,7 @@ export function PomodoroCard({ subject = null }: { subject?: PomodoroSubject }) 
   const ratio = totalPhaseSeconds > 0 ? 1 - remaining / totalPhaseSeconds : 0;
   const accent = phase === 'focus' ? theme.tint : theme.success;
   const otherTimerRunning = Boolean(activeStudy && (activeStudy.mode ?? 'normal') !== 'pomodoro');
+  const needsSubject = !running && !subject;
   const accumulatedSec =
     activeStudy && (activeStudy.mode ?? 'normal') === 'pomodoro'
       ? runningSeconds(activeStudy)
@@ -538,14 +540,25 @@ export function PomodoroCard({ subject = null }: { subject?: PomodoroSubject }) 
           <View style={styles.controls}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={running ? '뽀모도로 일시정지' : '뽀모도로 시작'}
-              disabled={!running && otherTimerRunning}
+              accessibilityLabel={
+                running
+                  ? '뽀모도로 일시정지'
+                  : needsSubject
+                    ? '과목을 먼저 선택해 주세요'
+                    : '뽀모도로 시작'
+              }
+              disabled={!running && (otherTimerRunning || needsSubject)}
               onPress={toggleRunning}
               style={({ pressed }) => [
                 styles.primaryBtn,
                 {
                   backgroundColor: accent,
-                  opacity: !running && otherTimerRunning ? 0.4 : pressed ? 0.78 : 1,
+                  opacity:
+                    !running && (otherTimerRunning || needsSubject)
+                      ? 0.4
+                      : pressed
+                        ? 0.78
+                        : 1,
                 },
               ]}>
               {running ? (

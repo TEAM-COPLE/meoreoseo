@@ -1,16 +1,16 @@
 import { useState } from 'react';
 
-import { ThemedText } from '@/components/themed-text';
 import { FormModal } from '@/components/ui/form-modal';
 import { TextField } from '@/components/ui/text-field';
 import { useDeleteStudySubject, useSaveStudySubject } from '@/hooks/use-study';
+import { useColorScheme } from '@/hooks/use-theme';
 import { confirm, errorMessage } from '@/lib/format';
 import type { StudySubject } from '@/lib/study';
-import { TAG_COLOR_KEYS, type TagColor } from '@/lib/tags';
+import { isHexColor, TAG_COLOR_KEYS, tagColorValue } from '@/lib/tags';
 
-import { ColorPicker } from './common';
+import { RgbColorWheel } from './rgb-color-wheel';
 
-/** 과목 추가·수정 양식 */
+/** 과목 추가·수정 양식 (컬러 휠 + 그라데이션 슬라이더 + HEX/RGB 선택) */
 export function StudySubjectForm({
   subject,
   usedColors,
@@ -21,13 +21,21 @@ export function StudySubjectForm({
   usedColors: readonly string[];
   onClose: () => void;
 }) {
+  const scheme = useColorScheme();
   const save = useSaveStudySubject();
   const remove = useDeleteStudySubject();
   const [name, setName] = useState(subject?.name ?? '');
-  const [color, setColor] = useState<TagColor>(() => {
-    if (subject && (TAG_COLOR_KEYS as string[]).includes(subject.color)) return subject.color as TagColor;
-    return TAG_COLOR_KEYS.find((key) => !usedColors.includes(key)) ?? 'blue';
+  const [color, setColor] = useState<string>(() => {
+    if (subject) {
+      if (isHexColor(subject.color)) return subject.color.toUpperCase();
+      if ((TAG_COLOR_KEYS as string[]).includes(subject.color)) {
+        return tagColorValue(subject.color, scheme);
+      }
+    }
+    const fallbackKey = TAG_COLOR_KEYS.find((key) => !usedColors.includes(key)) ?? 'blue';
+    return tagColorValue(fallbackKey, scheme);
   });
+  const [draggingColor, setDraggingColor] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function submit() {
@@ -69,6 +77,7 @@ export function StudySubjectForm({
       onSubmit={submit}
       submitting={save.isPending || remove.isPending}
       onDelete={subject ? deleteSubject : undefined}
+      scrollEnabled={!draggingColor}
       error={error}>
       <TextField
         label="과목 이름"
@@ -81,10 +90,15 @@ export function StudySubjectForm({
         maxLength={20}
         autoFocus={!subject}
       />
-      <ThemedText type="small" themeColor="textSecondary">
-        색
-      </ThemedText>
-      <ColorPicker value={color} onChange={setColor} />
+
+      <RgbColorWheel
+        value={color}
+        onDragChange={setDraggingColor}
+        onChange={(nextHex) => {
+          setColor(nextHex);
+          setError(null);
+        }}
+      />
     </FormModal>
   );
 }

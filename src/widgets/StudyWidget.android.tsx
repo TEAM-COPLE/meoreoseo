@@ -49,10 +49,10 @@ function StudyWidgetLayout(props: StudyWidgetProps, environment: WidgetEnvironme
       };
 
   return (
-    <Column modifiers={[fillMaxSize(), background(c.bg), cornerRadius(18), paddingAll(14)]}>
-      {/* 헤더 */}
+    <Column modifiers={[fillMaxSize(), background(c.bg), cornerRadius(18), paddingAll(12)]}>
+      {/* 헤더: 4x1에서도 오늘 공부 시간과 시작 버튼이 바로 보이도록 배치 */}
       <Box modifiers={[fillMaxWidth()]}>
-        <Box contentAlignment="centerStart" modifiers={[fillMaxWidth()]}>
+        <Box contentAlignment="centerStart" modifiers={[fillMaxWidth(), padding(0, 0, 58, 0)]}>
           <Button
             {...({ target: 'open:/study' } as object)}
             colors={{ containerColor: c.bg, contentColor: c.text }}
@@ -60,12 +60,18 @@ function StudyWidgetLayout(props: StudyWidgetProps, environment: WidgetEnvironme
             <Row verticalAlignment="center">
               <Box modifiers={[size(8, 8), background(c.tint), cornerRadius(99)]} />
               <Spacer modifiers={[width(6)]} />
-              <Text color={c.text} style={{ fontSize: 15, fontWeight: '700' }}>
-                공부 타이머
+              <Text color={c.text} style={{ fontSize: 14, fontWeight: '700' }}>
+                공부
               </Text>
+              <Spacer modifiers={[width(6)]} />
+              <Box modifiers={[background(c.tintSoft), cornerRadius(99), padding(7, 2, 7, 2)]}>
+                <Text color={c.tint} style={{ fontSize: 11, fontWeight: '700' }}>
+                  {props.todayDurationLabel}
+                </Text>
+              </Box>
               {props.streakDays > 0 ? (
                 <Row verticalAlignment="center">
-                  <Spacer modifiers={[width(6)]} />
+                  <Spacer modifiers={[width(5)]} />
                   <Text color={c.warm} style={{ fontSize: 11, fontWeight: '700' }}>
                     {`🔥 ${props.streakDays}일`}
                   </Text>
@@ -78,7 +84,7 @@ function StudyWidgetLayout(props: StudyWidgetProps, environment: WidgetEnvironme
           <Button
             {...({ target: 'open:/study' } as object)}
             colors={{ containerColor: c.tintSoft, contentColor: c.tint }}
-            contentPadding={{ start: 9, top: 4, end: 9, bottom: 4 }}
+            contentPadding={{ start: 8, top: 4, end: 8, bottom: 4 }}
             modifiers={[cornerRadius(99)]}>
             <Box contentAlignment="center">
               <Text color={c.tint} style={{ fontSize: 11, fontWeight: '700' }}>
@@ -142,18 +148,6 @@ function StudyWidgetLayout(props: StudyWidgetProps, environment: WidgetEnvironme
           <Box contentAlignment="center">
             <Text color={c.tint} style={{ fontSize: 11, fontWeight: '700' }}>
               ✈️ 비행기
-            </Text>
-          </Box>
-        </Button>
-        <Spacer modifiers={[width(6)]} />
-        <Button
-          {...({ target: 'open:/study?launch=subway' } as object)}
-          colors={{ containerColor: c.tintSoft, contentColor: c.tint }}
-          contentPadding={{ start: 9, top: 5, end: 9, bottom: 5 }}
-          modifiers={[cornerRadius(99)]}>
-          <Box contentAlignment="center">
-            <Text color={c.tint} style={{ fontSize: 11, fontWeight: '700' }}>
-              🚇 지하철
             </Text>
           </Box>
         </Button>
