@@ -2275,11 +2275,11 @@ const styles = StyleSheet.create({
     borderRadius: Radius.large,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.three - 2,
-    gap: Spacing.two + 2,
+    paddingVertical: Spacing.three,
+    gap: Spacing.three,
   },
   weatherForecastBlock: {
-    gap: 8,
+    gap: 10,
   },
   weatherForecastTitle: {
     fontSize: 11,
@@ -2292,39 +2292,45 @@ const styles = StyleSheet.create({
   },
   weatherHourlyList: {
     flexDirection: "row",
-    gap: 14,
+    flexGrow: 1,
+    justifyContent: "space-between",
+    gap: 12,
     paddingHorizontal: 2,
+    paddingVertical: 2,
   },
   weatherHourCol: {
-    minWidth: 44,
+    minWidth: 50,
     alignItems: "center",
-    gap: 3,
+    gap: 4,
   },
   weatherHourTime: {
     fontSize: 11,
+    lineHeight: 15,
     fontWeight: "600",
   },
   weatherHourIcon: {
     fontSize: 22,
-    lineHeight: 26,
+    lineHeight: 30,
   },
   weatherHourTemp: {
     fontSize: 14,
+    lineHeight: 18,
     fontVariant: ["tabular-nums"],
   },
   weatherHourRain: {
     fontSize: 10,
-    lineHeight: 13,
+    lineHeight: 14,
     fontWeight: "600",
     fontVariant: ["tabular-nums"],
   },
   weatherDaysList: {
-    gap: 8,
+    gap: 10,
   },
   weatherDayRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    paddingVertical: 2,
     gap: Spacing.two,
   },
   weatherDayLabel: {
@@ -2332,14 +2338,14 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   weatherDayIconWrap: {
-    width: 56,
+    width: 64,
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    gap: 5,
   },
   weatherDayIcon: {
     fontSize: 18,
-    lineHeight: 22,
+    lineHeight: 26,
   },
   weatherDayRain: {
     fontSize: 11,
