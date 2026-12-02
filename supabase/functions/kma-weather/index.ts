@@ -367,8 +367,8 @@ async function loadWeather(latitude: number, longitude: number, serviceKey: stri
 
     const [observed, latest, morning] = await Promise.all([
       currentObservation(now, grid, serviceKey),
-      // 오늘 남은 시간 + 내일 + 모레 예보가 다 들어가도록 넉넉히 받는다.
-      callKma('getVilageFcst', { ...gridParams, ...latestBase, numOfRows: '1000' }, serviceKey),
+      // 오늘 남은 시간 + 내일 + 모레 예보가 잘리지 않고 다 들어가도록 넉넉히 받는다.
+      callKma('getVilageFcst', { ...gridParams, ...latestBase, numOfRows: '1500' }, serviceKey),
       sameBase
         ? Promise.resolve(null)
         : callKma('getVilageFcst', { ...gridParams, ...morningBase, numOfRows: '400' }, serviceKey),
@@ -390,16 +390,25 @@ async function loadWeather(latitude: number, longitude: number, serviceKey: stri
         .filter((value): value is number => value !== null);
 
     // 최고·최저: 기상청이 발표한 오늘 최고(TMX)·최저(TMN). 없으면 시간별 기온 중 가장 높고 낮은 값.
-    const hourly = [...values(todayMorning, 'TMP'), ...values(todayLatest, 'TMP'), temperature];
-    const high = Math.max(values(todayMorning, 'TMX')[0] ?? Math.max(...hourly), temperature);
-    const low = Math.min(values(todayMorning, 'TMN')[0] ?? Math.min(...hourly), temperature);
+    const todayTemps = [...values(todayMorning, 'TMP'), ...values(todayLatest, 'TMP'), temperature];
+    const high = Math.max(values(todayMorning, 'TMX')[0] ?? Math.max(...todayTemps), temperature);
+    const low = Math.min(values(todayMorning, 'TMN')[0] ?? Math.min(...todayTemps), temperature);
 
     // 비 올 확률: 오늘 남은 시간 중 가장 높은 값. 남은 예보가 없으면(밤늦게) 표시하지 않는다.
     const chances = values(todayLatest, 'POP');
     const rainChance = chances.length > 0 ? Math.max(...chances) : null;
 
-    // 하늘 상태는 관측에 없어서 가장 가까운 시각의 예보를 쓴다.
-    const nextSky = toNumber(latest.find((item) => item.category === 'SKY')?.fcstValue);
+    // 하늘 상태는 관측에 없어서 현재 시각과 가장 가까운 예보를 쓴다.
+    const nowTimeStr = pad(now.hour);
+    const currentSkyItem =
+      latest.find(
+        (item) =>
+          item.category === 'SKY' &&
+          item.fcstDate !== undefined &&
+          item.fcstTime !== undefined &&
+          (item.fcstDate > now.ymd || (item.fcstDate === now.ymd && item.fcstTime >= nowTimeStr)),
+      ) ?? latest.find((item) => item.category === 'SKY');
+    const nextSky = toNumber(currentSkyItem?.fcstValue);
     const month = now.kst.getUTCMonth() + 1;
 
     // 오늘·내일·모레 예보. 오늘은 위에서 계산한 값과 같게 맞춘다.
