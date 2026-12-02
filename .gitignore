@@ -73,3 +73,6 @@ example
 # Local Expo modules build artifacts
 .gradle/
 modules/*/android/build/
+
+# Local build scripts
+build-preview-apk.bat
