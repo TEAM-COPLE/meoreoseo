@@ -14,9 +14,8 @@ import { tagColorValue } from '@/lib/tags';
 import { useNow } from './common';
 import { FlightTimerModal } from './flight-timer-modal';
 import { SpaceTimerModal } from './space-timer-modal';
-import { SubwayTimerModal } from './subway-timer-modal';
 
-type ModalKind = 'flight' | 'subway' | 'space';
+type ModalKind = 'flight' | 'space';
 type OpenRequest = { kind: ModalKind; subjectId?: string | null };
 
 const listeners = new Set<(req: OpenRequest) => void>();
@@ -25,16 +24,12 @@ export function openFlightTimerModal(subjectId?: string | null) {
   listeners.forEach((fn) => fn({ kind: 'flight', subjectId }));
 }
 
-export function openSubwayTimerModal(subjectId?: string | null) {
-  listeners.forEach((fn) => fn({ kind: 'subway', subjectId }));
-}
-
 export function openSpaceTimerModal(subjectId?: string | null) {
   listeners.forEach((fn) => fn({ kind: 'space', subjectId }));
 }
 
 /**
- * 비행기 · 지하철 공부 타이머 모달의 단일 공통 호스트.
+ * 비행기 · 우주선 공부 타이머 모달의 단일 공통 호스트.
  * 루트 레이아웃에 1회만 마운트해 오늘/공부 탭 간 중복 마운트를 없앤다.
  */
 export function StudyModalHost({ enabled }: { enabled: boolean }) {
@@ -89,29 +84,26 @@ function StudyModalHostContent({
 
   const activeSubject = useMemo(() => {
     const subjectList = subjects.data ?? [];
-    const id = isOwnModeRunning
-      ? running.subjectId
-      : (preferredSubjectId ?? subjectList[0]?.id ?? null);
+    const id = isOwnModeRunning ? running.subjectId : preferredSubjectId;
     if (!id) return null;
     return subjectList.find((s) => s.id === id) ?? null;
   }, [isOwnModeRunning, running, preferredSubjectId, subjects.data]);
 
   const subjectColor = activeSubject ? tagColorValue(activeSubject.color, scheme) : theme.tint;
   const elapsedSeconds = isOwnModeRunning ? runningSeconds(running, now) : 0;
+  const needsSubject = !isOwnModeRunning && !activeSubject;
 
   const handleStart = useCallback(async () => {
-    if (!userId || busy || isOtherModeRunning) return;
+    if (!userId || busy || isOtherModeRunning || !activeSubject) return;
     setBusy(true);
     try {
       await startStudy(
         userId,
-        activeSubject
-          ? {
-              id: activeSubject.id,
-              name: activeSubject.name,
-              color: tagColorValue(activeSubject.color, scheme),
-            }
-          : null,
+        {
+          id: activeSubject.id,
+          name: activeSubject.name,
+          color: tagColorValue(activeSubject.color, scheme),
+        },
         openKind,
       );
     } finally {
@@ -138,24 +130,7 @@ function StudyModalHostContent({
         elapsedSeconds={elapsedSeconds}
         subjectName={isOwnModeRunning ? running.subjectName : (activeSubject?.name ?? null)}
         subjectColor={subjectColor}
-        busy={busy || isOtherModeRunning}
-        onStart={handleStart}
-        onStop={handleStop}
-        onClose={onClose}
-      />
-    );
-  }
-
-  if (openKind === 'space') {
-    return (
-      <SpaceTimerModal
-        visible
-        running={isOwnModeRunning}
-        startedAt={isOwnModeRunning ? (running?.startedAt ?? null) : null}
-        elapsedSeconds={elapsedSeconds}
-        subjectName={isOwnModeRunning ? running.subjectName : (activeSubject?.name ?? null)}
-        subjectColor={subjectColor}
-        busy={busy || isOtherModeRunning}
+        busy={busy || isOtherModeRunning || needsSubject}
         onStart={handleStart}
         onStop={handleStop}
         onClose={onClose}
@@ -164,7 +139,7 @@ function StudyModalHostContent({
   }
 
   return (
-    <SubwayTimerModal
+    <SpaceTimerModal
       visible
       running={isOwnModeRunning}
       startedAt={isOwnModeRunning ? (running?.startedAt ?? null) : null}

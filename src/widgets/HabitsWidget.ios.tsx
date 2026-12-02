@@ -41,28 +41,6 @@ function HabitsWidgetLayout(props: HabitsWidgetProps, environment: WidgetEnviron
         warm: '#D9820B',
       };
 
-  const target = (environment as { target?: string }).target;
-  if (target && target.startsWith('toggle-habit:')) {
-    const id = target.slice('toggle-habit:'.length);
-    const current = props.items.find((item) => item.id === id);
-    if (!current) return props as unknown as React.JSX.Element;
-    const nextDone = !current.done;
-    const nextItems = props.items.map((item) =>
-      item.id === id
-        ? {
-            ...item,
-            done: nextDone,
-            streak: nextDone ? item.streak + 1 : Math.max(0, item.streak - 1),
-          }
-        : item,
-    );
-    return {
-      ...props,
-      doneCount: Math.max(0, props.doneCount + (nextDone ? 1 : -1)),
-      items: nextItems,
-    } as unknown as React.JSX.Element;
-  }
-
   const maxItems = environment.widgetFamily === 'systemLarge' ? 5 : 3;
 
   return (
@@ -125,6 +103,22 @@ function HabitsWidgetLayout(props: HabitsWidgetProps, environment: WidgetEnviron
             <Button
               key={item.id}
               target={`toggle-habit:${item.id}`}
+              onPress={() => {
+                const nextDone = !item.done;
+                const nextItems = props.items.map((h) =>
+                  h.id === item.id
+                    ? {
+                        ...h,
+                        done: nextDone,
+                        streak: nextDone ? h.streak + 1 : Math.max(0, h.streak - 1),
+                      }
+                    : h,
+                );
+                return {
+                  doneCount: Math.max(0, props.doneCount + (nextDone ? 1 : -1)),
+                  items: nextItems,
+                };
+              }}
               modifiers={[buttonStyle('plain')]}>
               <HStack
                 spacing={8}

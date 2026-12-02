@@ -153,11 +153,7 @@ const PARTICLE_SLOTS = [
 export function WeatherBackdrop({ code, isDay }: { code: number; isDay: boolean }) {
   const { resolvedScheme } = useThemeMode();
   const atmosphere = getWeatherAtmosphere(code, isDay, resolvedScheme);
-  const hasParticles =
-    atmosphere.kind === 'rain' ||
-    atmosphere.kind === 'snow' ||
-    atmosphere.kind === 'clear-night' ||
-    atmosphere.kind === 'storm';
+  const hasParticles = atmosphere.kind === 'storm';
   const [pulse] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
@@ -230,6 +226,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
+    zIndex: 0,
     overflow: 'hidden',
   },
   rainStreak: {

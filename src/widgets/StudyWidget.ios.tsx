@@ -140,19 +140,6 @@ function StudyWidgetLayout(props: StudyWidgetProps, environment: WidgetEnvironme
               ✈️ 비행기
             </Text>
           </Link>
-          <Link destination="meoreoseo://study?launch=subway">
-            <Text
-              modifiers={[
-                font({ size: 11, weight: 'bold' }),
-                foregroundStyle(c.tint),
-                padding({ horizontal: 8, vertical: 5 }),
-                frame({ maxWidth: Infinity }),
-                background(c.tintSoft),
-                cornerRadius(9),
-              ]}>
-              🚇 지하철
-            </Text>
-          </Link>
           <Link destination="meoreoseo://study?launch=space">
             <Text
               modifiers={[

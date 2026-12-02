@@ -38,10 +38,12 @@ function EventsWidgetLayout(props: EventsWidgetProps, environment: WidgetEnviron
         warm: '#D9820B',
       };
 
+  const nextEvent = props.items[0] ?? null;
+
   return (
-    <Column modifiers={[fillMaxSize(), background(c.bg), cornerRadius(18), paddingAll(14)]}>
+    <Column modifiers={[fillMaxSize(), background(c.bg), cornerRadius(18), paddingAll(12)]}>
       <Box modifiers={[fillMaxWidth()]}>
-        <Box contentAlignment="centerStart" modifiers={[fillMaxWidth()]}>
+        <Box contentAlignment="centerStart" modifiers={[fillMaxWidth(), padding(0, 0, 58, 0)]}>
           <Button
             {...({ target: 'open:/calendar' } as object)}
             colors={{ containerColor: c.bg, contentColor: c.text }}
@@ -49,7 +51,7 @@ function EventsWidgetLayout(props: EventsWidgetProps, environment: WidgetEnviron
             <Row verticalAlignment="center">
               <Box modifiers={[size(8, 8), background(c.warm), cornerRadius(99)]} />
               <Spacer modifiers={[width(6)]} />
-              <Text color={c.text} style={{ fontSize: 15, fontWeight: '700' }}>
+              <Text color={c.text} style={{ fontSize: 14, fontWeight: '700' }}>
                 일정
               </Text>
               <Spacer modifiers={[width(6)]} />
@@ -58,6 +60,18 @@ function EventsWidgetLayout(props: EventsWidgetProps, environment: WidgetEnviron
                   {`${props.totalCount}건`}
                 </Text>
               </Box>
+              {nextEvent ? (
+                <Row verticalAlignment="center">
+                  <Spacer modifiers={[width(6)]} />
+                  <Text
+                    color={c.textSecondary}
+                    maxLines={1}
+                    overflow="ellipsis"
+                    style={{ fontSize: 11, fontWeight: '500' }}>
+                    {`${nextEvent.isAllDay ? '종일' : nextEvent.timeLabel.split(' – ')[0]} ${nextEvent.title}`}
+                  </Text>
+                </Row>
+              ) : null}
             </Row>
           </Button>
         </Box>
@@ -65,7 +79,7 @@ function EventsWidgetLayout(props: EventsWidgetProps, environment: WidgetEnviron
           <Button
             {...({ target: 'open:/calendar?add=1' } as object)}
             colors={{ containerColor: c.tintSoft, contentColor: c.tint }}
-            contentPadding={{ start: 9, top: 4, end: 9, bottom: 4 }}
+            contentPadding={{ start: 8, top: 4, end: 8, bottom: 4 }}
             modifiers={[cornerRadius(99)]}>
             <Box contentAlignment="center">
               <Text color={c.tint} style={{ fontSize: 11, fontWeight: '700' }}>
@@ -76,7 +90,7 @@ function EventsWidgetLayout(props: EventsWidgetProps, environment: WidgetEnviron
         </Box>
       </Box>
 
-      <Spacer modifiers={[height(10)]} />
+      <Spacer modifiers={[height(8)]} />
 
       {props.items.length === 0 ? (
         <Button

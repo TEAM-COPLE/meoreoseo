@@ -43,55 +43,23 @@ function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetE
         danger: '#D92D46',
       };
 
-  const target = (environment as { target?: string }).target;
-  if (target && target.startsWith('toggle-todo:')) {
-    const id = target.slice('toggle-todo:'.length);
-    const current = props.todos.find((t) => t.id === id);
-    if (!current) return props as unknown as React.JSX.Element;
-    const nextTodos = props.todos.map((item) =>
-      item.id === id ? { ...item, done: !item.done } : item,
-    );
-    const delta = !current.done ? -1 : 1;
-    return {
-      ...props,
-      todoPendingCount: Math.max(0, props.todoPendingCount + delta),
-      todos: nextTodos,
-    } as unknown as React.JSX.Element;
-  }
-  if (target && target.startsWith('toggle-habit:')) {
-    const id = target.slice('toggle-habit:'.length);
-    const current = props.habits.find((h) => h.id === id);
-    if (!current) return props as unknown as React.JSX.Element;
-    const nextDone = !current.done;
-    const nextHabits = props.habits.map((item) =>
-      item.id === id
-        ? {
-            ...item,
-            done: nextDone,
-            streak: nextDone ? item.streak + 1 : Math.max(0, item.streak - 1),
-          }
-        : item,
-    );
-    return {
-      ...props,
-      habitDoneCount: Math.max(0, props.habitDoneCount + (nextDone ? 1 : -1)),
-      habits: nextHabits,
-    } as unknown as React.JSX.Element;
-  }
+  const firstRoutine = props.routines.find((r) => !r.done) ?? props.routines[0] ?? null;
+  const firstHabit = props.habits.find((h) => !h.done) ?? props.habits[0] ?? null;
+  const isLarge = environment.widgetFamily === 'systemLarge';
 
   return (
     <VStack
       alignment="leading"
-      spacing={8}
+      spacing={6}
       modifiers={[
-        padding({ all: 14 }),
+        padding({ all: 12 }),
         frame({ maxWidth: Infinity, maxHeight: Infinity, alignment: 'topLeading' }),
         containerBackground(c.bg, 'widget'),
         widgetURL('meoreoseo://'),
       ]}>
       <Link destination="meoreoseo://">
         <HStack spacing={6}>
-          <Text modifiers={[font({ size: 15, weight: 'bold' }), foregroundStyle(c.text)]}>
+          <Text modifiers={[font({ size: 14, weight: 'bold' }), foregroundStyle(c.text)]}>
             {`멀어서 · ${props.dateLabel}`}
           </Text>
           <Spacer />
@@ -103,20 +71,78 @@ function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetE
               background(c.tintSoft),
               cornerRadius(99),
             ]}>
-            {`할 일 ${props.todoPendingCount} · 일정 ${props.eventCount}`}
+            {`루틴 ${props.routineDoneCount}/${props.routineTotalCount} · 할 일 ${props.todoPendingCount}`}
           </Text>
         </HStack>
       </Link>
 
-      {/* 할 일 */}
+      {/* 1. 하루 루틴 */}
+      {firstRoutine ? (
+        <Button
+          target={`toggle-routine:${firstRoutine.id}`}
+          onPress={() => {
+            const nextRoutines = props.routines.map((r) =>
+              r.id === firstRoutine.id ? { ...r, done: !r.done } : r,
+            );
+            const delta = firstRoutine.done ? -1 : 1;
+            return {
+              routineDoneCount: Math.max(0, props.routineDoneCount + delta),
+              routines: nextRoutines,
+            };
+          }}
+          modifiers={[buttonStyle('plain')]}>
+          <HStack
+            spacing={8}
+            modifiers={[
+              padding({ horizontal: 10, vertical: 7 }),
+              frame({ maxWidth: Infinity, alignment: 'leading' }),
+              background(c.surface),
+              cornerRadius(10),
+            ]}>
+            <Text modifiers={[font({ size: 11, weight: 'bold' }), foregroundStyle(c.warm)]}>
+              {`루틴 (${props.routineDoneCount}/${props.routineTotalCount})`}
+            </Text>
+            <Text
+              modifiers={[
+                font({ size: 12, weight: 'medium' }),
+                foregroundStyle(firstRoutine.done ? c.textSecondary : c.text),
+                strikethrough({ isActive: firstRoutine.done, pattern: 'solid' }),
+              ]}>
+              {`${firstRoutine.done ? '✓' : '○'} ${firstRoutine.timeLabel} ${firstRoutine.title}`}
+            </Text>
+            <Spacer />
+          </HStack>
+        </Button>
+      ) : (
+        <Link destination="meoreoseo://routines">
+          <HStack
+            spacing={8}
+            modifiers={[
+              padding({ horizontal: 10, vertical: 7 }),
+              frame({ maxWidth: Infinity, alignment: 'leading' }),
+              background(c.surface),
+              cornerRadius(10),
+            ]}>
+            <Text modifiers={[font({ size: 11, weight: 'bold' }), foregroundStyle(c.warm)]}>
+              루틴
+            </Text>
+            <Text modifiers={[font({ size: 12 }), foregroundStyle(c.textSecondary)]}>
+              오늘 루틴 없음
+            </Text>
+            <Spacer />
+          </HStack>
+        </Link>
+      )}
+
+      {/* 2. 할 일 */}
       <VStack
         alignment="leading"
         spacing={4}
         modifiers={[
-          padding({ all: 10 }),
+          padding({ horizontal: 10, vertical: 7 }),
           frame({ maxWidth: Infinity, alignment: 'leading' }),
           background(c.surface),
-          cornerRadius(12),
+          cornerRadius(10),
         ]}>
         <Link destination="meoreoseo://todos">
           <HStack>
@@ -134,10 +160,20 @@ function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetE
             남은 할 일이 없어요
           </Text>
         ) : (
-          props.todos.slice(0, 2).map((todo) => (
+          props.todos.slice(0, isLarge ? 2 : 1).map((todo) => (
             <Button
               key={todo.id}
               target={`toggle-todo:${todo.id}`}
+              onPress={() => {
+                const nextTodos = props.todos.map((item) =>
+                  item.id === todo.id ? { ...item, done: !item.done } : item,
+                );
+                const delta = todo.done ? 1 : -1;
+                return {
+                  todoPendingCount: Math.max(0, props.todoPendingCount + delta),
+                  todos: nextTodos,
+                };
+              }}
               modifiers={[buttonStyle('plain')]}>
               <HStack spacing={6}>
                 <Text
@@ -155,131 +191,158 @@ function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetE
                   ]}>
                   {todo.title}
                 </Text>
+                <Spacer />
               </HStack>
             </Button>
           ))
         )}
       </VStack>
 
-      {/* 일정 & 습관 */}
-      <HStack spacing={6}>
-        <Link destination="meoreoseo://calendar">
-          <VStack
-            alignment="leading"
-            spacing={3}
-            modifiers={[
-              padding({ all: 10 }),
-              frame({ maxWidth: Infinity, alignment: 'topLeading' }),
-              background(c.surface),
-              cornerRadius(12),
-            ]}>
-            <Text modifiers={[font({ size: 11, weight: 'bold' }), foregroundStyle(c.warm)]}>
-              {`일정 (${props.eventCount})`}
-            </Text>
-            {props.events.length === 0 ? (
-              <Text modifiers={[font({ size: 11 }), foregroundStyle(c.textSecondary)]}>
-                일정 없음
-              </Text>
-            ) : (
-              props.events.slice(0, 2).map((ev) => (
-                <Text
-                  key={ev.id}
-                  modifiers={[font({ size: 11, weight: 'medium' }), foregroundStyle(c.text)]}>
-                  {`${ev.timeLabel} ${ev.title}`}
-                </Text>
-              ))
-            )}
-          </VStack>
-        </Link>
-
-        <VStack
-          alignment="leading"
-          spacing={3}
+      {/* 3. 일정 */}
+      <Link destination="meoreoseo://calendar">
+        <HStack
+          spacing={8}
           modifiers={[
-            padding({ all: 10 }),
-            frame({ maxWidth: Infinity, alignment: 'topLeading' }),
+            padding({ horizontal: 10, vertical: 7 }),
+            frame({ maxWidth: Infinity, alignment: 'leading' }),
             background(c.surface),
-            cornerRadius(12),
+            cornerRadius(10),
           ]}>
-          <Link destination="meoreoseo://habits">
-            <Text modifiers={[font({ size: 11, weight: 'bold' }), foregroundStyle(c.success)]}>
-              {`습관 (${props.habitDoneCount}/${props.habitTotalCount})`}
-            </Text>
-          </Link>
-          {props.habits.length === 0 ? (
-            <Text modifiers={[font({ size: 11 }), foregroundStyle(c.textSecondary)]}>
-              습관 없음
-            </Text>
-          ) : (
-            props.habits.slice(0, 2).map((habit) => (
-              <Button
-                key={habit.id}
-                target={`toggle-habit:${habit.id}`}
-                modifiers={[buttonStyle('plain')]}>
-                <Text
-                  modifiers={[
-                    font({ size: 11, weight: 'medium' }),
-                    foregroundStyle(habit.done ? c.textSecondary : c.text),
-                  ]}>
-                  {`${habit.done ? '✓' : '○'} ${habit.name}`}
-                </Text>
-              </Button>
-            ))
-          )}
-        </VStack>
-      </HStack>
-
-      {/* 메모 & 가계부 */}
-      <HStack spacing={6}>
-        <Link
-          destination={
-            props.latestNote.id ? `meoreoseo://note/${props.latestNote.id}` : 'meoreoseo://notes'
-          }>
-          <VStack
-            alignment="leading"
-            spacing={2}
+          <Text modifiers={[font({ size: 11, weight: 'bold' }), foregroundStyle(c.warm)]}>
+            {`일정 (${props.eventCount})`}
+          </Text>
+          <Text
             modifiers={[
-              padding({ all: 10 }),
-              frame({ maxWidth: Infinity, alignment: 'topLeading' }),
+              font({ size: 12, weight: 'medium' }),
+              foregroundStyle(props.events.length > 0 ? c.text : c.textSecondary),
+            ]}>
+            {props.events.length > 0
+              ? `${props.events[0].timeLabel} ${props.events[0].title}`
+              : '오늘 일정 없음'}
+          </Text>
+          <Spacer />
+        </HStack>
+      </Link>
+
+      {/* 4. 공부 타이머 */}
+      {isLarge ? (
+        <Link destination="meoreoseo://study">
+          <HStack
+            spacing={8}
+            modifiers={[
+              padding({ horizontal: 10, vertical: 7 }),
+              frame({ maxWidth: Infinity, alignment: 'leading' }),
               background(c.surface),
-              cornerRadius(12),
+              cornerRadius(10),
             ]}>
             <Text modifiers={[font({ size: 11, weight: 'bold' }), foregroundStyle(c.tint)]}>
-              메모
+              공부
             </Text>
+            <Text modifiers={[font({ size: 12, weight: 'bold' }), foregroundStyle(c.text)]}>
+              {props.studyDurationLabel}
+            </Text>
+            <Spacer />
             <Text
               modifiers={[
-                font({ size: 11, weight: 'semibold' }),
-                foregroundStyle(props.latestNote.id ? c.text : c.textSecondary),
+                font({ size: 10, weight: 'semibold' }),
+                foregroundStyle(props.studyIsGoalMet ? c.success : c.textSecondary),
               ]}>
-              {props.latestNote.id
-                ? props.latestNote.pinned
-                  ? `📌 ${props.latestNote.title}`
-                  : props.latestNote.title
-                : '작성된 메모 없음'}
+              {props.studyGoalLabel}
             </Text>
-          </VStack>
+          </HStack>
         </Link>
+      ) : null}
 
+      {/* 5. 습관 */}
+      {isLarge ? (
+        firstHabit ? (
+          <Button
+            target={`toggle-habit:${firstHabit.id}`}
+            onPress={() => {
+              const nextHabits = props.habits.map((item) => {
+                if (item.id !== firstHabit.id) return item;
+                const nextDone = !item.done;
+                return {
+                  ...item,
+                  done: nextDone,
+                  streak: nextDone ? item.streak + 1 : Math.max(0, item.streak - 1),
+                };
+              });
+              const delta = firstHabit.done ? -1 : 1;
+              return {
+                habitDoneCount: Math.max(0, props.habitDoneCount + delta),
+                habits: nextHabits,
+              };
+            }}
+            modifiers={[buttonStyle('plain')]}>
+            <HStack
+              spacing={8}
+              modifiers={[
+                padding({ horizontal: 10, vertical: 7 }),
+                frame({ maxWidth: Infinity, alignment: 'leading' }),
+                background(c.surface),
+                cornerRadius(10),
+              ]}>
+              <Text modifiers={[font({ size: 11, weight: 'bold' }), foregroundStyle(c.success)]}>
+                {`습관 (${props.habitDoneCount}/${props.habitTotalCount})`}
+              </Text>
+              <Text
+                modifiers={[
+                  font({ size: 12, weight: 'medium' }),
+                  foregroundStyle(firstHabit.done ? c.textSecondary : c.text),
+                  strikethrough({ isActive: firstHabit.done, pattern: 'solid' }),
+                ]}>
+                {`${firstHabit.done ? '✓' : '○'} ${firstHabit.name}`}
+              </Text>
+              <Spacer />
+            </HStack>
+          </Button>
+        ) : (
+          <Link destination="meoreoseo://habits">
+            <HStack
+              spacing={8}
+              modifiers={[
+                padding({ horizontal: 10, vertical: 7 }),
+                frame({ maxWidth: Infinity, alignment: 'leading' }),
+                background(c.surface),
+                cornerRadius(10),
+              ]}>
+              <Text modifiers={[font({ size: 11, weight: 'bold' }), foregroundStyle(c.success)]}>
+                습관
+              </Text>
+              <Text modifiers={[font({ size: 12 }), foregroundStyle(c.textSecondary)]}>
+                등록된 습관 없음
+              </Text>
+              <Spacer />
+            </HStack>
+          </Link>
+        )
+      ) : null}
+
+      {/* 6. 가계부 */}
+      {isLarge ? (
         <Link destination="meoreoseo://money">
-          <VStack
-            alignment="leading"
-            spacing={2}
+          <HStack
+            spacing={8}
             modifiers={[
-              padding({ all: 10 }),
-              frame({ maxWidth: Infinity, alignment: 'topLeading' }),
+              padding({ horizontal: 10, vertical: 7 }),
+              frame({ maxWidth: Infinity, alignment: 'leading' }),
               background(c.surface),
-              cornerRadius(12),
+              cornerRadius(10),
             ]}>
             <Text modifiers={[font({ size: 11, weight: 'bold' }), foregroundStyle(c.danger)]}>
               가계부
             </Text>
-            <Text modifiers={[font({ size: 11, weight: 'semibold' }), foregroundStyle(c.text)]}>
+            <Text modifiers={[font({ size: 12, weight: 'semibold' }), foregroundStyle(c.text)]}>
               {`이번 달 ${props.moneyMonthExpenseLabel}`}
             </Text>
-          </VStack>
+            <Spacer />
+            <Text modifiers={[font({ size: 10 }), foregroundStyle(c.textSecondary)]}>
+              {`오늘 ${props.moneyTodayExpenseLabel}`}
+            </Text>
+          </HStack>
         </Link>
-      </HStack>
+      ) : null}
     </VStack>
   );
 }

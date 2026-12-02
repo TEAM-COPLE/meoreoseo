@@ -70,7 +70,7 @@ const NAV_SHORTCUTS: readonly NavShortcut[] = [
   { id: 'today', label: '오늘', sub: '대시보드 홈', href: '/', Icon: Sun },
   { id: 'todos', label: '할 일', sub: '할 일 목록', href: '/todos', Icon: CheckSquare },
   { id: 'calendar', label: '일정', sub: '달력 · 구글 캘린더', href: '/calendar', Icon: Calendar },
-  { id: 'study', label: '공부', sub: '타이머 · 비행기 · 지하철 · 그룹', href: '/study', Icon: Timer },
+  { id: 'study', label: '공부', sub: '타이머 · 비행기 · 우주선 · 그룹', href: '/study', Icon: Timer },
   { id: 'notes', label: '메모', sub: '메모 목록', href: '/notes', Icon: StickyNote },
   { id: 'money', label: '가계부', sub: '수입 · 지출 · 예산', href: '/money', Icon: Wallet },
   { id: 'habits', label: '습관', sub: '스트릭 · 횟수 관리', href: '/habits', Icon: Flame },

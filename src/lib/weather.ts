@@ -129,8 +129,172 @@ export type Weather = {
   code: number;
   /** 낮이면 true. 맑은 밤에는 해 대신 달을 보여준다. */
   isDay: boolean;
-  /** 오늘부터 며칠간(최대 3일)의 날씨 예보. 아침 브리핑 알림에 쓴다. */
+  /** 앞으로 최대 12시간의 시간별 예보 */
+  hourly: HourForecast[];
+  /** 오늘부터 며칠간(최대 3일)의 날씨 예보. 아침 브리핑 알림과 예보 카드에 쓴다. */
   days: DayForecast[];
+  /** 오프라인·개발 모드에서 보여주는 기상청 테스트 데이터 여부 */
+  isTest?: boolean;
+};
+
+export type WeatherTestPreset = 'clear' | 'cloudy' | 'rain' | 'snow' | 'night';
+
+function isoFromOffset(daysOffset: number, base = new Date()): string {
+  const d = new Date(base.getTime() + daysOffset * 86_400_000);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * 오프라인·개발 모드에서 기상청 현재 날씨 + 시간별·내일/모레 예보를 테스트할 수 있는 샘플 데이터.
+ */
+export function buildMockKmaWeather(preset: WeatherTestPreset = 'clear'): Weather {
+  const now = new Date();
+  const currentHour = now.getHours();
+
+  const config: Record<
+    WeatherTestPreset,
+    {
+      temp: number;
+      feels: number;
+      high: number;
+      low: number;
+      rain: number;
+      code: number;
+      isDay: boolean;
+      hourCodes: number[];
+      hourRains: number[];
+      tomorrow: { code: number; low: number; high: number; rain: number };
+      dayAfter: { code: number; low: number; high: number; rain: number };
+    }
+  > = {
+    clear: {
+      temp: 14,
+      feels: 13,
+      high: 18,
+      low: 7,
+      rain: 10,
+      code: 0,
+      isDay: true,
+      hourCodes: [0, 0, 1, 1, 2, 2, 1, 0, 0, 0, 1, 2],
+      hourRains: [0, 0, 10, 10, 20, 20, 10, 0, 0, 0, 10, 20],
+      tomorrow: { code: 2, low: 8, high: 17, rain: 30 },
+      dayAfter: { code: 61, low: 6, high: 13, rain: 70 },
+    },
+    cloudy: {
+      temp: 11,
+      feels: 10,
+      high: 15,
+      low: 6,
+      rain: 30,
+      code: 2,
+      isDay: true,
+      hourCodes: [2, 2, 3, 3, 3, 61, 61, 3, 2, 2, 1, 1],
+      hourRains: [20, 30, 30, 40, 40, 60, 60, 30, 20, 20, 10, 10],
+      tomorrow: { code: 61, low: 7, high: 14, rain: 80 },
+      dayAfter: { code: 0, low: 5, high: 16, rain: 10 },
+    },
+    rain: {
+      temp: 9,
+      feels: 7,
+      high: 12,
+      low: 6,
+      rain: 80,
+      code: 61,
+      isDay: true,
+      hourCodes: [61, 61, 80, 61, 51, 3, 3, 2, 2, 1, 0, 0],
+      hourRains: [80, 80, 70, 60, 50, 30, 20, 20, 10, 10, 0, 0],
+      tomorrow: { code: 1, low: 4, high: 15, rain: 10 },
+      dayAfter: { code: 0, low: 6, high: 18, rain: 0 },
+    },
+    snow: {
+      temp: -2,
+      feels: -6,
+      high: 1,
+      low: -7,
+      rain: 70,
+      code: 71,
+      isDay: true,
+      hourCodes: [71, 71, 85, 71, 3, 3, 2, 2, 0, 0, 0, 1],
+      hourRains: [70, 70, 60, 50, 30, 20, 10, 10, 0, 0, 0, 10],
+      tomorrow: { code: 0, low: -9, high: 0, rain: 0 },
+      dayAfter: { code: 2, low: -5, high: 3, rain: 20 },
+    },
+    night: {
+      temp: 6,
+      feels: 4,
+      high: 14,
+      low: 3,
+      rain: 10,
+      code: 0,
+      isDay: false,
+      hourCodes: [0, 0, 0, 1, 1, 2, 2, 1, 0, 0, 0, 1],
+      hourRains: [0, 0, 0, 10, 10, 20, 20, 10, 0, 0, 0, 10],
+      tomorrow: { code: 0, low: 4, high: 16, rain: 10 },
+      dayAfter: { code: 2, low: 6, high: 15, rain: 30 },
+    },
+  };
+
+  const c = config[preset];
+  const hourly: HourForecast[] = Array.from({ length: 12 }, (_, idx) => {
+    const step = idx + 1;
+    const rawHour = currentHour + step;
+    const dayOffset = Math.floor(rawHour / 24);
+    const hour = rawHour % 24;
+    const curve = Math.round(Math.sin(((hour - 9) / 24) * Math.PI * 2) * 3);
+    return {
+      date: isoFromOffset(dayOffset, now),
+      hour,
+      temperature: c.temp + curve,
+      rainChance: c.hourRains[idx] ?? 10,
+      code: c.hourCodes[idx] ?? c.code,
+      isDay: hour >= 6 && hour < 19,
+    };
+  });
+
+  return {
+    temperature: c.temp,
+    feelsLike: c.feels,
+    high: c.high,
+    low: c.low,
+    rainChance: c.rain,
+    code: c.code,
+    isDay: c.isDay,
+    hourly,
+    days: [
+      { date: isoFromOffset(0, now), high: c.high, low: c.low, rainChance: c.rain, code: c.code },
+      {
+        date: isoFromOffset(1, now),
+        high: c.tomorrow.high,
+        low: c.tomorrow.low,
+        rainChance: c.tomorrow.rain,
+        code: c.tomorrow.code,
+      },
+      {
+        date: isoFromOffset(2, now),
+        high: c.dayAfter.high,
+        low: c.dayAfter.low,
+        rainChance: c.dayAfter.rain,
+        code: c.dayAfter.code,
+      },
+    ],
+    isTest: true,
+  };
+}
+
+/** 시간별 날씨 예보 */
+export type HourForecast = {
+  /** 'YYYY-MM-DD' */
+  date: string;
+  /** 0 ~ 23 (시) */
+  hour: number;
+  temperature: number;
+  rainChance: number | null;
+  /** 날씨 종류 번호 (WMO 기준) */
+  code: number;
+  isDay: boolean;
 };
 
 /** 하루 날씨 예보 */
@@ -147,10 +311,18 @@ export type DayForecast = {
 /** 날씨 API 가 돌려주는 값 중 여기서 쓰는 부분 */
 type ForecastResponse = {
   current: {
+    time?: string;
     temperature_2m: number;
     apparent_temperature: number;
     weather_code: number;
     is_day: number;
+  };
+  hourly?: {
+    time: string[];
+    temperature_2m: number[];
+    weather_code: number[];
+    precipitation_probability: (number | null)[];
+    is_day: number[];
   };
   daily: {
     time: string[];
@@ -186,8 +358,12 @@ async function fetchKmaWeather(city: City): Promise<Weather> {
     throw error;
   }
   if (!data || !Number.isFinite(data.temperature)) throw new Error('기상청 날씨: 받은 값이 비어 있습니다');
-  // 예전 서버 함수는 며칠 치 예보(days)를 주지 않는다.
-  return { ...data, days: Array.isArray(data.days) ? data.days : [] };
+  // 예전 서버 함수는 시간별(hourly)·며칠 치 예보(days)를 주지 않을 수 있다.
+  return {
+    ...data,
+    hourly: Array.isArray(data.hourly) ? data.hourly : [],
+    days: Array.isArray(data.days) ? data.days : [],
+  };
 }
 
 /**
@@ -200,7 +376,15 @@ export async function fetchWeather(city: City): Promise<Weather> {
   if (existing) return existing;
 
   const task = (async () => {
-    if (!isInKorea(city) || isDevMode() || !hasSupabaseConfig) return fetchOpenMeteoWeather(city);
+    // 오프라인/개발 모드 또는 서버 설정이 없을 때는 기상청 테스트 데이터를 표시한다.
+    if (isDevMode() || !hasSupabaseConfig) return buildMockKmaWeather('clear');
+    if (!isInKorea(city)) {
+      try {
+        return await fetchOpenMeteoWeather(city);
+      } catch {
+        return buildMockKmaWeather('clear');
+      }
+    }
     try {
       return await fetchKmaWeather(city);
     } catch (kmaError) {
@@ -208,8 +392,9 @@ export async function fetchWeather(city: City): Promise<Weather> {
       try {
         return await fetchOpenMeteoWeather(city);
       } catch {
-        // 둘 다 실패하면 기상청 쪽 오류를 알린다. 국내 지역의 주 날씨 출처이기 때문이다.
-        throw kmaError;
+        // 인터넷 연결이 끊긴 오프라인 상태 등에서는 기상청 테스트 화면으로 대체한다.
+        console.warn('[날씨] 오프라인 상태로 기상청 테스트 화면 표시', kmaError);
+        return buildMockKmaWeather('clear');
       }
     }
   })();
@@ -228,6 +413,7 @@ async function fetchOpenMeteoWeather(city: City): Promise<Weather> {
     latitude: String(city.latitude),
     longitude: String(city.longitude),
     current: 'temperature_2m,apparent_temperature,weather_code,is_day',
+    hourly: 'temperature_2m,weather_code,precipitation_probability,is_day',
     daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
     timezone: 'Asia/Seoul',
     forecast_days: '3',
@@ -237,6 +423,27 @@ async function fetchOpenMeteoWeather(city: City): Promise<Weather> {
   if (!response.ok) throw new Error(`날씨를 불러오지 못했습니다 (${response.status})`);
   const data: ForecastResponse = await response.json();
 
+  const currentHourPrefix = data.current.time ? data.current.time.slice(0, 13) : '';
+  const hourly: HourForecast[] = [];
+  if (data.hourly?.time) {
+    for (let i = 0; i < data.hourly.time.length && hourly.length < 12; i++) {
+      const slot = data.hourly.time[i]; // 'YYYY-MM-DDTHH:00'
+      if (currentHourPrefix && slot.slice(0, 13) <= currentHourPrefix) continue;
+      const date = slot.slice(0, 10);
+      const hour = Number(slot.slice(11, 13));
+      const temperature = data.hourly.temperature_2m[i];
+      if (!Number.isFinite(hour) || !Number.isFinite(temperature)) continue;
+      hourly.push({
+        date,
+        hour,
+        temperature,
+        rainChance: data.hourly.precipitation_probability?.[i] ?? null,
+        code: data.hourly.weather_code[i] ?? 0,
+        isDay: (data.hourly.is_day?.[i] ?? (hour >= 6 && hour < 19 ? 1 : 0)) === 1,
+      });
+    }
+  }
+
   return {
     temperature: data.current.temperature_2m,
     feelsLike: data.current.apparent_temperature,
@@ -245,6 +452,7 @@ async function fetchOpenMeteoWeather(city: City): Promise<Weather> {
     rainChance: data.daily.precipitation_probability_max[0] ?? null,
     code: data.current.weather_code,
     isDay: data.current.is_day === 1,
+    hourly,
     days: data.daily.time.map((date, i) => ({
       date,
       high: data.daily.temperature_2m_max[i],

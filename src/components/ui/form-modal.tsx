@@ -19,6 +19,8 @@ type Props = PropsWithChildren<{
   onDelete?: () => void;
   /** 저장 실패 등 보여줄 오류 문장 */
   error?: string | null;
+  /** 내부 스크롤 허용 여부 (컬러 휠 등 드래그 중에는 false 로 잠근다) */
+  scrollEnabled?: boolean;
 }>;
 
 /** 추가·수정 양식을 화면 위에 띄우는 창. */
@@ -30,6 +32,7 @@ export function FormModal({
   submitting = false,
   onDelete,
   error,
+  scrollEnabled = true,
   children,
 }: Props) {
   const theme = useTheme();
@@ -62,6 +65,9 @@ export function FormModal({
             </ThemedText>
 
             <ScrollView
+              scrollEnabled={scrollEnabled}
+              showsVerticalScrollIndicator={false}
+              showsHorizontalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.body}
               style={styles.scroll}>

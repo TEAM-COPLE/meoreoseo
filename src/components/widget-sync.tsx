@@ -7,6 +7,7 @@ import { useMonthlyBudget } from '@/hooks/use-budget';
 import { useEvents } from '@/hooks/use-events';
 import { toggleHabitLogCoalesced, useHabitLogs, useHabits } from '@/hooks/use-habits';
 import { useNotes } from '@/hooks/use-notes';
+import { toggleRoutineLogDirect, useRoutineLogs, useRoutines } from '@/hooks/use-routines';
 import { useStudyProfile, useStudySessions, useStudySubjects } from '@/hooks/use-study';
 import { useColorScheme } from '@/hooks/use-theme';
 import { toggleTodoCoalesced, useTodos } from '@/hooks/use-todos';
@@ -56,6 +57,8 @@ function WidgetSyncActive() {
   const month = yearMonthOf(today);
   const colorScheme = useColorScheme();
 
+  const routinesQuery = useRoutines();
+  const routineLogsQuery = useRoutineLogs();
   const todosQuery = useTodos();
   const eventsQuery = useEvents(month);
   const notesQuery = useNotes();
@@ -70,6 +73,8 @@ function WidgetSyncActive() {
 
   const latestRef = useRef({
     colorScheme,
+    routines: routinesQuery.data,
+    routineLogs: routineLogsQuery.data,
     todos: todosQuery.data,
     events: eventsQuery.data,
     notes: notesQuery.data,
@@ -85,6 +90,8 @@ function WidgetSyncActive() {
   useEffect(() => {
     latestRef.current = {
       colorScheme,
+      routines: routinesQuery.data,
+      routineLogs: routineLogsQuery.data,
       todos: todosQuery.data,
       events: eventsQuery.data,
       notes: notesQuery.data,
@@ -98,6 +105,8 @@ function WidgetSyncActive() {
     };
   }, [
     colorScheme,
+    routinesQuery.data,
+    routineLogsQuery.data,
     todosQuery.data,
     eventsQuery.data,
     notesQuery.data,
@@ -122,6 +131,8 @@ function WidgetSyncActive() {
   }, [
     today,
     colorScheme,
+    routinesQuery.data,
+    routineLogsQuery.data,
     todosQuery.data,
     eventsQuery.data,
     notesQuery.data,
@@ -154,6 +165,15 @@ function WidgetSyncActive() {
       sub = loadAddUserInteractionListener()((event) => {
         const target = event.target;
         if (!target) return;
+
+        if (target.startsWith('toggle-routine:')) {
+          const routineId = target.slice('toggle-routine:'.length);
+          if (!routineId || routineId.startsWith('preview-')) return;
+          const currentToday = todayISO();
+          const done = latestRef.current.routineLogs?.get(routineId)?.has(currentToday) ?? false;
+          toggleRoutineLogDirect({ routineId, date: currentToday, done }).catch(() => {});
+          return;
+        }
 
         if (target.startsWith('toggle-todo:')) {
           const id = target.slice('toggle-todo:'.length);

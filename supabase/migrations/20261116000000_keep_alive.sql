@@ -23,20 +23,24 @@ alter table public.keep_alive enable row level security;
 drop policy if exists "keep_alive 읽기" on public.keep_alive;
 create policy "keep_alive 읽기" on public.keep_alive
   for select to anon, authenticated
-  using (true);
+  using (id = 1);
 
 revoke all on public.keep_alive from anon, authenticated;
 grant select on public.keep_alive to anon, authenticated;
 
 -- 3. 6시간마다(0시·6시·12시·18시 17분, UTC 기준) 위 표를 API 로 읽는다.
---    apikey 는 앱에도 들어 있는 공개용 키다. 키를 새로 발급하면 여기도 바꿔야 한다.
+--    apikey 는 코드에 직접 적지 않고 Supabase Vault 에 저장해 사용한다:
+--    select vault.create_secret('<Supabase 공개 키>', 'keep_alive_apikey', 'keep-alive cron API key');
 select cron.schedule(
   'keep-alive-ping',
   '17 */6 * * *',
   $$
   select net.http_get(
     url := 'https://bwbnhpiphwrpesipuipu.supabase.co/rest/v1/keep_alive?select=id',
-    headers := jsonb_build_object('apikey', 'sb_publishable_58PcLUKQq1fiQT8neml21w_QUy3wYZ0')
+    headers := jsonb_build_object(
+      'apikey',
+      (select decrypted_secret from vault.decrypted_secrets where name = 'keep_alive_apikey' limit 1)
+    )
   );
   $$
 );

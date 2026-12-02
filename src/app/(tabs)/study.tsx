@@ -10,7 +10,6 @@ import { StudyRecordsPanel } from '@/components/study/records-panel';
 import {
   openFlightTimerModal,
   openSpaceTimerModal,
-  openSubwayTimerModal,
 } from '@/components/study/study-modal-host';
 import { StudyTimerPanel } from '@/components/study/timer-panel';
 import { ThemedText } from '@/components/themed-text';
@@ -45,11 +44,10 @@ export default function StudyScreen() {
   const [section, setSection] = useState<Section>('timer');
   const [editingProfile, setEditingProfile] = useState(false);
 
-  // 위젯 등 외부 딥링크(?launch=flight|subway|space)로 진입 시 해당 테마 타이머 모달을 즉시 연다.
+  // 위젯 등 외부 딥링크(?launch=flight|space)로 진입 시 해당 테마 타이머 모달을 즉시 연다.
   useEffect(() => {
     if (!launch) return;
     if (launch === 'flight') openFlightTimerModal();
-    else if (launch === 'subway') openSubwayTimerModal();
     else if (launch === 'space') openSpaceTimerModal();
     router.setParams({ launch: undefined });
   }, [launch]);

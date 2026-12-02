@@ -26,7 +26,7 @@ type Props = {
   wide?: boolean;
   /** 세로 모드 스크롤 잠금 (3D 지도 드래그 중) */
   scrollEnabled?: boolean;
-  /** 좌측 메인 뷰포트 (3D 태양계 / 3D 지구본 / 지하철 LCD 전광판) */
+  /** 좌측 메인 뷰포트 (3D 태양계 / 3D 지구본) */
   leftPane: ReactNode;
   /** 좌측 메인 뷰포트에 다크 콕핏 카드 테두리를 씌울지 여부 */
   leftPaneCardStyle?: { backgroundColor: string; borderColor: string } | null;
@@ -42,7 +42,7 @@ type Props = {
 };
 
 /**
- * 우주선 · 비행기 · 지하철 공부 타이머 모달의 공통 UI 셸.
+ * 우주선 · 비행기 공부 타이머 모달의 공통 UI 셸.
  * 웹(넓은 화면)에서는 1행 통합 헤더 + 좌측 대형 메인 뷰포트 + 우측 420px 관제 사이드바로
  * 세 모드의 레이아웃·간격·테두리·닫기 버튼 규격을 완벽하게 통일한다.
  */

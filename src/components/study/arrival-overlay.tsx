@@ -7,12 +7,12 @@ import { Radius, Spacing } from '@/constants/theme';
 
 type Props = {
   visible: boolean;
-  /** 전체 화면 배경색 (비행기: 파란색, 지하철: 종착역 호선 색) */
+  /** 전체 화면 배경색 (비행기: 파란색, 우주선: 남색) */
   backgroundColor: string;
   icon: LucideIcon;
-  /** 상단 작은 배지 (예: "KE 1201" 또는 "2호선") */
+  /** 상단 작은 배지 (예: "KE 1201" 또는 "ARES-7") */
   badge: string;
-  /** 목적지 설명 (예: "인천(ICN) → 제주(CJU)" 또는 "강남역") */
+  /** 목적지 설명 (예: "인천(ICN) → 제주(CJU)" 또는 "화성") */
   destination: string;
   /** 공부 기록 저장하기 버튼 동작 */
   onSave?: () => void;
@@ -22,7 +22,7 @@ type Props = {
 };
 
 /**
- * 비행기·지하철 목적지 도착 시 전체 화면 색이 부드럽게 바뀌며
+ * 비행기·우주선 목적지 도착 시 전체 화면 색이 부드럽게 바뀌며
  * "도착했습니다!" 문구와 공부 기록 저장 버튼을 띄우는 오버레이.
  * 화면을 터치하기 전까지 유지된다.
  */

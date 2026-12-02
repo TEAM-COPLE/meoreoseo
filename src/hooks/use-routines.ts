@@ -10,7 +10,7 @@ import {
   localSetRoutineLogDone,
   type LocalRoutineValues,
 } from '@/lib/local-db';
-import { check } from '@/lib/query';
+import { check, queryClient } from '@/lib/query';
 import { sortRoutines, type Routine } from '@/lib/routines';
 import { supabase } from '@/lib/supabase';
 
@@ -154,6 +154,60 @@ export function useDeleteRoutine() {
 }
 
 type ToggleVars = { routineId: string; date: string; done: boolean };
+
+/**
+ * 위젯 등 컴포넌트 밖에서 루틴 완료 표시를 바로 토글한다.
+ */
+export async function toggleRoutineLogDirect({ routineId, date, done }: ToggleVars): Promise<void> {
+  const uid = requireUserId();
+  const target = !done;
+  const cacheKey = [...LOGS_KEY, uid];
+
+  queryClient.setQueryData<Map<string, Set<string>>>(cacheKey, (old) => {
+    if (!old) return old;
+    const next = new Map(old);
+    const dates = new Set(next.get(routineId) ?? []);
+    if (target) dates.add(date);
+    else dates.delete(date);
+    next.set(routineId, dates);
+    return next;
+  });
+
+  try {
+    if (isDevMode()) {
+      await localSetRoutineLogDone(routineId, date, target);
+      return;
+    }
+    if (target) {
+      const { error } = await supabase
+        .from('routine_logs')
+        .upsert(
+          { routine_id: routineId, log_date: date },
+          { onConflict: 'routine_id,log_date', ignoreDuplicates: true },
+        );
+      check(error);
+    } else {
+      const { error } = await supabase
+        .from('routine_logs')
+        .delete()
+        .eq('routine_id', routineId)
+        .eq('log_date', date)
+        .eq('user_id', uid);
+      check(error);
+    }
+  } catch (err) {
+    queryClient.setQueryData<Map<string, Set<string>>>(cacheKey, (old) => {
+      if (!old) return old;
+      const next = new Map(old);
+      const dates = new Set(next.get(routineId) ?? []);
+      if (done) dates.add(date);
+      else dates.delete(date);
+      next.set(routineId, dates);
+      return next;
+    });
+    throw err;
+  }
+}
 
 /**
  * 어떤 날의 루틴 완료 표시를 켜거나 끈다. `done` 은 "지금 완료 상태인지"다(누르면 반대로 바뀐다).

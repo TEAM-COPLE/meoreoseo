@@ -87,13 +87,36 @@ export type StudyWidgetProps = {
   topSubjects: StudyWidgetSubject[];
 };
 
+export type RoutineWidgetItem = {
+  id: string;
+  title: string;
+  timeLabel: string;
+  done: boolean;
+};
+
+export type RoutinesWidgetProps = {
+  colorScheme: WidgetColorScheme;
+  dateLabel: string;
+  doneCount: number;
+  totalCount: number;
+  items: RoutineWidgetItem[];
+};
+
 export type DashboardWidgetProps = {
   colorScheme: WidgetColorScheme;
   dateLabel: string;
+  routineDoneCount: number;
+  routineTotalCount: number;
+  routines: RoutineWidgetItem[];
   todoPendingCount: number;
   todos: { id: string; title: string; done: boolean }[];
   eventCount: number;
   events: { id: string; title: string; timeLabel: string }[];
+  studyDurationLabel: string;
+  studyGoalLabel: string;
+  studyGoalProgress: number;
+  studyIsGoalMet: boolean;
+  studyStreakDays: number;
   habitDoneCount: number;
   habitTotalCount: number;
   habits: { id: string; name: string; done: boolean; streak: number }[];
@@ -173,9 +196,28 @@ export const INITIAL_MONEY_WIDGET_PROPS: MoneyWidgetProps = {
   isOverBudget: false,
 };
 
+export const INITIAL_ROUTINES_WIDGET_PROPS: RoutinesWidgetProps = {
+  colorScheme: 'light',
+  dateLabel: '오늘',
+  doneCount: 2,
+  totalCount: 4,
+  items: [
+    { id: 'preview-1', title: '기상 · 물 한 잔', timeLabel: '07:00', done: true },
+    { id: 'preview-2', title: '오전 집중 공부', timeLabel: '09:00', done: true },
+    { id: 'preview-3', title: '점심 산책 20분', timeLabel: '13:00', done: false },
+    { id: 'preview-4', title: '하루 정리 · 독서', timeLabel: '22:00', done: false },
+  ],
+};
+
 export const INITIAL_DASHBOARD_WIDGET_PROPS: DashboardWidgetProps = {
   colorScheme: 'light',
   dateLabel: '오늘',
+  routineDoneCount: 2,
+  routineTotalCount: 4,
+  routines: [
+    { id: 'preview-1', title: '기상 · 물 한 잔', timeLabel: '07:00', done: true },
+    { id: 'preview-2', title: '오전 집중 공부', timeLabel: '09:00', done: false },
+  ],
   todoPendingCount: 2,
   todos: [
     { id: 'preview-1', title: '장보기 (우유, 계란)', done: false },
@@ -186,6 +228,11 @@ export const INITIAL_DASHBOARD_WIDGET_PROPS: DashboardWidgetProps = {
     { id: 'preview-1', title: '팀 주간 미팅', timeLabel: '10:00' },
     { id: 'preview-2', title: '치과 예약', timeLabel: '15:30' },
   ],
+  studyDurationLabel: '2시간 15분',
+  studyGoalLabel: '목표 3시간 · 75%',
+  studyGoalProgress: 0.75,
+  studyIsGoalMet: false,
+  studyStreakDays: 6,
   habitDoneCount: 2,
   habitTotalCount: 3,
   habits: [
