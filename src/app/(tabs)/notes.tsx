@@ -15,6 +15,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { useWebSearchShortcut } from '@/hooks/use-web-shortcut';
 import { formatDate, toISODate } from '@/lib/dates';
 import { confirm, errorMessage } from '@/lib/format';
+import { notePlainText } from '@/lib/note-rich-text';
 
 /**
  * 메모 목록. 메모를 누르면 메모장 화면(src/app/note/[id].tsx)이 열린다.
@@ -36,12 +37,16 @@ export default function NotesScreen() {
   const all = notes.data ?? [];
   const indexedNotes = useMemo(
     () =>
-      (notes.data ?? []).map((note) => ({
-        note,
-        titleLower: note.title.toLowerCase(),
-        bodyLower: note.body.toLowerCase(),
-        dateLabel: formatDate(toISODate(new Date(note.updated_at))),
-      })),
+      (notes.data ?? []).map((note) => {
+        const plainBody = notePlainText(note.body);
+        return {
+          note,
+          plainBody,
+          titleLower: note.title.toLowerCase(),
+          bodyLower: plainBody.toLowerCase(),
+          dateLabel: formatDate(toISODate(new Date(note.updated_at))),
+        };
+      }),
     [notes.data],
   );
   // 검색어가 있으면 제목이나 내용에 그 말이 들어 있는 메모만 보여준다(대소문자 구분 없음).
@@ -152,7 +157,7 @@ export default function NotesScreen() {
 
       <View style={isWideWeb ? styles.splitWrap : styles.listCol}>
         <View style={isWideWeb ? styles.splitLeft : styles.listCol}>
-          {visible.map(({ note, dateLabel }) => {
+          {visible.map(({ note, plainBody, dateLabel }) => {
             const selected = multi.isSelected(note.id);
             const isPreviewed = isWideWeb && activePreview?.note.id === note.id;
             return (
@@ -190,13 +195,13 @@ export default function NotesScreen() {
                     </View>
                   ) : null}
                 </View>
-                {note.body ? (
+                {plainBody ? (
                   <ThemedText type="small" themeColor="textSecondary" numberOfLines={3}>
-                    {note.body}
+                    {plainBody}
                   </ThemedText>
                 ) : null}
                 <ThemedText type="small" themeColor="textSecondary">
-                  {dateLabel} · {note.body.length}자
+                  {dateLabel} · {plainBody.length}자
                 </ThemedText>
               </Card>
             );
@@ -212,7 +217,7 @@ export default function NotesScreen() {
                     {activePreview.note.title || '제목 없음'}
                   </ThemedText>
                   <ThemedText type="small" themeColor="textSecondary">
-                    {activePreview.dateLabel} · {activePreview.note.body.length}자
+                    {activePreview.dateLabel} · {activePreview.plainBody.length}자
                   </ThemedText>
                 </View>
                 <Button
@@ -223,7 +228,7 @@ export default function NotesScreen() {
                 />
               </View>
               <ThemedText type="default" style={styles.previewBody}>
-                {activePreview.note.body || '내용이 비어 있습니다. "편집 열기"를 눌러 작성해 보세요.'}
+                {activePreview.plainBody || '내용이 비어 있습니다. "편집 열기"를 눌러 작성해 보세요.'}
               </ThemedText>
             </Card>
           </View>

@@ -6,13 +6,6 @@ import {
   type ConfirmOptions,
 } from "@/components/ui/confirm-modal";
 
-/** 12300 → '12,300원' */
-export function formatWon(amount: number): string {
-  const safe = Number.isFinite(amount) ? amount : 0;
-  const digits = Math.abs(Math.round(safe)).toLocaleString("ko-KR");
-  return `${safe < 0 ? "-" : ""}${digits}원`;
-}
-
 /**
  * "정말 삭제할까요?" 같은 확인 창을 띄우고 사용자의 선택을 돌려준다.
  * 앱 테마에 맞춘 커스텀 확인 모달을 사용하며, 호스트가 없을 때만 기본 창으로 폴백한다.

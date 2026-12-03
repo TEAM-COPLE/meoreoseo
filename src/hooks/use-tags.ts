@@ -7,7 +7,7 @@ import type { Tables } from '@/lib/database.types';
 import { localDeleteTag, localListTags, localSaveTag } from '@/lib/local-db';
 import { check } from '@/lib/query';
 import { supabase } from '@/lib/supabase';
-import { MAX_TAG_NAME, tagColorValue, type TagColor } from '@/lib/tags';
+import { isHexColor, MAX_TAG_NAME, TAG_COLOR_KEYS, tagColorValue } from '@/lib/tags';
 
 export type Tag = Tables<'tags'>;
 
@@ -15,7 +15,8 @@ export type TagInput = {
   /** 있으면 수정, 없으면 새로 추가 */
   id?: string;
   name: string;
-  color: TagColor;
+  /** 색 이름('blue' 등) 또는 '#RRGGBB' */
+  color: string;
 };
 
 const KEY = ['tags'];
@@ -73,9 +74,14 @@ export function useSaveTag() {
       const trimmed = name.trim();
       if (!trimmed) throw new Error('태그 이름을 입력해 주세요.');
       if (trimmed.length > MAX_TAG_NAME) throw new Error(`태그 이름은 ${MAX_TAG_NAME}자까지 쓸 수 있어요.`);
-      const row = { name: trimmed, color };
+      const normalizedColor = isHexColor(color)
+        ? color.toUpperCase()
+        : (TAG_COLOR_KEYS as string[]).includes(color)
+          ? color
+          : 'blue';
+      const row = { name: trimmed, color: normalizedColor };
       if (isDevMode()) {
-        return localSaveTag(id, trimmed, color);
+        return localSaveTag(id, trimmed, normalizedColor);
       }
       const { data, error } = id
         ? await supabase.from('tags').update(row).eq('id', id).eq('user_id', uid).select('*').single()

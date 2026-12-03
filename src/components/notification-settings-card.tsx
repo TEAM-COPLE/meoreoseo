@@ -122,7 +122,7 @@ export function NotificationSettingsCard() {
             description="루틴마다 정한 요일·시각에 알려줍니다. '아침 브리핑' 루틴이 있으면 위 아침 브리핑 대신 그 시각에 보냅니다."
             value={settings.routines}
             onChange={(routines) => update({ routines })}
-            timeText="시각·요일은 루틴 화면에서"
+            timeText="루틴별 설정"
             actionLabel="루틴 관리"
             onEditTime={() => router.push('/routines')}
           />
@@ -236,7 +236,7 @@ function Row({
               opacity: pressed ? 0.75 : 1,
             },
           ]}>
-          <ThemedText type="smallBold" themeColor="tint">
+          <ThemedText type="smallBold" themeColor="tint" numberOfLines={1}>
             {timeText} · {actionLabel} ›
           </ThemedText>
         </Pressable>
@@ -370,6 +370,7 @@ const styles = StyleSheet.create({
   },
   timeChip: {
     alignSelf: 'flex-start',
+    maxWidth: '100%',
     paddingHorizontal: Spacing.three - 4,
     paddingVertical: Spacing.one + 2,
     borderRadius: Radius.full,

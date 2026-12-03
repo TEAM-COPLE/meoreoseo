@@ -2,7 +2,7 @@
 
 # 멀어서 (meoreoseo)
 
-할 일, 일정, 습관, 메모, 가계부를 한곳에서 관리하는 생산성 앱.
+할 일, 일정, 습관, 메모를 한곳에서 관리하는 생산성 앱.
 코드 하나로 웹사이트와 Android 앱을 함께 만든다.
 
 ## 함께 작업하기
@@ -280,16 +280,16 @@ src/
     auth-callback.tsx   로그인을 마치고 돌아오는 화면
     account.tsx         계정 연동 및 화면 테마(라이트·다크·기기 설정), 알림 설정, 로그아웃
     (tabs)/             로그인 후의 다섯 탭 (로그인해야 쓸 수 있고 모든 데이터는 DB 에 저장; Android 는 탭을 5개까지만 놓을 수 있다)
-      index.tsx         오늘 (오늘 볼 할 일·일정·습관·지출을 모은 첫 화면)
+      index.tsx         오늘 (오늘 볼 할 일·일정·습관·공부를 모은 첫 화면)
       todos.tsx         할 일
       calendar.tsx      일정
+      study.tsx         공부 타이머
       notes.tsx         메모 목록 (검색)
-      money.tsx         가계부
     habits.tsx          습관 관리 (오늘 화면의 "관리"에서 연다)
     note/[id].tsx       메모장 (전체 화면 편집, 자동 저장)
   components/           여러 화면이 함께 쓰는 부품 (버튼, 입력 칸, 달력 등)
   hooks/                기능별 데이터 요청 (use-todos.ts 등)
-  lib/                  Supabase 연결, 로그인 상태, 구글·카카오 로그인, 알림, 날짜·금액 도우미
+  lib/                  Supabase 연결, 로그인 상태, 구글·카카오 로그인, 알림, 날짜 도우미
   constants/theme.ts    색, 간격 (밝은 화면 / 어두운 화면)
 public/                 웹에 그대로 올라가는 파일 (웹앱 설치 정보 manifest.json, 아이콘, index.html)
 supabase/migrations/    데이터베이스 구조와 접근 규칙 (SQL)

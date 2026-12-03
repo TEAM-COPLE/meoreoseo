@@ -10,34 +10,29 @@ import {
   size,
   width,
 } from '@expo/ui/jetpack-compose/modifiers';
-import { createWidget, type WidgetEnvironment } from 'expo-widgets';
+import { createWidget } from 'expo-widgets';
 
 import { INITIAL_NOTES_WIDGET_PROPS, type NotesWidgetProps } from './types';
 
-function NotesWidgetLayout(props: NotesWidgetProps, environment: WidgetEnvironment) {
+function NotesWidgetLayout(props: NotesWidgetProps) {
   'widget';
 
-  const isDark = (environment.colorScheme ?? props.colorScheme) === 'dark';
-  const c = isDark
-    ? {
-        bg: '#1F1E2E',
-        surface: '#2B2A40',
-        text: '#F5F5FA',
-        textSecondary: '#8F8FA8',
-        tint: '#9B8AFB',
-        tintSoft: '#282447',
-      }
-    : {
-        bg: '#FFFFFF',
-        surface: '#F4F5FA',
-        text: '#171626',
-        textSecondary: '#6B6C84',
-        tint: '#6354EA',
-        tintSoft: '#EEECFD',
-      };
+  const c = {
+    bg: '#0E0E11',
+    surface: '#1A1A20',
+    text: '#FFFFFF',
+    textSecondary: '#8E8E9A',
+    tint: '#FFFFFF',
+    tintSoft: '#24242C',
+    onTint: '#0E0E11',
+    success: '#4ADE80',
+    warm: '#FBBF24',
+    danger: '#FF6B78',
+    dangerSoft: '#2B1418',
+  };
 
   return (
-    <Column modifiers={[fillMaxSize(), background(c.bg), cornerRadius(18), paddingAll(14)]}>
+    <Column modifiers={[fillMaxSize(), background(c.bg), cornerRadius(20), paddingAll(14)]}>
       <Box modifiers={[fillMaxWidth()]}>
         <Box contentAlignment="centerStart" modifiers={[fillMaxWidth()]}>
           <Button

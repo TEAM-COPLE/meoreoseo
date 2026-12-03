@@ -3,7 +3,6 @@ import { router, type Href } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 
-import { useMonthlyBudget } from '@/hooks/use-budget';
 import { useEvents } from '@/hooks/use-events';
 import { toggleHabitLogCoalesced, useHabitLogs, useHabits } from '@/hooks/use-habits';
 import { useNotes } from '@/hooks/use-notes';
@@ -11,7 +10,6 @@ import { toggleRoutineLogDirect, useRoutineLogs, useRoutines } from '@/hooks/use
 import { useStudyProfile, useStudySessions, useStudySubjects } from '@/hooks/use-study';
 import { useColorScheme } from '@/hooks/use-theme';
 import { toggleTodoCoalesced, useTodos } from '@/hooks/use-todos';
-import { useTransactions } from '@/hooks/use-transactions';
 import { addDays, todayISO, yearMonthOf } from '@/lib/dates';
 import type { WidgetColorScheme } from '@/widgets/types';
 
@@ -20,7 +18,7 @@ const widgetsSupported = Platform.OS !== 'web' && requireOptionalNativeModule('E
 
 /** 위젯에서 허용하는 내부 화면 이동 경로만 통과시켜 외부 URL 오픈(Open Redirect)을 막는다. */
 const ALLOWED_WIDGET_ROUTE_RE =
-  /^\/($|(todos|calendar|notes|habits|money|study|routines|settings|note\/[A-Za-z0-9_-]+)(\?[A-Za-z0-9=&_-]+)?$)/;
+  /^\/($|(todos|calendar|notes|habits|study|routines|settings|note\/[A-Za-z0-9_-]+)(\?[A-Za-z0-9=&_-]+)?$)/;
 
 function loadWidgetsModule() {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -49,7 +47,7 @@ export function WidgetSync() {
 }
 
 /**
- * 앱 데이터(할 일, 일정, 메모, 습관, 가계부)와 테마를 모든 홈 화면 위젯에 동기화하고,
+ * 앱 데이터(루틴, 할 일, 일정, 메모, 습관, 공부)와 테마를 모든 홈 화면 위젯에 동기화하고,
  * 위젯에서 누른 완료 체크·화면 이동 이벤트를 처리한다.
  */
 function WidgetSyncActive() {
@@ -64,8 +62,6 @@ function WidgetSyncActive() {
   const notesQuery = useNotes();
   const habitsQuery = useHabits();
   const habitLogsQuery = useHabitLogs();
-  const transactionsQuery = useTransactions(month);
-  const { budget } = useMonthlyBudget();
   const studyFrom = addDays(today, -30);
   const studySessionsQuery = useStudySessions(studyFrom, today);
   const studySubjectsQuery = useStudySubjects();
@@ -80,8 +76,6 @@ function WidgetSyncActive() {
     notes: notesQuery.data,
     habits: habitsQuery.data,
     habitLogs: habitLogsQuery.data,
-    transactions: transactionsQuery.data,
-    monthlyBudget: budget,
     studySessions: studySessionsQuery.data,
     studySubjects: studySubjectsQuery.data,
     studyProfile: studyProfileQuery.data,
@@ -97,8 +91,6 @@ function WidgetSyncActive() {
       notes: notesQuery.data,
       habits: habitsQuery.data,
       habitLogs: habitLogsQuery.data,
-      transactions: transactionsQuery.data,
-      monthlyBudget: budget,
       studySessions: studySessionsQuery.data,
       studySubjects: studySubjectsQuery.data,
       studyProfile: studyProfileQuery.data,
@@ -112,8 +104,6 @@ function WidgetSyncActive() {
     notesQuery.data,
     habitsQuery.data,
     habitLogsQuery.data,
-    transactionsQuery.data,
-    budget,
     studySessionsQuery.data,
     studySubjectsQuery.data,
     studyProfileQuery.data,
@@ -138,8 +128,6 @@ function WidgetSyncActive() {
     notesQuery.data,
     habitsQuery.data,
     habitLogsQuery.data,
-    transactionsQuery.data,
-    budget,
     studySessionsQuery.data,
     studySubjectsQuery.data,
     studyProfileQuery.data,

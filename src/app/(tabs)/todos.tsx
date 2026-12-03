@@ -117,9 +117,13 @@ export default function TodosScreen() {
   const tagFilterOptions = useMemo(
     () => [
       { value: 'all', label: '전체' },
-      ...(tags.data ?? []).map((tag) => ({ value: tag.id, label: tag.name })),
+      ...(tags.data ?? []).map((tag) => ({
+        value: tag.id,
+        label: tag.name,
+        dotColor: tagColorOf(tag.id) ?? undefined,
+      })),
     ],
-    [tags.data],
+    [tags.data, tagColorOf],
   );
   const keyword = deferredQuery.trim().toLowerCase();
   const visible = useMemo(() => {
@@ -170,7 +174,6 @@ export default function TodosScreen() {
     const repeat = isRepeat(todo.repeat) && todo.due_date ? todo.repeat : null;
     const selected = multi.isSelected(todo.id);
     const tag = todo.tag_id ? tagMap.get(todo.tag_id) : undefined;
-    const tagColor = tagColorOf(todo.tag_id);
     const dateLabel = todoPeriodLabel(todo);
 
     const bodyContent = (
@@ -215,8 +218,6 @@ export default function TodosScreen() {
         key={todo.id}
         selected={selected}
         selecting={isSelecting}
-        // 태그가 있으면 카드 왼쪽에 태그 색 띠를 둘러 한눈에 구분되게 한다.
-        style={tagColor ? [styles.tagged, { borderLeftColor: tagColor }] : undefined}
         onPress={isSelecting ? (e) => multi.handlePress(todo.id, visibleIds, e) : undefined}
         onLongPress={() => {
           setBulkError(null);
@@ -612,10 +613,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-  },
-  // 태그 색 띠
-  tagged: {
-    borderLeftWidth: 6,
   },
   row: {
     flexDirection: 'row',

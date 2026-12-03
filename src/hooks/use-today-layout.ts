@@ -10,8 +10,7 @@ export type TodaySectionId =
   | 'todos'
   | 'events'
   | 'study'
-  | 'habits'
-  | 'money';
+  | 'habits';
 
 export const DEFAULT_TODAY_ORDER: readonly TodaySectionId[] = [
   'weather',
@@ -20,7 +19,6 @@ export const DEFAULT_TODAY_ORDER: readonly TodaySectionId[] = [
   'events',
   'study',
   'habits',
-  'money',
 ];
 
 export const TODAY_SECTION_LABELS: Record<TodaySectionId, string> = {
@@ -30,7 +28,6 @@ export const TODAY_SECTION_LABELS: Record<TodaySectionId, string> = {
   events: '일정',
   study: '공부 타이머',
   habits: '습관',
-  money: '이번 달 가계부',
 };
 
 type TodayLayoutState = {
@@ -59,8 +56,7 @@ function isSectionId(value: unknown): value is TodaySectionId {
     value === 'todos' ||
     value === 'events' ||
     value === 'study' ||
-    value === 'habits' ||
-    value === 'money'
+    value === 'habits'
   );
 }
 

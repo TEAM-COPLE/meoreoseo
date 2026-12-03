@@ -18,28 +18,19 @@ import { INITIAL_HABITS_WIDGET_PROPS, type HabitsWidgetProps } from './types';
 function HabitsWidgetLayout(props: HabitsWidgetProps, environment: WidgetEnvironment) {
   'widget';
 
-  const isDark = (environment.colorScheme ?? props.colorScheme) === 'dark';
-  const c = isDark
-    ? {
-        bg: '#1F1E2E',
-        surface: '#2B2A40',
-        text: '#F5F5FA',
-        textSecondary: '#8F8FA8',
-        tint: '#9B8AFB',
-        tintSoft: '#282447',
-        success: '#4ADE80',
-        warm: '#F5A623',
-      }
-    : {
-        bg: '#FFFFFF',
-        surface: '#F4F5FA',
-        text: '#171626',
-        textSecondary: '#6B6C84',
-        tint: '#6354EA',
-        tintSoft: '#EEECFD',
-        success: '#0E9F6E',
-        warm: '#D9820B',
-      };
+  const c = {
+    bg: '#0E0E11',
+    surface: '#1A1A20',
+    text: '#FFFFFF',
+    textSecondary: '#8E8E9A',
+    tint: '#FFFFFF',
+    tintSoft: '#24242C',
+    onTint: '#0E0E11',
+    success: '#4ADE80',
+    warm: '#FBBF24',
+    danger: '#FF6B78',
+    dangerSoft: '#2B1418',
+  };
 
   const maxItems = environment.widgetFamily === 'systemLarge' ? 5 : 3;
 

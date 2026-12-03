@@ -1,3 +1,4 @@
+import { Trophy } from 'lucide-react-native';
 import { useState } from 'react';
 
 import { ThemedText } from '@/components/themed-text';
@@ -14,7 +15,7 @@ const GOAL_OPTIONS = [60, 120, 180, 240, 300, 360, 480, 600].map((minutes) => ({
 }));
 
 const RANKING_OPTIONS = [
-  { value: 'on', label: '🏆 참여하기' },
+  { value: 'on', label: '참여하기', icon: Trophy },
   { value: 'off', label: '참여 안 함' },
 ] as const;
 

@@ -1,4 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
+import { Users } from 'lucide-react-native';
 import { useCallback, useMemo, useState } from 'react';
 import { Platform, Share, StyleSheet, View } from 'react-native';
 
@@ -176,10 +177,13 @@ export default function StudyGroupScreen() {
             </View>
             <Button label="친구 초대" size="small" onPress={shareCode} />
           </View>
-          <ThemedText type="small" themeColor="textSecondary">
-            👥 {rows.length}명 · 지금 {liveCount}명 공부 중 · {PERIOD_OPTIONS.find((o) => o.value === period)?.label}{' '}
-            모두 합쳐 {formatDuration(total)}
-          </ThemedText>
+          <View style={styles.metaRow}>
+            <Users size={13} color={theme.textSecondary} strokeWidth={2} />
+            <ThemedText type="small" themeColor="textSecondary" style={styles.metaText}>
+              {rows.length}명 · 지금 {liveCount}명 공부 중 ·{' '}
+              {PERIOD_OPTIONS.find((o) => o.value === period)?.label} 모두 합쳐 {formatDuration(total)}
+            </ThemedText>
+          </View>
         </Card>
       ) : null}
 
@@ -285,5 +289,13 @@ const styles = StyleSheet.create({
   },
   footnote: {
     textAlign: 'center',
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  metaText: {
+    flex: 1,
   },
 });

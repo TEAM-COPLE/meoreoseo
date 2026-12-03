@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, Flame, type LucideIcon } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { MonthSwitcher } from '@/components/ui/month-switcher';
@@ -426,7 +426,7 @@ const styles = StyleSheet.create({
   },
   cellBox: {
     borderRadius: Radius.small,
-    borderWidth: 1.5,
+    borderWidth: Platform.OS === 'web' ? 1 : 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },

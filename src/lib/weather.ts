@@ -1,8 +1,6 @@
-import { FunctionsHttpError } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
 
-import { isDevMode } from './auth';
-import { hasSupabaseConfig, supabase } from './supabase';
+import { hasSupabaseConfig, supabasePublishableKey, supabaseUrl } from './supabase';
 
 /**
  * 날씨 정보.
@@ -75,6 +73,7 @@ async function requestPlaces(query: string, onlySettlements: boolean): Promise<P
     q: query,
     format: 'jsonv2',
     limit: '5',
+    countrycodes: 'kr',
     'accept-language': 'ko',
   });
   // 도시·구·동 같은 "사람 사는 곳"만 먼저 찾는다. 산이나 공원이 먼저 나오지 않게 한다.
@@ -93,7 +92,8 @@ const placeSearchCache = new Map<string, { expires: number; results: City[] }>()
 const inFlightWeather = new Map<string, Promise<Weather>>();
 
 /**
- * 사용자가 입력한 지역 이름(예: "해운대", "판교", "도쿄")으로 지역을 찾는다. 최대 5개.
+ * 사용자가 입력한 국내 지역 이름(예: "해운대", "판교", "강남구")으로 지역을 찾는다. 최대 5개.
+ * 기상청 단기예보 범위에 맞춰 대한민국(KR) 지역으로 한정한다.
  * 검색 서비스 규칙상 글자를 칠 때마다가 아니라 "검색"을 눌렀을 때만 부른다.
  */
 export async function searchPlaces(query: string): Promise<City[]> {
@@ -106,9 +106,11 @@ export async function searchPlaces(query: string): Promise<City[]> {
   }
 
   let places = await requestPlaces(text, true);
-  // 동네 단위로 못 찾으면(외국 도시 등) 조건 없이 한 번 더 찾는다.
+  // 동네 단위로 못 찾으면 대한민국 내에서 조건 없이 한 번 더 찾는다.
   if (places.length === 0) places = await requestPlaces(text, false);
-  const results = places.map(toCity).filter((city) => Number.isFinite(city.latitude));
+  const results = places
+    .map(toCity)
+    .filter((city) => Number.isFinite(city.latitude) && Number.isFinite(city.longitude) && isInKorea(city));
 
   if (placeSearchCache.size >= 30) placeSearchCache.clear();
   placeSearchCache.set(cacheKey, { expires: Date.now() + PLACE_CACHE_MS, results });
@@ -133,156 +135,7 @@ export type Weather = {
   hourly: HourForecast[];
   /** 오늘부터 며칠간(최대 3일)의 날씨 예보. 아침 브리핑 알림과 예보 카드에 쓴다. */
   days: DayForecast[];
-  /** 오프라인·개발 모드에서 보여주는 기상청 테스트 데이터 여부 */
-  isTest?: boolean;
 };
-
-export type WeatherTestPreset = 'clear' | 'cloudy' | 'rain' | 'snow' | 'night';
-
-function isoFromOffset(daysOffset: number, base = new Date()): string {
-  const d = new Date(base.getTime() + daysOffset * 86_400_000);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-/**
- * 오프라인·개발 모드에서 기상청 현재 날씨 + 시간별·내일/모레 예보를 테스트할 수 있는 샘플 데이터.
- */
-export function buildMockKmaWeather(preset: WeatherTestPreset = 'clear'): Weather {
-  const now = new Date();
-  const currentHour = now.getHours();
-
-  const config: Record<
-    WeatherTestPreset,
-    {
-      temp: number;
-      feels: number;
-      high: number;
-      low: number;
-      rain: number;
-      code: number;
-      isDay: boolean;
-      hourCodes: number[];
-      hourRains: number[];
-      tomorrow: { code: number; low: number; high: number; rain: number };
-      dayAfter: { code: number; low: number; high: number; rain: number };
-    }
-  > = {
-    clear: {
-      temp: 14,
-      feels: 13,
-      high: 18,
-      low: 7,
-      rain: 10,
-      code: 0,
-      isDay: true,
-      hourCodes: [0, 0, 1, 1, 2, 2, 1, 0, 0, 0, 1, 2],
-      hourRains: [0, 0, 10, 10, 20, 20, 10, 0, 0, 0, 10, 20],
-      tomorrow: { code: 2, low: 8, high: 17, rain: 30 },
-      dayAfter: { code: 61, low: 6, high: 13, rain: 70 },
-    },
-    cloudy: {
-      temp: 11,
-      feels: 10,
-      high: 15,
-      low: 6,
-      rain: 30,
-      code: 2,
-      isDay: true,
-      hourCodes: [2, 2, 3, 3, 3, 61, 61, 3, 2, 2, 1, 1],
-      hourRains: [20, 30, 30, 40, 40, 60, 60, 30, 20, 20, 10, 10],
-      tomorrow: { code: 61, low: 7, high: 14, rain: 80 },
-      dayAfter: { code: 0, low: 5, high: 16, rain: 10 },
-    },
-    rain: {
-      temp: 9,
-      feels: 7,
-      high: 12,
-      low: 6,
-      rain: 80,
-      code: 61,
-      isDay: true,
-      hourCodes: [61, 61, 80, 61, 51, 3, 3, 2, 2, 1, 0, 0],
-      hourRains: [80, 80, 70, 60, 50, 30, 20, 20, 10, 10, 0, 0],
-      tomorrow: { code: 1, low: 4, high: 15, rain: 10 },
-      dayAfter: { code: 0, low: 6, high: 18, rain: 0 },
-    },
-    snow: {
-      temp: -2,
-      feels: -6,
-      high: 1,
-      low: -7,
-      rain: 70,
-      code: 71,
-      isDay: true,
-      hourCodes: [71, 71, 85, 71, 3, 3, 2, 2, 0, 0, 0, 1],
-      hourRains: [70, 70, 60, 50, 30, 20, 10, 10, 0, 0, 0, 10],
-      tomorrow: { code: 0, low: -9, high: 0, rain: 0 },
-      dayAfter: { code: 2, low: -5, high: 3, rain: 20 },
-    },
-    night: {
-      temp: 6,
-      feels: 4,
-      high: 14,
-      low: 3,
-      rain: 10,
-      code: 0,
-      isDay: false,
-      hourCodes: [0, 0, 0, 1, 1, 2, 2, 1, 0, 0, 0, 1],
-      hourRains: [0, 0, 0, 10, 10, 20, 20, 10, 0, 0, 0, 10],
-      tomorrow: { code: 0, low: 4, high: 16, rain: 10 },
-      dayAfter: { code: 2, low: 6, high: 15, rain: 30 },
-    },
-  };
-
-  const c = config[preset];
-  const hourly: HourForecast[] = Array.from({ length: 12 }, (_, idx) => {
-    const step = idx + 1;
-    const rawHour = currentHour + step;
-    const dayOffset = Math.floor(rawHour / 24);
-    const hour = rawHour % 24;
-    const curve = Math.round(Math.sin(((hour - 9) / 24) * Math.PI * 2) * 3);
-    return {
-      date: isoFromOffset(dayOffset, now),
-      hour,
-      temperature: c.temp + curve,
-      rainChance: c.hourRains[idx] ?? 10,
-      code: c.hourCodes[idx] ?? c.code,
-      isDay: hour >= 6 && hour < 19,
-    };
-  });
-
-  return {
-    temperature: c.temp,
-    feelsLike: c.feels,
-    high: c.high,
-    low: c.low,
-    rainChance: c.rain,
-    code: c.code,
-    isDay: c.isDay,
-    hourly,
-    days: [
-      { date: isoFromOffset(0, now), high: c.high, low: c.low, rainChance: c.rain, code: c.code },
-      {
-        date: isoFromOffset(1, now),
-        high: c.tomorrow.high,
-        low: c.tomorrow.low,
-        rainChance: c.tomorrow.rain,
-        code: c.tomorrow.code,
-      },
-      {
-        date: isoFromOffset(2, now),
-        high: c.dayAfter.high,
-        low: c.dayAfter.low,
-        rainChance: c.dayAfter.rain,
-        code: c.dayAfter.code,
-      },
-    ],
-    isTest: true,
-  };
-}
 
 /** 시간별 날씨 예보 */
 export type HourForecast = {
@@ -343,27 +196,61 @@ export function isInKorea(city: City): boolean {
   );
 }
 
-/** 기상청 날씨를 서버 함수(kma-weather)로 받아 온다. 15초 안에 답이 없으면 실패로 본다. */
+/**
+ * 기상청 날씨를 서버 함수(kma-weather)로 받아 온다. 15초 안에 답이 없으면 실패로 본다.
+ * 로그인 세션(JWT) 없이 공개용 apikey 헤더만으로 호출하므로 오프라인 모드에서도 기상청 날씨를 사용할 수 있다.
+ */
 async function fetchKmaWeather(city: City): Promise<Weather> {
-  const { data, error } = await supabase.functions.invoke<Weather>('kma-weather', {
-    body: { latitude: city.latitude, longitude: city.longitude },
-    timeout: 15_000,
-  });
-  if (error) {
-    // 서버 함수가 돌려준 오류 문장(예: "기상청 API 키가 설정되지 않았습니다")을 꺼내 쓴다.
-    if (error instanceof FunctionsHttpError) {
-      const body = await error.context.json().catch(() => null);
-      if (body?.error) throw new Error(`기상청 날씨: ${body.error}`);
-    }
-    throw error;
+  if (!supabaseUrl || !supabasePublishableKey) {
+    throw new Error('기상청 날씨: 서버 설정이 없습니다');
   }
-  if (!data || !Number.isFinite(data.temperature)) throw new Error('기상청 날씨: 받은 값이 비어 있습니다');
-  // 예전 서버 함수는 시간별(hourly)·며칠 치 예보(days)를 주지 않을 수 있다.
-  return {
-    ...data,
-    hourly: Array.isArray(data.hourly) ? data.hourly : [],
-    days: Array.isArray(data.days) ? data.days : [],
-  };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);
+  try {
+    const response = await fetch(`${supabaseUrl}/functions/v1/kma-weather`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: supabasePublishableKey,
+      },
+      body: JSON.stringify({ latitude: city.latitude, longitude: city.longitude }),
+      signal: controller.signal,
+    });
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      const msg = body && typeof body.error === 'string' ? body.error : `HTTP ${response.status}`;
+      throw new Error(`기상청 날씨: ${msg}`);
+    }
+    const data = body as Weather | null;
+    if (!data || !Number.isFinite(data.temperature)) {
+      throw new Error('기상청 날씨: 받은 값이 비어 있습니다');
+    }
+    // 예전 서버 함수는 시간별(hourly)·며칠 치 예보(days)를 주지 않을 수 있다.
+    return {
+      ...data,
+      hourly: Array.isArray(data.hourly) ? data.hourly : [],
+      days: Array.isArray(data.days) ? data.days : [],
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** 인터넷 미연결·네트워크 실패로 날씨를 불러오지 못했는지 판별한다. */
+export function isOfflineWeatherError(error: unknown): boolean {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  if (!(error instanceof Error)) return false;
+  if (error.name === 'AbortError') return true;
+  const msg = error.message.toLowerCase();
+  return (
+    msg.includes('network_offline') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('network request failed') ||
+    msg.includes('networkerror') ||
+    msg.includes('load failed') ||
+    msg.includes('internet') ||
+    msg.includes('offline')
+  );
 }
 
 /**
@@ -371,19 +258,16 @@ async function fetchKmaWeather(city: City): Promise<Weather> {
  * 국내는 기상청, 해외는 Open-Meteo. 기상청이 실패하면 Open-Meteo 로 한 번 더 시도한다.
  */
 export async function fetchWeather(city: City): Promise<Weather> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new Error('NETWORK_OFFLINE');
+  }
   const key = `${city.id}:${city.latitude.toFixed(4)}:${city.longitude.toFixed(4)}`;
   const existing = inFlightWeather.get(key);
   if (existing) return existing;
 
   const task = (async () => {
-    // 오프라인/개발 모드 또는 서버 설정이 없을 때는 기상청 테스트 데이터를 표시한다.
-    if (isDevMode() || !hasSupabaseConfig) return buildMockKmaWeather('clear');
-    if (!isInKorea(city)) {
-      try {
-        return await fetchOpenMeteoWeather(city);
-      } catch {
-        return buildMockKmaWeather('clear');
-      }
+    if (!isInKorea(city) || !hasSupabaseConfig) {
+      return await fetchOpenMeteoWeather(city);
     }
     try {
       const kma = await fetchKmaWeather(city);
@@ -397,13 +281,7 @@ export async function fetchWeather(city: City): Promise<Weather> {
       }
     } catch (kmaError) {
       console.warn('[날씨] 기상청 실패, Open-Meteo 로 다시 시도', kmaError);
-      try {
-        return await fetchOpenMeteoWeather(city);
-      } catch {
-        // 인터넷 연결이 끊긴 오프라인 상태 등에서는 기상청 테스트 화면으로 대체한다.
-        console.warn('[날씨] 오프라인 상태로 기상청 테스트 화면 표시', kmaError);
-        return buildMockKmaWeather('clear');
-      }
+      return await fetchOpenMeteoWeather(city);
     }
   })();
 

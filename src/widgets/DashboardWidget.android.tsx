@@ -10,43 +10,32 @@ import {
   size,
   width,
 } from '@expo/ui/jetpack-compose/modifiers';
-import { createWidget, type WidgetEnvironment } from 'expo-widgets';
+import { createWidget } from 'expo-widgets';
 
 import { INITIAL_DASHBOARD_WIDGET_PROPS, type DashboardWidgetProps } from './types';
 
-function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetEnvironment) {
+function DashboardWidgetLayout(props: DashboardWidgetProps) {
   'widget';
 
-  const isDark = (environment.colorScheme ?? props.colorScheme) === 'dark';
-  const c = isDark
-    ? {
-        bg: '#1F1E2E',
-        surface: '#2B2A40',
-        text: '#F5F5FA',
-        textSecondary: '#8F8FA8',
-        tint: '#9B8AFB',
-        tintSoft: '#282447',
-        success: '#4ADE80',
-        warm: '#F5A623',
-        danger: '#FF7B8B',
-      }
-    : {
-        bg: '#FFFFFF',
-        surface: '#F4F5FA',
-        text: '#171626',
-        textSecondary: '#6B6C84',
-        tint: '#6354EA',
-        tintSoft: '#EEECFD',
-        success: '#0E9F6E',
-        warm: '#D9820B',
-        danger: '#D92D46',
-      };
+  const c = {
+    bg: '#0E0E11',
+    surface: '#1A1A20',
+    text: '#FFFFFF',
+    textSecondary: '#8E8E9A',
+    tint: '#FFFFFF',
+    tintSoft: '#24242C',
+    onTint: '#0E0E11',
+    success: '#4ADE80',
+    warm: '#FBBF24',
+    danger: '#FF6B78',
+    dangerSoft: '#2B1418',
+  };
 
   const firstRoutine = props.routines.find((r) => !r.done) ?? props.routines[0] ?? null;
   const firstHabit = props.habits.find((h) => !h.done) ?? props.habits[0] ?? null;
 
   return (
-    <Column modifiers={[fillMaxSize(), background(c.bg), cornerRadius(18), paddingAll(12)]}>
+    <Column modifiers={[fillMaxSize(), background(c.bg), cornerRadius(20), paddingAll(12)]}>
       {/* 헤더 */}
       <Box modifiers={[fillMaxWidth()]}>
         <Box contentAlignment="centerStart" modifiers={[fillMaxWidth()]}>
@@ -113,13 +102,13 @@ function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetE
         </Button>
         <Spacer modifiers={[width(4)]} />
         <Button
-          {...({ target: 'open:/money?add=1' } as object)}
+          {...({ target: 'open:/note/new' } as object)}
           colors={{ containerColor: c.tintSoft, contentColor: c.tint }}
           contentPadding={{ start: 7, top: 4, end: 7, bottom: 4 }}
           modifiers={[cornerRadius(99)]}>
           <Box contentAlignment="center">
             <Text color={c.tint} style={{ fontSize: 10, fontWeight: '700' }}>
-              + 지출
+              + 메모
             </Text>
           </Box>
         </Button>
@@ -224,7 +213,7 @@ function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetE
                     cornerRadius(4),
                   ]}>
                   <Text
-                    color={todo.done ? '#FFFFFF' : c.tint}
+                    color={todo.done ? c.onTint : c.tint}
                     style={{ fontSize: 10, fontWeight: '700' }}>
                     {todo.done ? '✓' : ''}
                   </Text>
@@ -349,34 +338,6 @@ function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetE
               : '등록된 습관 없음'}
           </Text>
         </Row>
-      </Button>
-
-      <Spacer modifiers={[height(5)]} />
-
-      {/* 6. 가계부 */}
-      <Button
-        {...({ target: 'open:/money' } as object)}
-        colors={{ containerColor: c.surface, contentColor: c.text }}
-        contentPadding={{ start: 10, top: 7, end: 10, bottom: 7 }}
-        modifiers={[fillMaxWidth(), cornerRadius(10)]}>
-        <Box modifiers={[fillMaxWidth()]}>
-          <Box contentAlignment="centerStart" modifiers={[fillMaxWidth(), padding(0, 0, 88, 0)]}>
-            <Row verticalAlignment="center">
-              <Text color={c.danger} style={{ fontSize: 11, fontWeight: '700' }}>
-                가계부
-              </Text>
-              <Spacer modifiers={[width(8)]} />
-              <Text color={c.text} maxLines={1} overflow="ellipsis" style={{ fontSize: 12, fontWeight: '600' }}>
-                {`이번 달 ${props.moneyMonthExpenseLabel}`}
-              </Text>
-            </Row>
-          </Box>
-          <Box contentAlignment="centerEnd" modifiers={[fillMaxWidth()]}>
-            <Text color={c.textSecondary} style={{ fontSize: 10, fontWeight: '500' }}>
-              {`오늘 ${props.moneyTodayExpenseLabel}`}
-            </Text>
-          </Box>
-        </Box>
       </Button>
     </Column>
   );

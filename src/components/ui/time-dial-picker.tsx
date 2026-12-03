@@ -90,47 +90,49 @@ export function TimeDialPicker({ hour, minute, onChange }: TimeDialPickerProps) 
         styles.container,
         { backgroundColor: theme.background, borderColor: theme.border },
       ]}>
-      {/* 가운데 선택 영역 강조 밴드 */}
-      <View
-        pointerEvents="none"
-        style={[
-          styles.selectionBand,
-          {
-            backgroundColor: theme.tintSoft,
-            borderColor: theme.border,
-          },
-        ]}
-      />
+      <View style={styles.wheelRow}>
+        {/* 가운데 선택 영역 강조 밴드 */}
+        <View
+          pointerEvents="none"
+          style={[
+            styles.selectionBand,
+            {
+              backgroundColor: theme.tintSoft,
+              borderColor: theme.border,
+            },
+          ]}
+        />
 
-      <WheelColumn
-        items={PERIOD_ITEMS}
-        value={period}
-        onChange={handlePeriodChange}
-        accessibilityLabel="오전 오후 선택"
-        style={styles.periodColumn}
-      />
+        <WheelColumn
+          items={PERIOD_ITEMS}
+          value={period}
+          onChange={handlePeriodChange}
+          accessibilityLabel="오전 오후 선택"
+          style={styles.periodColumn}
+        />
 
-      <WheelColumn
-        items={HOUR_ITEMS}
-        value={hour12}
-        onChange={handleHour12Change}
-        accessibilityLabel="시 선택"
-        style={styles.numberColumn}
-      />
+        <WheelColumn
+          items={HOUR_ITEMS}
+          value={hour12}
+          onChange={handleHour12Change}
+          accessibilityLabel="시 선택"
+          style={styles.numberColumn}
+        />
 
-      <View pointerEvents="none" style={styles.colonWrap}>
-        <ThemedText type="default" style={styles.colon}>
-          :
-        </ThemedText>
+        <View pointerEvents="none" style={styles.colonWrap}>
+          <ThemedText type="default" style={styles.colon}>
+            :
+          </ThemedText>
+        </View>
+
+        <WheelColumn
+          items={MINUTE_ITEMS}
+          value={minute}
+          onChange={handleMinuteChange}
+          accessibilityLabel="분 선택"
+          style={styles.numberColumn}
+        />
       </View>
-
-      <WheelColumn
-        items={MINUTE_ITEMS}
-        value={minute}
-        onChange={handleMinuteChange}
-        accessibilityLabel="분 선택"
-        style={styles.numberColumn}
-      />
     </View>
   );
 }
@@ -156,6 +158,7 @@ function WheelColumn<T extends string | number>({
   );
   const scrolledIndexRef = useRef(selectedIndex);
   const didMountRef = useRef(false);
+  const didSyncContentRef = useRef(false);
   const webSnapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -175,14 +178,25 @@ function WheelColumn<T extends string | number>({
     };
   }, []);
 
-  function handleLayout() {
-    if (didMountRef.current) return;
-    didMountRef.current = true;
+  function syncInitialPosition() {
     scrolledIndexRef.current = selectedIndex;
     scrollRef.current?.scrollTo({
       y: selectedIndex * ITEM_HEIGHT,
       animated: false,
     });
+  }
+
+  function handleLayout() {
+    if (didMountRef.current) return;
+    didMountRef.current = true;
+    syncInitialPosition();
+    requestAnimationFrame(syncInitialPosition);
+  }
+
+  function handleContentSizeChange() {
+    if (didSyncContentRef.current) return;
+    didSyncContentRef.current = true;
+    syncInitialPosition();
   }
 
   function commitOffset(offsetY: number) {
@@ -234,10 +248,12 @@ function WheelColumn<T extends string | number>({
       contentContainerStyle={styles.columnContent}
       showsVerticalScrollIndicator={false}
       snapToInterval={ITEM_HEIGHT}
+      snapToAlignment="start"
       decelerationRate="fast"
       nestedScrollEnabled
       scrollEventThrottle={16}
       onLayout={handleLayout}
+      onContentSizeChange={handleContentSizeChange}
       onScroll={handleScroll}
       onMomentumScrollEnd={handleScrollEnd}
       onScrollEndDrag={(e) => {
@@ -266,6 +282,7 @@ function WheelColumn<T extends string | number>({
                   color: isSelected ? theme.text : theme.textSecondary,
                   fontWeight: isSelected ? '700' : '500',
                   fontSize: isSelected ? 20 : distance === 1 ? 16 : 14,
+                  lineHeight: isSelected ? 24 : distance === 1 ? 20 : 18,
                   opacity,
                 },
               ]}>
@@ -280,12 +297,14 @@ function WheelColumn<T extends string | number>({
 
 const styles = StyleSheet.create({
   container: {
-    height: PICKER_HEIGHT,
-    flexDirection: 'row',
-    alignItems: 'center',
     borderRadius: Radius.medium,
     borderWidth: 1,
     overflow: 'hidden',
+  },
+  wheelRow: {
+    height: PICKER_HEIGHT,
+    flexDirection: 'row',
+    alignItems: 'center',
     position: 'relative',
   },
   selectionBand: {
@@ -317,7 +336,11 @@ const styles = StyleSheet.create({
   },
   colon: {
     fontSize: 20,
+    lineHeight: 24,
     fontWeight: '700',
+    includeFontPadding: false,
+    textAlignVertical: 'center',
+    marginTop: -2,
   },
   item: {
     height: ITEM_HEIGHT,
@@ -326,5 +349,7 @@ const styles = StyleSheet.create({
   },
   itemText: {
     fontVariant: ['tabular-nums'],
+    includeFontPadding: false,
+    textAlignVertical: 'center',
   },
 });

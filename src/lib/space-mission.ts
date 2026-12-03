@@ -347,7 +347,6 @@ export type ActiveSpaceSession = {
   startedAt: number | null;
   origin: PlanetId;
   destination: PlanetId;
-  testMode: boolean;
 };
 
 export type SpaceMissionStore = {
@@ -359,7 +358,7 @@ export type SpaceMissionStore = {
   routes: Record<string, RouteProgress>;
   /** 행성별 누적 착륙/도착 횟수 */
   visitedCounts: Record<PlanetId, number>;
-  /** 현재 비행 중인 세션 스냅샷 (모달 재오픈·앱 재시작 시에도 항로·테스트모드·도착 상태 유지) */
+  /** 현재 비행 중인 세션 스냅샷 (모달 재오픈·앱 재시작 시에도 항로·도착 상태 유지) */
   activeSession?: ActiveSpaceSession | null;
 };
 
@@ -458,7 +457,6 @@ function parseStore(raw: string | null): SpaceMissionStore {
               : null,
           origin: rawSession.origin as PlanetId,
           destination: rawSession.destination as PlanetId,
-          testMode: Boolean(rawSession.testMode),
         };
       }
     }
@@ -506,8 +504,7 @@ export function useSpaceMissionStore() {
         session &&
         prev.startedAt === session.startedAt &&
         prev.origin === session.origin &&
-        prev.destination === session.destination &&
-        prev.testMode === session.testMode)
+        prev.destination === session.destination)
     ) {
       return;
     }

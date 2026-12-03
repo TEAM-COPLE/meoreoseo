@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useState } from 'react';
 
-export type CustomizableTabPath = '/todos' | '/calendar' | '/study' | '/notes' | '/money';
+export type CustomizableTabPath = '/todos' | '/calendar' | '/study' | '/notes';
 
 export const CUSTOMIZABLE_TABS: readonly {
   path: CustomizableTabPath;
@@ -11,7 +11,6 @@ export const CUSTOMIZABLE_TABS: readonly {
   { path: '/calendar', label: '일정' },
   { path: '/study', label: '공부' },
   { path: '/notes', label: '메모' },
-  { path: '/money', label: '가계부' },
 ];
 
 const STORAGE_KEY = 'meoreoseo:hidden_tabs_v1';

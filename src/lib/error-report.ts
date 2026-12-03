@@ -27,7 +27,6 @@ const SOURCE_LABELS: Record<string, string> = {
   "habit-logs": "습관 기록",
   notes: "메모",
   note: "메모",
-  transactions: "가계부",
   weather: "날씨",
   "weather-city": "날씨 지역",
   "weather-search": "지역 검색",

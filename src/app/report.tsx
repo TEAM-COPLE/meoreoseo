@@ -5,7 +5,6 @@ import {
   CheckSquare,
   Flame,
   Timer,
-  Wallet,
 } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -15,16 +14,13 @@ import { ThemedText } from '@/components/themed-text';
 import { Card, Screen } from '@/components/ui/screen';
 import { Segmented } from '@/components/ui/segmented';
 import { Radius, Spacing } from '@/constants/theme';
-import { useMonthlyBudget } from '@/hooks/use-budget';
 import { streakOf, useHabitLogs, useHabits } from '@/hooks/use-habits';
 import { useStudySessions, useStudySubjects } from '@/hooks/use-study';
 import { useColorScheme, useTheme } from '@/hooks/use-theme';
 import { useTodayISO } from '@/hooks/use-today';
 import { useTodos } from '@/hooks/use-todos';
-import { useTransactions } from '@/hooks/use-transactions';
 import { addDays, monthRange, yearMonthOf } from '@/lib/dates';
 import { useFlightPassport } from '@/lib/flight-passport';
-import { formatWon } from '@/lib/format';
 import { formatDuration, sumSeconds, totalsBySubject } from '@/lib/study';
 import { tagColorValue } from '@/lib/tags';
 
@@ -45,7 +41,7 @@ function goBack() {
 
 /**
  * 주간 · 월간 통합 회고 리포트.
- * 공부 · 할 일 · 습관 · 가계부 · 비행 마일리지를 한 화면에서 요약해 보여준다.
+ * 공부 · 할 일 · 습관 · 비행 마일리지를 한 화면에서 요약해 보여준다.
  */
 export default function ReportScreen() {
   const theme = useTheme();
@@ -66,8 +62,6 @@ export default function ReportScreen() {
   const todos = useTodos(true);
   const habits = useHabits();
   const habitLogs = useHabitLogs();
-  const transactions = useTransactions(month);
-  const { budget } = useMonthlyBudget();
   const { passport } = useFlightPassport();
 
   // 공부 요약
@@ -115,30 +109,6 @@ export default function ReportScreen() {
     }
     return { habitCount: list.length, totalChecks, bestName, bestStreak };
   }, [habits.data, habitLogs.data, rangeStart, rangeEnd, today]);
-
-  // 가계부 요약
-  const moneyStats = useMemo(() => {
-    const list = (transactions.data ?? []).filter((tx) =>
-      period === 'week' ? tx.occurred_on >= rangeStart && tx.occurred_on <= rangeEnd : true,
-    );
-    let expense = 0;
-    let income = 0;
-    const byCat = new Map<string, number>();
-    for (const tx of list) {
-      if (tx.kind === 'income') {
-        income += tx.amount;
-      } else {
-        expense += tx.amount;
-        byCat.set(tx.category, (byCat.get(tx.category) ?? 0) + tx.amount);
-      }
-    }
-    const topCategories = Array.from(byCat.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 3);
-    const budgetAmount = budget ?? 0;
-    const budgetRatio = budgetAmount > 0 ? expense / budgetAmount : 0;
-    return { expense, income, topCategories, budgetAmount, budgetRatio };
-  }, [transactions.data, period, rangeStart, rangeEnd, budget]);
 
   return (
     <Screen
@@ -242,67 +212,6 @@ export default function ReportScreen() {
         </Card>
       </View>
 
-      {/* 가계부 */}
-      <Card>
-        <View style={styles.cardHeader}>
-          <View style={styles.titleRow}>
-            <Wallet size={16} color={theme.tint} strokeWidth={2} />
-            <ThemedText type="smallBold">가계부</ThemedText>
-          </View>
-          {moneyStats.income > 0 ? (
-            <ThemedText type="small" themeColor="success">
-              수입 +{formatWon(moneyStats.income)}
-            </ThemedText>
-          ) : null}
-        </View>
-        <ThemedText type="default" style={styles.bigMetric}>
-          -{formatWon(moneyStats.expense)}
-        </ThemedText>
-
-        {period === 'month' && moneyStats.budgetAmount > 0 ? (
-          <View style={styles.subRow}>
-            <View style={styles.subRowTop}>
-              <ThemedText type="small" themeColor="textSecondary">
-                월 예산 {formatWon(moneyStats.budgetAmount)} 대비
-              </ThemedText>
-              <ThemedText
-                type="smallBold"
-                style={{
-                  color: moneyStats.budgetRatio > 1 ? theme.danger : theme.text,
-                }}>
-                {Math.round(moneyStats.budgetRatio * 100)}%
-              </ThemedText>
-            </View>
-            <ProgressBar
-              ratio={moneyStats.budgetRatio}
-              color={moneyStats.budgetRatio > 1 ? theme.danger : theme.tint}
-            />
-          </View>
-        ) : null}
-
-        {moneyStats.topCategories.length > 0 ? (
-          <View style={styles.catRow}>
-            {moneyStats.topCategories.map(([cat, amt]) => (
-              <View
-                key={cat}
-                style={[
-                  styles.catChip,
-                  { backgroundColor: theme.backgroundSelected, borderColor: theme.border },
-                ]}>
-                <ThemedText type="smallBold">{cat}</ThemedText>
-                <ThemedText type="small" themeColor="textSecondary">
-                  {formatWon(amt)}
-                </ThemedText>
-              </View>
-            ))}
-          </View>
-        ) : (
-          <ThemedText type="small" themeColor="textSecondary">
-            이 기간에 지출 내역이 없어요.
-          </ThemedText>
-        )}
-      </Card>
-
       {/* 비행 여권 누적 */}
       <Card>
         <View style={styles.cardHeader}>
@@ -361,21 +270,6 @@ const styles = StyleSheet.create({
   },
   halfCard: {
     flex: 1,
-  },
-  catRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.two,
-    marginTop: Spacing.one,
-  },
-  catChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: Radius.full,
-    borderWidth: 1,
   },
   bigMetric: {
     fontSize: 24,

@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import {
     BarChart3,
     Calendar,
+    CheckCircle2,
     CheckSquare,
     ChevronDown,
     ChevronRight,
@@ -18,7 +19,6 @@ import {
     Search,
     Sun,
     Timer,
-    Wallet,
     type LucideIcon,
 } from "lucide-react-native";
 import {
@@ -67,8 +67,8 @@ import {
     WeatherBackdrop,
 } from "@/components/weather-backdrop";
 import { WeatherCityPicker } from "@/components/weather-city-picker";
+import { WeatherIcon } from "@/components/weather-icon";
 import { Radius, Spacing } from "@/constants/theme";
-import { useMonthlyBudget } from "@/hooks/use-budget";
 import { timeLabel, useEvents } from "@/hooks/use-events";
 import {
     streakOf,
@@ -82,16 +82,12 @@ import {
     useRoutines,
     useToggleRoutineLog,
 } from "@/hooks/use-routines";
-import {
-    useStudyProfile,
-    useStudySessions,
-    useStudySubjects,
-} from "@/hooks/use-study";
+import { useStudyProfile, useStudySessions, useStudySubjects } from "@/hooks/use-study";
+import { useTagColorOf } from "@/hooks/use-tags";
 import { useColorScheme, useTheme, useThemeMode } from "@/hooks/use-theme";
 import { useTodayISO } from "@/hooks/use-today";
 import { useTodayLayout, type TodaySectionId } from "@/hooks/use-today-layout";
 import { useTodos, useToggleTodo, type Todo } from "@/hooks/use-todos";
-import { useTransactions } from "@/hooks/use-transactions";
 import {
     useSaveWeatherCity,
     useWeather,
@@ -99,7 +95,7 @@ import {
 } from "@/hooks/use-weather";
 import { useAuth } from "@/lib/auth";
 import { formatDate, toISODate, yearMonthOf } from "@/lib/dates";
-import { confirm, errorMessage, formatWon } from "@/lib/format";
+import { confirm, errorMessage } from "@/lib/format";
 import { todoStartOf } from "@/lib/repeat";
 import {
     minutesUntilLabel,
@@ -121,12 +117,12 @@ import {
     stopStudy,
     useStudyTimer,
 } from "@/lib/study-timer";
-import { tagColorValue } from "@/lib/tags";
+import { setSwipeLocked } from "@/lib/swipe-navigation";
+import { isHexColor, tagColorValue } from "@/lib/tags";
 import {
-    buildMockKmaWeather,
     describeWeather,
     formatTemperature,
-    type WeatherTestPreset,
+    isOfflineWeatherError,
 } from "@/lib/weather";
 
 /**
@@ -158,6 +154,12 @@ export default function TodayScreen() {
   const [boardDrag] = useState(() => new BoardDragController());
 
   useEffect(() => () => boardDrag.dispose(), [boardDrag]);
+
+  useEffect(() => {
+    if (!editingLayout) return;
+    setSwipeLocked(true);
+    return () => setSwipeLocked(false);
+  }, [editingLayout]);
 
   // 끌기 처리기에게 항상 최신 순서를 알려 주고, 순서가 바뀌어 다시 그려진 직후 새 자리를 재게 한다.
   useLayoutEffect(() => {
@@ -239,16 +241,6 @@ export default function TodayScreen() {
             onToggleCollapse={onToggleCollapse}
           />
         );
-      case "money":
-        return (
-          <MoneySection
-            key={id}
-            today={today}
-            index={index}
-            collapsed={isCollapsed}
-            onToggleCollapse={onToggleCollapse}
-          />
-        );
     }
   }
 
@@ -267,6 +259,8 @@ export default function TodayScreen() {
           controller={boardDrag}
           isHidden={hidden.includes(id)}
           isDragging={draggingId === id}
+          canMoveUp={index > 0}
+          canMoveDown={index < shownOrder.length - 1}
           onToggleHidden={() => toggleHidden(id)}
           onMove={(direction) => moveSection(id, direction)}
           style={style}
@@ -366,25 +360,6 @@ export default function TodayScreen() {
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            onPress={() =>
-              router.push({ pathname: "/money", params: { add: "1" } })
-            }
-            style={({ pressed }) => [
-              styles.quickPill,
-              {
-                backgroundColor: "#FFFFFF",
-                borderColor: theme.border,
-                opacity: pressed ? 0.75 : 1,
-              },
-            ]}
-          >
-            <Plus size={12} color="#000000" strokeWidth={2.4} />
-            <ThemedText type="smallBold" style={styles.quickPillText}>
-              가계부
-            </ThemedText>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
             onPress={() => router.push("/note/new")}
             style={({ pressed }) => [
               styles.quickPill,
@@ -406,8 +381,8 @@ export default function TodayScreen() {
       {editingLayout ? (
         <View style={[styles.editHint, { backgroundColor: theme.tintSoft }]}>
           <ThemedText type="small" themeColor="tint">
-            상자의 &quot;옮기기&quot;를 잡고 원하는 자리로 끌어 놓으세요. 다
-            됐으면 오른쪽 위 &quot;완료&quot;를 누르세요.
+            ↑↓ 버튼으로 순서를 바꾸거나 &quot;옮기기&quot;를 끌어 원하는 자리로
+            놓으세요. 다 됐으면 오른쪽 위 &quot;완료&quot;를 누르세요.
           </ThemedText>
         </View>
       ) : null}
@@ -487,12 +462,12 @@ function WeatherSection({
   onToggleCollapse: () => void;
 }) {
   const { resolvedScheme } = useThemeMode();
+  const theme = useTheme();
   const city = useWeatherCity();
   const weather = useWeather(city.data);
   const saveCity = useSaveWeatherCity();
   // 도시 고르는 목록을 펼쳤는지 여부
   const [picking, setPicking] = useState(false);
-  const [testPreset, setTestPreset] = useState<WeatherTestPreset>("clear");
   const [viewMode, setViewMode] = useState<WeatherViewMode>("simple");
 
   useEffect(() => {
@@ -514,8 +489,7 @@ function WeatherSection({
     void AsyncStorage.setItem(WEATHER_VIEW_MODE_KEY, next).catch(() => {});
   }
 
-  const isTestMode = Boolean(weather.data?.isTest);
-  const now = isTestMode ? buildMockKmaWeather(testPreset) : weather.data;
+  const now = weather.data;
   const look = now ? describeWeather(now.code, now.isDay) : null;
   const atmosphere = now
     ? getWeatherAtmosphere(now.code, now.isDay, resolvedScheme)
@@ -532,7 +506,6 @@ function WeatherSection({
           ? {
               backgroundColor: atmosphere.background,
               borderColor: atmosphere.border,
-              overflow: "hidden",
             }
           : undefined
       }
@@ -559,84 +532,27 @@ function WeatherSection({
       <SectionStatus
         loading={city.isPending || weather.isPending}
         error={weather.error}
+        errorText={
+          weather.error && isOfflineWeatherError(weather.error)
+            ? "인터넷에 연결해 주세요. 연결 후 기상청 날씨를 불러올 수 있어요."
+            : undefined
+        }
         onRetry={weather.refetch}
         variant="weather"
       />
 
       {now && look ? (
         <>
-          {isTestMode ? (
-            <View style={styles.weatherTestBar}>
-              <View
-                style={[
-                  styles.weatherTestBadge,
-                  resolvedScheme === "dark"
-                    ? styles.weatherForecastSurfaceDark
-                    : styles.weatherForecastSurfaceLight,
-                ]}
-              >
-                <ThemedText type="smallBold" style={styles.weatherTestBadgeText}>
-                  기상청 테스트 (오프라인)
-                </ThemedText>
-              </View>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.weatherTestPresets}
-              >
-                {(
-                  [
-                    { id: "clear", label: "☀️ 맑음" },
-                    { id: "cloudy", label: "⛅ 구름" },
-                    { id: "rain", label: "🌧️ 비" },
-                    { id: "snow", label: "🌨️ 눈" },
-                    { id: "night", label: "🌙 밤" },
-                  ] as const
-                ).map((item) => {
-                  const active = testPreset === item.id;
-                  return (
-                    <Pressable
-                      key={item.id}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
-                      onPress={() => setTestPreset(item.id)}
-                      style={({ pressed }) => [
-                        styles.weatherTestChip,
-                        resolvedScheme === "dark"
-                          ? styles.weatherForecastSurfaceDark
-                          : styles.weatherForecastSurfaceLight,
-                        active && styles.weatherTestChipActive,
-                        { opacity: pressed ? 0.72 : 1 },
-                      ]}
-                    >
-                      <ThemedText
-                        type="small"
-                        numberOfLines={1}
-                        style={[
-                          styles.weatherTestChipText,
-                          active
-                            ? styles.weatherTestChipTextActive
-                            : resolvedScheme === "dark"
-                              ? styles.weatherSubDark
-                              : undefined,
-                        ]}
-                      >
-                        {item.label}
-                      </ThemedText>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            </View>
-          ) : null}
-
           <View style={styles.weatherMain}>
-            <ThemedText
-              style={styles.weatherIcon}
-              accessibilityLabel={look.label}
-            >
-              {look.icon}
-            </ThemedText>
+            <View style={styles.weatherIconWrap}>
+              <WeatherIcon
+                code={now.code}
+                isDay={now.isDay}
+                size={34}
+                color={theme.text}
+                strokeWidth={1.75}
+              />
+            </View>
             <View style={styles.rowBody}>
               <ThemedText type="default" style={styles.weatherTemp}>
                 {formatTemperature(now.temperature)} {look.label}
@@ -658,23 +574,33 @@ function WeatherSection({
             {now.rainChance !== null ? (
               <ThemedText
                 type="small"
-                themeColor={
-                  now.rainChance >= UMBRELLA_RAIN_CHANCE
-                    ? "accentWarm"
-                    : "textSecondary"
-                }
+                themeColor="textSecondary"
                 style={[
                   styles.weatherRainText,
-                  resolvedScheme === "dark" &&
-                  now.rainChance < UMBRELLA_RAIN_CHANCE
-                    ? styles.weatherSubDark
-                    : undefined,
+                  resolvedScheme === "dark" ? styles.weatherSubDark : undefined,
                 ]}
               >
-                {`비 올 확률 ${now.rainChance}%`}
-                {now.rainChance >= UMBRELLA_RAIN_CHANCE
-                  ? " · 우산을 챙기세요"
-                  : ""}
+                {"비 올 확률 "}
+                <ThemedText
+                  type="smallBold"
+                  style={{
+                    color:
+                      now.rainChance >= 30
+                        ? resolvedScheme === "dark"
+                          ? "#7dd3fc"
+                          : "#2563eb"
+                        : resolvedScheme === "dark"
+                          ? "rgba(255, 255, 255, 0.72)"
+                          : "rgba(15, 23, 42, 0.62)",
+                  }}
+                >
+                  {`${now.rainChance}%`}
+                </ThemedText>
+                {now.rainChance >= UMBRELLA_RAIN_CHANCE ? (
+                  <ThemedText type="smallBold" themeColor="accentWarm">
+                    {" · 우산을 챙기세요"}
+                  </ThemedText>
+                ) : null}
               </ThemedText>
             ) : (
               <View style={styles.weatherRainText} />
@@ -754,7 +680,6 @@ function WeatherSection({
                     contentContainerStyle={styles.weatherHourlyList}
                   >
                     {now.hourly.map((slot, idx) => {
-                      const slotLook = describeWeather(slot.code, slot.isDay);
                       const prevDate = idx > 0 ? now.hourly[idx - 1].date : now.days[0]?.date;
                       const isNextDayStart = slot.hour === 0 || (prevDate && slot.date !== prevDate);
                       const timeText = isNextDayStart ? `내일 ${slot.hour}시` : `${slot.hour}시`;
@@ -773,9 +698,15 @@ function WeatherSection({
                           >
                             {timeText}
                           </ThemedText>
-                          <ThemedText style={styles.weatherHourIcon} accessibilityLabel={slotLook.label}>
-                            {slotLook.icon}
-                          </ThemedText>
+                          <View style={styles.weatherHourIconWrap}>
+                            <WeatherIcon
+                              code={slot.code}
+                              isDay={slot.isDay}
+                              size={18}
+                              color={theme.text}
+                              strokeWidth={1.85}
+                            />
+                          </View>
                           <ThemedText type="smallBold" style={styles.weatherHourTemp}>
                             {formatTemperature(slot.temperature)}
                           </ThemedText>
@@ -836,7 +767,6 @@ function WeatherSection({
                     </ThemedText>
                     <View style={styles.weatherDaysList}>
                       {upcoming.map((day, idx) => {
-                        const dayLook = describeWeather(day.code, true);
                         const dayLabel = idx === 0 ? "내일" : "모레";
                         const leftPct = Math.max(0, Math.min(100, ((day.low - minAll) / span) * 100));
                         const widthPct = Math.max(
@@ -851,9 +781,13 @@ function WeatherSection({
                               {dayLabel}
                             </ThemedText>
                             <View style={styles.weatherDayIconWrap}>
-                              <ThemedText style={styles.weatherDayIcon} accessibilityLabel={dayLook.label}>
-                                {dayLook.icon}
-                              </ThemedText>
+                              <WeatherIcon
+                                code={day.code}
+                                isDay
+                                size={17}
+                                color={theme.text}
+                                strokeWidth={1.85}
+                              />
                               <ThemedText
                                 type="small"
                                 style={[
@@ -1066,6 +1000,7 @@ function EventSection({
   onToggleCollapse: () => void;
 }) {
   const theme = useTheme();
+  const tagColorOf = useTagColorOf();
   const month = useMemo(() => yearMonthOf(today), [today]);
   const events = useEvents(month);
   const items = useMemo(
@@ -1111,11 +1046,18 @@ function EventSection({
             },
           ]}
         >
-          <ThemedText
-            type="smallBold"
-            themeColor="accentWarm"
-            style={styles.time}
-          >
+          <View
+            style={[
+              styles.eventDot,
+              {
+                backgroundColor:
+                  (event.color && isHexColor(event.color) ? event.color : null) ??
+                  tagColorOf(event.tag_id) ??
+                  theme.tint,
+              },
+            ]}
+          />
+          <ThemedText type="smallBold" themeColor="text" style={styles.time}>
             {timeLabel(event)}
           </ThemedText>
           <ThemedText type="default" style={styles.rowBody}>
@@ -1388,9 +1330,12 @@ function RoutineSection({
         </ThemedText>
       ) : null}
       {ready && items.length > 0 && doneCount === items.length ? (
-        <ThemedText type="small" themeColor="tint">
-          오늘 루틴을 모두 마쳤어요! 👏
-        </ThemedText>
+        <View style={styles.routineDoneRow}>
+          <CheckCircle2 size={14} color={theme.tint} strokeWidth={2.1} />
+          <ThemedText type="small" themeColor="tint">
+            오늘 루틴을 모두 마쳤어요!
+          </ThemedText>
+        </View>
       ) : null}
 
       {ready && (now || next) ? (
@@ -1846,125 +1791,6 @@ function StudySection({
   );
 }
 
-function MoneySection({
-  today,
-  index,
-  collapsed,
-  onToggleCollapse,
-}: {
-  today: string;
-  index: number;
-  collapsed: boolean;
-  onToggleCollapse: () => void;
-}) {
-  const theme = useTheme();
-  const { budget } = useMonthlyBudget();
-  const month = useMemo(() => yearMonthOf(today), [today]);
-  const transactions = useTransactions(month);
-  const items = transactions.data ?? [];
-
-  const { income, expense, todayExpense } = useMemo(() => {
-    let inc = 0;
-    let exp = 0;
-    let todayExp = 0;
-    for (const item of transactions.data ?? []) {
-      if (item.kind === "income") {
-        inc += item.amount;
-      } else if (item.kind === "expense") {
-        exp += item.amount;
-        if (item.occurred_on === today) todayExp += item.amount;
-      }
-    }
-    return { income: inc, expense: exp, todayExpense: todayExp };
-  }, [transactions.data, today]);
-  const budgetRatio = budget && budget > 0 ? expense / budget : 0;
-  const budgetColor =
-    budgetRatio >= 1
-      ? theme.danger
-      : budgetRatio >= 0.75
-        ? theme.accentWarm
-        : theme.tint;
-
-  return (
-    <Section
-      index={index}
-      collapsed={collapsed}
-      onToggleCollapse={onToggleCollapse}
-      title="이번 달 가계부"
-      icon={Wallet}
-      onQuickAdd={() =>
-        router.push({ pathname: "/money", params: { add: "1" } })
-      }
-      linkLabel="내역 보기"
-      onLink={() => router.navigate("/money")}
-    >
-      <SectionStatus
-        loading={transactions.isPending}
-        error={transactions.error}
-        onRetry={transactions.refetch}
-        variant="stats"
-      />
-
-      {transactions.data ? (
-        <>
-          <View style={styles.stats}>
-            <Stat
-              label="오늘 쓴 돈"
-              value={formatWon(todayExpense)}
-              color={todayExpense > 0 ? theme.danger : theme.text}
-            />
-            <Stat
-              label="이번 달 지출"
-              value={formatWon(expense)}
-              color={theme.danger}
-            />
-            <Stat
-              label="남은 돈"
-              value={formatWon(income - expense)}
-              color={
-                income - expense > 0
-                  ? theme.success
-                  : income - expense < 0
-                    ? theme.danger
-                    : theme.text
-              }
-            />
-          </View>
-          {budget ? (
-            <View style={styles.budgetWrap}>
-              <View
-                style={[
-                  styles.budgetTrack,
-                  { backgroundColor: theme.backgroundSelected },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.budgetFill,
-                    {
-                      backgroundColor: budgetColor,
-                      width: `${Math.min(100, Math.max(0, budgetRatio * 100))}%`,
-                    },
-                  ]}
-                />
-              </View>
-              <ThemedText type="small" themeColor="textSecondary">
-                예산 {formatWon(budget)} 중 {Math.round(budgetRatio * 100)}%
-                사용
-              </ThemedText>
-            </View>
-          ) : null}
-          {items.length === 0 ? (
-            <ThemedText type="small" themeColor="textSecondary">
-              이번 달에는 아직 기록이 없습니다.
-            </ThemedText>
-          ) : null}
-        </>
-      ) : null}
-    </Section>
-  );
-}
-
 /** 제목 줄(왼쪽 제목, 오른쪽 이동/추가/접기 버튼)과 내용을 담는 상자. */
 function Section({
   index = 0,
@@ -1996,7 +1822,11 @@ function Section({
   return (
     <StaggeredReveal index={index}>
       <Card highlight={highlight} style={cardStyle}>
-        {backdrop}
+        {backdrop ? (
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backdropClip]}>
+            {backdrop}
+          </View>
+        ) : null}
         <View style={styles.sectionForeground}>
         <View style={styles.sectionHeader}>
           <Pressable
@@ -2080,11 +1910,13 @@ function Section({
 function SectionStatus({
   loading,
   error,
+  errorText,
   onRetry,
   variant = "list",
 }: {
   loading: boolean;
   error: unknown;
+  errorText?: string;
   onRetry: () => void;
   variant?: SectionSkeletonVariant;
 }) {
@@ -2095,7 +1927,7 @@ function SectionStatus({
     return (
       <View style={styles.row}>
         <ThemedText type="small" themeColor="danger" style={styles.rowBody}>
-          불러오지 못했습니다.
+          {errorText ?? "불러오지 못했습니다."}
         </ThemedText>
         <Button
           label="다시 시도"
@@ -2117,28 +1949,11 @@ function SaveError() {
   );
 }
 
-function Stat({
-  label,
-  value,
-  color,
-}: {
-  label: string;
-  value: string;
-  color: string;
-}) {
-  return (
-    <View style={styles.stat}>
-      <ThemedText type="small" themeColor="textSecondary">
-        {label}
-      </ThemedText>
-      <ThemedText type="default" style={[styles.statValue, { color }]}>
-        {value}
-      </ThemedText>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
+  backdropClip: {
+    borderRadius: Radius.large - 1,
+    overflow: "hidden",
+  },
   sectionForeground: {
     zIndex: 1,
     gap: Spacing.three,
@@ -2192,6 +2007,12 @@ const styles = StyleSheet.create({
   time: {
     minWidth: 96,
   },
+  eventDot: {
+    width: 10,
+    height: 10,
+    borderRadius: Radius.full,
+    flexShrink: 0,
+  },
   routineTime: {
     minWidth: 44,
     fontVariant: ["tabular-nums"],
@@ -2201,20 +2022,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
     gap: Spacing.half,
-  },
-  stats: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: Spacing.three,
-  },
-  stat: {
-    flexGrow: 1,
-    flexBasis: 96,
-    gap: Spacing.half,
-  },
-  statValue: {
-    fontWeight: 700,
-    fontVariant: ["tabular-nums"],
   },
   routineTitleRow: {
     flexDirection: "row",
@@ -2242,9 +2049,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: Spacing.three,
   },
-  weatherIcon: {
-    fontSize: 40,
-    lineHeight: 48,
+  weatherIconWrap: {
+    width: 42,
+    height: 42,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  routineDoneRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
   },
   weatherTemp: {
     fontSize: 22,
@@ -2308,9 +2122,10 @@ const styles = StyleSheet.create({
     lineHeight: 15,
     fontWeight: "600",
   },
-  weatherHourIcon: {
-    fontSize: 22,
-    lineHeight: 30,
+  weatherHourIconWrap: {
+    height: 24,
+    alignItems: "center",
+    justifyContent: "center",
   },
   weatherHourTemp: {
     fontSize: 14,
@@ -2341,11 +2156,7 @@ const styles = StyleSheet.create({
     width: 64,
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-  },
-  weatherDayIcon: {
-    fontSize: 18,
-    lineHeight: 26,
+    gap: 6,
   },
   weatherDayRain: {
     fontSize: 11,
@@ -2381,43 +2192,6 @@ const styles = StyleSheet.create({
     width: 28,
     fontSize: 12,
     fontVariant: ["tabular-nums"],
-  },
-  weatherTestBar: {
-    gap: 6,
-  },
-  weatherTestBadge: {
-    alignSelf: "flex-start",
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: Radius.full,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  weatherTestBadgeText: {
-    fontSize: 11,
-  },
-  weatherTestPresets: {
-    flexDirection: "row",
-    gap: 6,
-  },
-  weatherTestChip: {
-    flexShrink: 0,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: Radius.full,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  weatherTestChipActive: {
-    borderColor: "rgba(15, 23, 42, 0.12)",
-    backgroundColor: "#FFFFFF",
-  },
-  weatherTestChipText: {
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: "600",
-  },
-  weatherTestChipTextActive: {
-    color: "#171626",
-    fontWeight: "700",
   },
   weatherMetaRow: {
     flexDirection: "row",
@@ -2518,18 +2292,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  budgetWrap: {
-    gap: Spacing.one,
-  },
-  budgetTrack: {
-    height: 7,
-    borderRadius: Radius.full,
-    overflow: "hidden",
-  },
-  budgetFill: {
-    height: 7,
-    borderRadius: Radius.full,
-  },
   studyRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -2557,7 +2319,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 34,
     paddingHorizontal: Spacing.two,
-    borderRadius: Radius.full,
+    borderRadius: Platform.OS === "web" ? Radius.medium : Radius.full,
     borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
@@ -2567,8 +2329,8 @@ const styles = StyleSheet.create({
   studyToggleBtn: {
     minHeight: 38,
     paddingHorizontal: Spacing.three + 2,
-    borderRadius: Radius.full,
-    borderWidth: 1.5,
+    borderRadius: Platform.OS === "web" ? Radius.medium : Radius.full,
+    borderWidth: Platform.OS === "web" ? 1 : 1.5,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",

@@ -1,37 +1,41 @@
-import { router, useLocalSearchParams } from 'expo-router';
-import { Flame } from 'lucide-react-native';
-import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { router, useLocalSearchParams } from "expo-router";
+import { Flame } from "lucide-react-native";
+import { useMemo, useState } from "react";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 
-import { ThemedText } from '@/components/themed-text';
-import { FormModal } from '@/components/ui/form-modal';
-import { Card, ListStatus, Screen } from '@/components/ui/screen';
-import { Segmented } from '@/components/ui/segmented';
-import { SelectionBar, SelectionHeaderActions, SelectionIndicator } from '@/components/ui/selection-bar';
-import { TextField } from '@/components/ui/text-field';
-import { Radius, Spacing } from '@/constants/theme';
+import { ThemedText } from "@/components/themed-text";
+import { FormModal } from "@/components/ui/form-modal";
+import { Card, ListStatus, Screen } from "@/components/ui/screen";
+import { Segmented } from "@/components/ui/segmented";
 import {
-  streakOf,
-  useDeleteHabit,
-  useDeleteHabits,
-  useHabitLogs,
-  useHabits,
-  useSaveHabit,
-  useToggleHabitLog,
-  type Habit,
-} from '@/hooks/use-habits';
-import { hasSelectionModifier, useMultiSelect } from '@/hooks/use-multi-select';
-import { useTheme } from '@/hooks/use-theme';
-import { useTodayISO } from '@/hooks/use-today';
-import { addDays, dayOf, weekdayOf } from '@/lib/dates';
-import { confirm, errorMessage } from '@/lib/format';
+    SelectionBar,
+    SelectionHeaderActions,
+    SelectionIndicator,
+} from "@/components/ui/selection-bar";
+import { TextField } from "@/components/ui/text-field";
+import { Radius, Spacing } from "@/constants/theme";
+import {
+    streakOf,
+    useDeleteHabit,
+    useDeleteHabits,
+    useHabitLogs,
+    useHabits,
+    useSaveHabit,
+    useToggleHabitLog,
+    type Habit,
+} from "@/hooks/use-habits";
+import { hasSelectionModifier, useMultiSelect } from "@/hooks/use-multi-select";
+import { useTheme } from "@/hooks/use-theme";
+import { useTodayISO } from "@/hooks/use-today";
+import { addDays, dayOf, weekdayOf } from "@/lib/dates";
+import { confirm, errorMessage } from "@/lib/format";
 
 /** 오늘 화면으로 돌아간다. 이 화면을 주소로 바로 연 경우에는 돌아갈 곳이 없으므로 새로 연다. */
 function leave() {
   if (router.canGoBack()) {
     router.back();
   } else {
-    router.replace('/');
+    router.replace("/");
   }
 }
 
@@ -41,7 +45,10 @@ function leave() {
  * (Android 는 아래 탭이 5개까지라, 오늘 화면에서 매일 체크할 수 있는 습관을 탭에서 뺐다.)
  */
 export default function HabitsScreen() {
-  const { add, editId } = useLocalSearchParams<{ add?: string; editId?: string }>();
+  const { add, editId } = useLocalSearchParams<{
+    add?: string;
+    editId?: string;
+  }>();
   const theme = useTheme();
   const habits = useHabits();
   const logs = useHabitLogs();
@@ -49,27 +56,27 @@ export default function HabitsScreen() {
   const removeOne = useDeleteHabit();
   const removeMany = useDeleteHabits();
   const multi = useMultiSelect();
-  const [editing, setEditing] = useState<Habit | 'new' | null>(null);
+  const [editing, setEditing] = useState<Habit | "new" | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const paramKey = add || editId ? `${add ?? ''}|${editId ?? ''}` : '';
-  const [dismissedParamKey, setDismissedParamKey] = useState('');
-  const paramEditing: Habit | 'new' | null =
+  const paramKey = add || editId ? `${add ?? ""}|${editId ?? ""}` : "";
+  const [dismissedParamKey, setDismissedParamKey] = useState("");
+  const paramEditing: Habit | "new" | null =
     paramKey && paramKey !== dismissedParamKey
       ? add
-        ? 'new'
+        ? "new"
         : editId
           ? ((habits.data ?? []).find((h) => h.id === editId) ?? null)
           : null
       : null;
 
-  const activeEditing: Habit | 'new' | null = editing ?? paramEditing;
+  const activeEditing: Habit | "new" | null = editing ?? paramEditing;
 
   function closeForm() {
     setEditing(null);
     if (paramKey) {
       setDismissedParamKey(paramKey);
-      router.setParams({ add: '', editId: '' });
+      router.setParams({ add: "", editId: "" });
     }
   }
 
@@ -92,7 +99,8 @@ export default function HabitsScreen() {
   const habitIds = habitItems.map((habit) => habit.id);
   const selectedVisibleIds = habitIds.filter((id) => multi.isSelected(id));
   const canSelect = Boolean(logs.data) && habitIds.length > 0;
-  const isSelecting = canSelect && (multi.active || selectedVisibleIds.length > 0);
+  const isSelecting =
+    canSelect && (multi.active || selectedVisibleIds.length > 0);
 
   const weeklyStats = useMemo(() => {
     const list = habits.data ?? [];
@@ -108,21 +116,22 @@ export default function HabitsScreen() {
       totalChecks += doneCount;
       return {
         day,
-        label: day === today ? '오늘' : weekdayOf(day),
+        label: day === today ? "오늘" : weekdayOf(day),
         doneCount,
         ratio: doneCount / list.length,
       };
     });
     const totalPossible = list.length * days.length;
-    const rate = totalPossible > 0 ? Math.round((totalChecks / totalPossible) * 100) : 0;
+    const rate =
+      totalPossible > 0 ? Math.round((totalChecks / totalPossible) * 100) : 0;
     return { rate, totalChecks, totalPossible, perDay };
   }, [days, habits.data, logs.data, today]);
 
   async function deleteSingleHabit(habit: Habit) {
     const ok = await confirm({
-      title: '습관을 삭제할까요?',
+      title: "습관을 삭제할까요?",
       message: `'${habit.name}' 습관과 지금까지의 실천 기록이 모두 삭제됩니다.`,
-      confirmLabel: '삭제',
+      confirmLabel: "삭제",
     });
     if (!ok) return;
     setDeleteError(null);
@@ -138,7 +147,7 @@ export default function HabitsScreen() {
     const count = selectedVisibleIds.length;
     const ok = await confirm({
       title: `습관 ${count}개를 삭제할까요?`,
-      message: '선택한 습관들과 지금까지의 실천 기록이 모두 삭제됩니다.',
+      message: "선택한 습관들과 지금까지의 실천 기록이 모두 삭제됩니다.",
       confirmLabel: `${count}개 삭제`,
     });
     if (!ok) return;
@@ -160,7 +169,7 @@ export default function HabitsScreen() {
         <SelectionHeaderActions
           selecting={isSelecting}
           canSelect={canSelect}
-          onAdd={() => setEditing('new')}
+          onAdd={() => setEditing("new")}
           onStartSelect={() => {
             setDeleteError(null);
             multi.enter();
@@ -189,15 +198,16 @@ export default function HabitsScreen() {
             onDelete={deleteSelected}
           />
         ) : undefined
-      }>
+      }
+    >
       <Segmented
         options={[
-          { value: 'routines', label: '하루 루틴 (시간표)' },
-          { value: 'habits', label: '습관 (스트릭·횟수)' },
+          { value: "routines", label: "하루 루틴 (시간표)" },
+          { value: "habits", label: "습관 (스트릭·횟수)" },
         ]}
         value="habits"
         onChange={(next) => {
-          if (next === 'routines') router.replace('/routines');
+          if (next === "routines") router.replace("/routines");
         }}
       />
 
@@ -211,7 +221,9 @@ export default function HabitsScreen() {
         loading={habits.isPending || logs.isPending}
         error={habits.error ?? logs.error}
         empty={habitItems.length === 0}
-        emptyText={'아직 습관이 없습니다. "추가"를 눌러 매일 할 일을 정해 보세요.'}
+        emptyText={
+          '아직 습관이 없습니다. "추가"를 눌러 매일 할 일을 정해 보세요.'
+        }
         onRetry={() => {
           habits.refetch();
           logs.refetch();
@@ -223,10 +235,16 @@ export default function HabitsScreen() {
           <View style={styles.summaryHeader}>
             <ThemedText type="smallBold">최근 7일 달성률</ThemedText>
             <ThemedText type="smallBold" themeColor="tint">
-              {weeklyStats.rate}% ({weeklyStats.totalChecks}/{weeklyStats.totalPossible})
+              {weeklyStats.rate}% ({weeklyStats.totalChecks}/
+              {weeklyStats.totalPossible})
             </ThemedText>
           </View>
-          <View style={[styles.rateTrack, { backgroundColor: theme.backgroundSelected }]}>
+          <View
+            style={[
+              styles.rateTrack,
+              { backgroundColor: theme.backgroundSelected },
+            ]}
+          >
             <View
               style={[
                 styles.rateFill,
@@ -240,12 +258,18 @@ export default function HabitsScreen() {
           <View style={styles.weekBars}>
             {weeklyStats.perDay.map((entry) => (
               <View key={entry.day} style={styles.weekBarCol}>
-                <View style={[styles.weekBarTrack, { backgroundColor: theme.backgroundSelected }]}>
+                <View
+                  style={[
+                    styles.weekBarTrack,
+                    { backgroundColor: theme.backgroundSelected },
+                  ]}
+                >
                   <View
                     style={[
                       styles.weekBarFill,
                       {
-                        backgroundColor: entry.day === today ? theme.tint : theme.accentWarm,
+                        backgroundColor:
+                          entry.day === today ? theme.tint : theme.accentWarm,
                         height: `${Math.round(entry.ratio * 100)}%`,
                       },
                     ]}
@@ -253,7 +277,8 @@ export default function HabitsScreen() {
                 </View>
                 <ThemedText
                   type="small"
-                  themeColor={entry.day === today ? 'tint' : 'textSecondary'}>
+                  themeColor={entry.day === today ? "tint" : "textSecondary"}
+                >
                   {entry.label}
                 </ThemedText>
               </View>
@@ -272,13 +297,20 @@ export default function HabitsScreen() {
                 key={habit.id}
                 selected={selected}
                 selecting={isSelecting}
-                onPress={isSelecting ? (e) => multi.handlePress(habit.id, habitIds, e) : undefined}
+                onPress={
+                  isSelecting
+                    ? (e) => multi.handlePress(habit.id, habitIds, e)
+                    : undefined
+                }
                 onLongPress={() => {
                   setDeleteError(null);
                   multi.start(habit.id);
-                }}>
+                }}
+              >
                 <View style={styles.header}>
-                  {isSelecting ? <SelectionIndicator selected={selected} /> : null}
+                  {isSelecting ? (
+                    <SelectionIndicator selected={selected} />
+                  ) : null}
                   {isSelecting ? (
                     <View style={styles.name}>
                       <ThemedText type="default">{habit.name}</ThemedText>
@@ -300,21 +332,31 @@ export default function HabitsScreen() {
                         setDeleteError(null);
                         multi.start(habit.id);
                       }}
-                      style={styles.name}>
+                      style={styles.name}
+                    >
                       <ThemedText type="default">{habit.name}</ThemedText>
                     </Pressable>
                   )}
                   <View
                     style={[
                       styles.streakPill,
-                      { backgroundColor: streak > 0 ? theme.tintSoft : theme.backgroundSelected },
-                    ]}>
-                    {streak > 0 ? <Flame size={12} color={theme.tint} strokeWidth={2} /> : null}
+                      {
+                        backgroundColor:
+                          streak > 0
+                            ? theme.tintSoft
+                            : theme.backgroundSelected,
+                      },
+                    ]}
+                  >
+                    {streak > 0 ? (
+                      <Flame size={12} color={theme.tint} strokeWidth={2} />
+                    ) : null}
                     <ThemedText
                       type="smallBold"
-                      themeColor={streak > 0 ? 'tint' : 'textSecondary'}
-                      style={styles.streakPillText}>
-                      {streak > 0 ? `${streak}일 연속` : '오늘부터 시작'}
+                      themeColor={streak > 0 ? "tint" : "textSecondary"}
+                      style={styles.streakPillText}
+                    >
+                      {streak > 0 ? `${streak}일 연속` : "오늘부터 시작"}
                     </ThemedText>
                   </View>
                   {!isSelecting ? (
@@ -328,10 +370,18 @@ export default function HabitsScreen() {
                         styles.deletePill,
                         {
                           backgroundColor: theme.dangerSoft,
-                          opacity: removeOne.isPending ? 0.5 : pressed ? 0.72 : 1,
+                          opacity: removeOne.isPending
+                            ? 0.5
+                            : pressed
+                              ? 0.72
+                              : 1,
                         },
-                      ]}>
-                      <ThemedText type="smallBold" style={{ color: theme.danger }}>
+                      ]}
+                    >
+                      <ThemedText
+                        type="smallBold"
+                        style={{ color: theme.danger }}
+                      >
                         삭제
                       </ThemedText>
                     </Pressable>
@@ -345,7 +395,8 @@ export default function HabitsScreen() {
                       <View key={date} style={styles.day}>
                         <ThemedText
                           type="small"
-                          themeColor={date === today ? 'text' : 'textSecondary'}>
+                          themeColor={date === today ? "text" : "textSecondary"}
+                        >
                           {weekdayOf(date)}
                         </ThemedText>
                         <Pressable
@@ -365,7 +416,9 @@ export default function HabitsScreen() {
                           style={({ pressed }) => [
                             styles.dot,
                             {
-                              backgroundColor: done ? theme.tint : 'transparent',
+                              backgroundColor: done
+                                ? theme.tint
+                                : "transparent",
                               borderColor: done
                                 ? theme.tint
                                 : date === today
@@ -373,10 +426,14 @@ export default function HabitsScreen() {
                                   : theme.border,
                               opacity: pressed ? 0.6 : 1,
                             },
-                          ]}>
+                          ]}
+                        >
                           <ThemedText
                             type="small"
-                            style={{ color: done ? theme.onTint : theme.textSecondary }}>
+                            style={{
+                              color: done ? theme.onTint : theme.textSecondary,
+                            }}
+                          >
                             {dayOf(date)}
                           </ThemedText>
                         </Pressable>
@@ -397,7 +454,7 @@ export default function HabitsScreen() {
 
       {activeEditing ? (
         <HabitForm
-          habit={activeEditing === 'new' ? null : activeEditing}
+          habit={activeEditing === "new" ? null : activeEditing}
           onClose={closeForm}
         />
       ) : null}
@@ -405,15 +462,21 @@ export default function HabitsScreen() {
   );
 }
 
-function HabitForm({ habit, onClose }: { habit: Habit | null; onClose: () => void }) {
+function HabitForm({
+  habit,
+  onClose,
+}: {
+  habit: Habit | null;
+  onClose: () => void;
+}) {
   const save = useSaveHabit();
   const remove = useDeleteHabit();
-  const [name, setName] = useState(habit?.name ?? '');
+  const [name, setName] = useState(habit?.name ?? "");
   const [error, setError] = useState<string | null>(null);
 
   async function submit() {
     if (!name.trim()) {
-      setError('습관 이름을 입력해 주세요.');
+      setError("습관 이름을 입력해 주세요.");
       return;
     }
     try {
@@ -428,9 +491,9 @@ function HabitForm({ habit, onClose }: { habit: Habit | null; onClose: () => voi
     if (
       !habit ||
       !(await confirm({
-        title: '습관을 삭제할까요?',
+        title: "습관을 삭제할까요?",
         message: `'${habit.name}' 습관과 지금까지의 실천 기록이 모두 삭제됩니다.`,
-        confirmLabel: '삭제',
+        confirmLabel: "삭제",
       }))
     ) {
       return;
@@ -445,12 +508,13 @@ function HabitForm({ habit, onClose }: { habit: Habit | null; onClose: () => voi
 
   return (
     <FormModal
-      title={habit ? '습관 수정' : '새 습관'}
+      title={habit ? "습관 수정" : "새 습관"}
       onClose={onClose}
       onSubmit={submit}
       submitting={save.isPending || remove.isPending}
       onDelete={habit ? deleteHabit : undefined}
-      error={error}>
+      error={error}
+    >
       <TextField
         label="이름"
         value={name}
@@ -466,16 +530,16 @@ function HabitForm({ habit, onClose }: { habit: Habit | null; onClose: () => voi
 
 const styles = StyleSheet.create({
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: Spacing.two,
   },
   name: {
     flex: 1,
   },
   streakPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 3,
     paddingHorizontal: Spacing.two + 2,
     paddingVertical: 3,
@@ -484,7 +548,7 @@ const styles = StyleSheet.create({
   streakPillText: {
     fontSize: 12,
     lineHeight: 16,
-    fontVariant: ['tabular-nums'],
+    fontVariant: ["tabular-nums"],
   },
   deletePill: {
     paddingHorizontal: Spacing.two + 2,
@@ -492,42 +556,42 @@ const styles = StyleSheet.create({
     borderRadius: Radius.full,
   },
   days: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    justifyContent: "space-between",
   },
   day: {
-    alignItems: 'center',
+    alignItems: "center",
     gap: Spacing.one,
   },
   dot: {
     width: 36,
     height: 36,
-    borderRadius: Radius.full,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderRadius: 18,
+    borderWidth: Platform.OS === "web" ? 1 : 1.5,
+    alignItems: "center",
+    justifyContent: "center",
   },
   summaryHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
   },
   rateTrack: {
     height: 6,
     borderRadius: Radius.full,
-    overflow: 'hidden',
+    overflow: "hidden",
   },
   rateFill: {
     height: 6,
     borderRadius: Radius.full,
   },
   weekBars: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    justifyContent: "space-between",
     paddingTop: Spacing.one,
   },
   weekBarCol: {
-    alignItems: 'center',
+    alignItems: "center",
     gap: Spacing.one,
     flex: 1,
   },
@@ -535,11 +599,11 @@ const styles = StyleSheet.create({
     width: 14,
     height: 44,
     borderRadius: Radius.full,
-    overflow: 'hidden',
-    justifyContent: 'flex-end',
+    overflow: "hidden",
+    justifyContent: "flex-end",
   },
   weekBarFill: {
-    width: '100%',
+    width: "100%",
     borderRadius: Radius.full,
   },
 });

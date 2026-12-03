@@ -1,22 +1,31 @@
-import { BookOpen, Pause, Plane, Play, Plus, Rocket, Trophy, X } from 'lucide-react-native';
-import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import {
+  BookOpen,
+  Pause,
+  Plane,
+  Play,
+  Plus,
+  Rocket,
+  Trophy,
+  X,
+} from "lucide-react-native";
+import { useMemo, useState } from "react";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 
-import { ThemedText } from '@/components/themed-text';
-import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/screen';
-import { Segmented } from '@/components/ui/segmented';
-import { Radius, Spacing } from '@/constants/theme';
+import { ThemedText } from "@/components/themed-text";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/screen";
+import { Segmented } from "@/components/ui/segmented";
+import { Radius, Spacing } from "@/constants/theme";
 import {
   useAddStudySubjects,
   useDeleteStudySession,
   useStudySessions,
   useStudySubjects,
-} from '@/hooks/use-study';
-import { useColorScheme, useTheme } from '@/hooks/use-theme';
-import { useTodayISO } from '@/hooks/use-today';
-import { useAuth } from '@/lib/auth';
-import { confirm, errorMessage } from '@/lib/format';
+} from "@/hooks/use-study";
+import { useColorScheme, useTheme } from "@/hooks/use-theme";
+import { useTodayISO } from "@/hooks/use-today";
+import { useAuth } from "@/lib/auth";
+import { confirm, errorMessage } from "@/lib/format";
 import {
   formatClock,
   formatDuration,
@@ -26,7 +35,7 @@ import {
   totalsBySubject,
   type StudyProfile,
   type StudySubject,
-} from '@/lib/study';
+} from "@/lib/study";
 import {
   cancelStudy,
   clearStudyNotice,
@@ -36,38 +45,39 @@ import {
   startStudy,
   stopStudy,
   useStudyTimer,
-} from '@/lib/study-timer';
-import { tagColorValue } from '@/lib/tags';
-import { useTimerVibration, vibrateTimer } from '@/lib/timer-haptics';
+} from "@/lib/study-timer";
+import { tagColorValue } from "@/lib/tags";
+import { useTimerVibration, vibrateTimer } from "@/lib/timer-haptics";
 
-import { ProgressBar, SubjectDot, useNow } from './common';
-import { PomodoroCard } from './pomodoro-card';
-import {
-  openFlightTimerModal,
-  openSpaceTimerModal,
-} from './study-modal-host';
-import { StudySubjectForm } from './subject-form';
+import { ProgressBar, SubjectDot, useNow } from "./common";
+import { PomodoroCard } from "./pomodoro-card";
+import { openFlightTimerModal, openSpaceTimerModal } from "./study-modal-host";
+import { StudySubjectForm } from "./subject-form";
 
 const LEAVE_OPTIONS = [
-  { value: 'on', label: '멈추기' },
-  { value: 'off', label: '계속 재기' },
+  { value: "on", label: "멈추기" },
+  { value: "off", label: "계속 재기" },
 ] as const;
 
 const VIBRATION_OPTIONS = [
-  { value: 'on', label: '켜기' },
-  { value: 'off', label: '끄기' },
+  { value: "on", label: "켜기" },
+  { value: "off", label: "끄기" },
 ] as const;
 
 function timeOfDay(iso: string): string {
   const date = new Date(iso);
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
 /**
  * 공부 탭의 "타이머" 부분.
  * 과목을 고르고 시작/멈춤을 누르면 오늘 공부 시간이 쌓인다.
  */
-export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | undefined }) {
+export function StudyTimerPanel({
+  profile,
+}: {
+  profile: StudyProfile | null | undefined;
+}) {
   const theme = useTheme();
   const scheme = useColorScheme();
   const { userId } = useAuth();
@@ -78,21 +88,22 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
   const addSamples = useAddStudySubjects();
   const removeSession = useDeleteStudySession();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [editing, setEditing] = useState<StudySubject | 'new' | null>(null);
+  const [editing, setEditing] = useState<StudySubject | "new" | null>(null);
   const [vibrationOn, setVibrationOn] = useTimerVibration();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const running = timer.running && !timer.running.leftAt ? timer.running : null;
-  const runningMode = running ? (running.mode ?? 'normal') : null;
-  const isFlightRunning = runningMode === 'flight';
-  const isSpaceRunning = runningMode === 'space';
+  const runningMode = running ? (running.mode ?? "normal") : null;
+  const isFlightRunning = runningMode === "flight";
+  const isSpaceRunning = runningMode === "space";
   const isNormalLocked = isFlightRunning || isSpaceRunning;
   const isPaused = Boolean(running?.pausedAt);
   const now = useNow(running !== null && !isPaused);
   const subjectList = subjects.data ?? [];
   const subjectById = useMemo(
-    () => new Map((subjects.data ?? []).map((subject) => [subject.id, subject])),
+    () =>
+      new Map((subjects.data ?? []).map((subject) => [subject.id, subject])),
     [subjects.data],
   );
 
@@ -101,7 +112,10 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
   const runningToday = running
     ? splitByDay(running.startedAt, runningEndMs)
         .filter((part) => part.date === today)
-        .reduce((total, part) => total + Math.floor((part.end - part.start) / 1000), 0)
+        .reduce(
+          (total, part) => total + Math.floor((part.end - part.start) / 1000),
+          0,
+        )
     : 0;
   const savedToday = sumSeconds(sessions.data ?? []);
   const todayTotal = savedToday + runningToday;
@@ -114,29 +128,33 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
     : selectedId && subjectById.has(selectedId)
       ? selectedId
       : null;
-  const activeSubject = activeSubjectId ? (subjectById.get(activeSubjectId) ?? null) : null;
+  const activeSubject = activeSubjectId
+    ? (subjectById.get(activeSubjectId) ?? null)
+    : null;
   const needsSubject = !running && !activeSubject;
-  const isFlightDisabled = !timer.loaded || needsSubject || (running !== null && !isFlightRunning);
-  const isSpaceDisabled = !timer.loaded || needsSubject || (running !== null && !isSpaceRunning);
+  const isFlightDisabled =
+    !timer.loaded || needsSubject || (running !== null && !isFlightRunning);
+  const isSpaceDisabled =
+    !timer.loaded || needsSubject || (running !== null && !isSpaceRunning);
 
   async function toggleTimer() {
     if (!userId || busy || isNormalLocked) return;
     if (!running && !activeSubject) {
-      setError('과목을 먼저 선택해 주세요.');
+      setError("과목을 먼저 선택해 주세요.");
       return;
     }
     setBusy(true);
     setError(null);
     try {
       if (running && isPaused) {
-        vibrateTimer('start');
+        vibrateTimer("start");
         await resumeStudy();
       } else if (running) {
-        vibrateTimer('stop');
+        vibrateTimer("stop");
         const seconds = await stopStudy();
-        if (seconds === 0) setError('5초보다 짧은 기록은 남기지 않아요.');
+        if (seconds === 0) setError("5초보다 짧은 기록은 남기지 않아요.");
       } else if (activeSubject) {
-        vibrateTimer('start');
+        vibrateTimer("start");
         await startStudy(userId, {
           id: activeSubject.id,
           name: activeSubject.name,
@@ -156,7 +174,7 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
     setError(null);
     try {
       const seconds = await stopStudy();
-      if (seconds === 0) setError('5초보다 짧은 기록은 남기지 않아요.');
+      if (seconds === 0) setError("5초보다 짧은 기록은 남기지 않아요.");
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -200,9 +218,9 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
   async function deleteSession(id: string, label: string) {
     if (
       !(await confirm({
-        title: '이 기록을 지울까요?',
+        title: "이 기록을 지울까요?",
         message: `${label} 기록을 지우면 되돌릴 수 없어요.`,
-        confirmLabel: '삭제',
+        confirmLabel: "삭제",
       }))
     ) {
       return;
@@ -212,10 +230,14 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
 
   const breakdown = totalsBySubject([
     ...(sessions.data ?? []),
-    ...(running && runningToday > 0 ? [{ subject_id: running.subjectId, seconds: runningToday }] : []),
+    ...(running && runningToday > 0
+      ? [{ subject_id: running.subjectId, seconds: runningToday }]
+      : []),
   ]);
 
-  const subjectColor = activeSubject ? tagColorValue(activeSubject.color, scheme) : theme.tint;
+  const subjectColor = activeSubject
+    ? tagColorValue(activeSubject.color, scheme)
+    : theme.tint;
 
   return (
     <>
@@ -224,7 +246,8 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
           accessibilityRole="button"
           accessibilityHint="눌러서 안내를 닫아요"
           onPress={clearStudyNotice}
-          style={[styles.notice, { backgroundColor: theme.tintSoft }]}>
+          style={[styles.notice, { backgroundColor: theme.tintSoft }]}
+        >
           <ThemedText type="small" themeColor="tint" style={styles.flex}>
             {timer.notice}
           </ThemedText>
@@ -237,7 +260,10 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
           <ThemedText type="small" themeColor="textSecondary">
             오늘 공부한 시간
           </ThemedText>
-          <ThemedText style={[styles.clock, { color: theme.text }]} accessibilityLabel={formatDuration(todayTotal)}>
+          <ThemedText
+            style={[styles.clock, { color: theme.text }]}
+            accessibilityLabel={formatDuration(todayTotal)}
+          >
             {formatClock(todayTotal)}
           </ThemedText>
           {running ? (
@@ -245,17 +271,24 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
               <BookOpen size={14} color={subjectColor} strokeWidth={2} />
               <ThemedText type="small" style={{ color: subjectColor }}>
                 {isPaused
-                  ? `${running.subjectName ?? '공부'} 일시정지 · 이번 ${formatClock(runningSeconds(running, now))}`
-                  : `${running.subjectName ?? '공부'} 중 · 이번 ${formatClock(runningSeconds(running, now))}`}
+                  ? `${running.subjectName ?? "공부"} 일시정지 · 이번 ${formatClock(runningSeconds(running, now))}`
+                  : `${running.subjectName ?? "공부"} 중 · 이번 ${formatClock(runningSeconds(running, now))}`}
               </ThemedText>
             </View>
           ) : (
-            <ThemedText type="small" themeColor={needsSubject ? 'accentWarm' : 'textSecondary'}>
+            <ThemedText
+              type="small"
+              themeColor={needsSubject ? "accentWarm" : "textSecondary"}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
+              style={styles.statusText}
+            >
               {subjectList.length === 0
-                ? '아래에서 과목을 먼저 추가하고 선택해야 시작할 수 있어요'
+                ? "아래에서 과목을 추가하고 선택해 주세요"
                 : activeSubject
                   ? `${activeSubject.name} 과목으로 시작할 준비가 됐어요`
-                  : '아래에서 공부할 과목을 먼저 선택해 주세요'}
+                  : "아래에서 공부할 과목을 선택해 주세요"}
             </ThemedText>
           )}
 
@@ -263,23 +296,26 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
             accessibilityRole="button"
             accessibilityLabel={
               isFlightRunning
-                ? '비행 모드 작동 중'
+                ? "비행 모드 작동 중"
                 : isSpaceRunning
-                  ? '우주선 모드 작동 중'
+                  ? "우주선 모드 작동 중"
                   : needsSubject
-                    ? '과목을 먼저 선택해 주세요'
+                    ? "과목을 먼저 선택해 주세요"
                     : running
                       ? isPaused
-                        ? '타이머 재개하기'
-                        : '타이머 멈추기'
-                      : '타이머 시작하기'
+                        ? "타이머 재개하기"
+                        : "타이머 멈추기"
+                      : "타이머 시작하기"
             }
             disabled={busy || !timer.loaded || isNormalLocked || needsSubject}
             onPress={toggleTimer}
             style={({ pressed }) => [
               styles.bigButton,
               {
-                backgroundColor: running && !isPaused ? theme.backgroundSelected : subjectColor,
+                backgroundColor:
+                  running && !isPaused
+                    ? theme.backgroundSelected
+                    : subjectColor,
                 borderColor: subjectColor,
                 opacity:
                   busy || !timer.loaded || isNormalLocked || needsSubject
@@ -288,7 +324,8 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
                       ? 0.85
                       : 1,
               },
-            ]}>
+            ]}
+          >
             <View style={styles.bigButtonInner}>
               {running && !isPaused ? (
                 <Pause
@@ -308,24 +345,33 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
               <ThemedText
                 style={[
                   styles.bigButtonText,
-                  { color: running && !isPaused ? subjectColor : theme.background },
-                ]}>
+                  {
+                    color:
+                      running && !isPaused ? subjectColor : theme.background,
+                  },
+                ]}
+              >
                 {isFlightRunning
-                  ? '비행 중'
+                  ? "비행 중"
                   : isSpaceRunning
-                    ? '탐사 중'
+                    ? "탐사 중"
                     : running
                       ? isPaused
-                        ? '재개'
-                        : '멈춤'
-                      : '시작'}
+                        ? "재개"
+                        : "멈춤"
+                      : "시작"}
               </ThemedText>
             </View>
           </Pressable>
 
           {running && isPaused ? (
             <View style={styles.modeRow}>
-              <Button label="기록" size="small" disabled={busy} onPress={savePausedTimer} />
+              <Button
+                label="기록"
+                size="small"
+                disabled={busy}
+                onPress={savePausedTimer}
+              />
               <Button
                 label="취소"
                 size="small"
@@ -345,11 +391,14 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
               style={({ pressed }) => [
                 styles.flightBtn,
                 {
-                  backgroundColor: isFlightRunning ? theme.tintSoft : theme.backgroundSelected,
+                  backgroundColor: isFlightRunning
+                    ? theme.tintSoft
+                    : theme.backgroundSelected,
                   borderColor: isFlightRunning ? theme.tint : theme.border,
                   opacity: isFlightDisabled ? 0.4 : pressed ? 0.75 : 1,
                 },
-              ]}>
+              ]}
+            >
               <Plane
                 size={15}
                 color={isFlightRunning ? theme.tint : theme.text}
@@ -358,8 +407,9 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
               <ThemedText
                 type="smallBold"
                 numberOfLines={1}
-                style={isFlightRunning ? { color: theme.tint } : undefined}>
-                {isFlightRunning ? '비행 중 · 열기' : '비행 모드'}
+                style={isFlightRunning ? { color: theme.tint } : undefined}
+              >
+                {isFlightRunning ? "비행 중 · 열기" : "비행 모드"}
               </ThemedText>
             </Pressable>
 
@@ -371,11 +421,14 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
               style={({ pressed }) => [
                 styles.flightBtn,
                 {
-                  backgroundColor: isSpaceRunning ? theme.tintSoft : theme.backgroundSelected,
+                  backgroundColor: isSpaceRunning
+                    ? theme.tintSoft
+                    : theme.backgroundSelected,
                   borderColor: isSpaceRunning ? theme.tint : theme.border,
                   opacity: isSpaceDisabled ? 0.4 : pressed ? 0.75 : 1,
                 },
-              ]}>
+              ]}
+            >
               <Rocket
                 size={15}
                 color={isSpaceRunning ? theme.tint : theme.text}
@@ -384,8 +437,9 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
               <ThemedText
                 type="smallBold"
                 numberOfLines={1}
-                style={isSpaceRunning ? { color: theme.tint } : undefined}>
-                {isSpaceRunning ? '탐사 중 · 열기' : '우주선 모드'}
+                style={isSpaceRunning ? { color: theme.tint } : undefined}
+              >
+                {isSpaceRunning ? "탐사 중 · 열기" : "우주선 모드"}
               </ThemedText>
             </Pressable>
           </View>
@@ -416,18 +470,6 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
         ) : null}
       </Card>
 
-      <PomodoroCard
-        subject={
-          activeSubject
-            ? {
-                id: activeSubject.id,
-                name: activeSubject.name,
-                color: tagColorValue(activeSubject.color, scheme),
-              }
-            : null
-        }
-      />
-
       <Card>
         <View style={styles.headerRow}>
           <ThemedText type="smallBold">과목</ThemedText>
@@ -436,19 +478,22 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
             icon={(color) => <Plus size={14} color={color} strokeWidth={2.3} />}
             size="small"
             variant="secondary"
-            onPress={() => setEditing('new')}
+            onPress={() => setEditing("new")}
           />
         </View>
         {subjects.data && subjectList.length === 0 ? (
           <View style={styles.gap}>
             <ThemedText type="small" themeColor="textSecondary">
-              과목을 만들면 과목별로 시간이 따로 쌓여요. 과목 없이 재도 괜찮아요.
+              타이머를 시작하려면 먼저 과목을 추가해 주세요. 과목별로 공부
+              시간이 따로 쌓여요.
             </ThemedText>
             <Button
-              label={`예시 과목 넣기 (${SAMPLE_SUBJECTS.map((s) => s.name).join('·')})`}
+              label={`예시 과목 넣기 (${SAMPLE_SUBJECTS.map((s) => s.name).join("·")})`}
               size="small"
               loading={addSamples.isPending}
-              onPress={() => addSamples.mutate(SAMPLE_SUBJECTS.map((s) => ({ ...s })))}
+              onPress={() =>
+                addSamples.mutate(SAMPLE_SUBJECTS.map((s) => ({ ...s })))
+              }
             />
           </View>
         ) : (
@@ -470,12 +515,17 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
                     styles.chip,
                     {
                       borderColor: selected ? color : theme.border,
-                      backgroundColor: selected ? `${color}22` : theme.backgroundElement,
+                      backgroundColor: selected
+                        ? `${color}22`
+                        : theme.backgroundElement,
                       opacity: pressed ? 0.75 : 1,
                     },
-                  ]}>
+                  ]}
+                >
                   <SubjectDot color={subject.color} />
-                  <ThemedText type={selected ? 'smallBold' : 'small'}>{subject.name}</ThemedText>
+                  <ThemedText type={selected ? "smallBold" : "small"}>
+                    {subject.name}
+                  </ThemedText>
                 </Pressable>
               );
             })}
@@ -488,22 +538,43 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
         ) : null}
       </Card>
 
+      <PomodoroCard
+        subject={
+          activeSubject
+            ? {
+                id: activeSubject.id,
+                name: activeSubject.name,
+                color: tagColorValue(activeSubject.color, scheme),
+              }
+            : null
+        }
+      />
+
       {breakdown.length > 0 ? (
         <Card>
           <ThemedText type="smallBold">오늘 과목별</ThemedText>
           {breakdown.map(({ subjectId, seconds }) => {
             const subject = subjectById.get(subjectId) ?? null;
-            const color = subject ? tagColorValue(subject.color, scheme) : theme.textSecondary;
+            const color = subject
+              ? tagColorValue(subject.color, scheme)
+              : theme.textSecondary;
             return (
-              <View key={subjectId || 'none'} style={styles.gapSmall}>
+              <View key={subjectId || "none"} style={styles.gapSmall}>
                 <View style={styles.rowBetween}>
                   <View style={styles.rowCenter}>
                     <SubjectDot color={subject?.color ?? null} />
-                    <ThemedText type="small">{subject?.name ?? '과목 없음'}</ThemedText>
+                    <ThemedText type="small">
+                      {subject?.name ?? "과목 없음"}
+                    </ThemedText>
                   </View>
-                  <ThemedText type="smallBold">{formatDuration(seconds)}</ThemedText>
+                  <ThemedText type="smallBold">
+                    {formatDuration(seconds)}
+                  </ThemedText>
                 </View>
-                <ProgressBar ratio={todayTotal > 0 ? seconds / todayTotal : 0} color={color} />
+                <ProgressBar
+                  ratio={todayTotal > 0 ? seconds / todayTotal : 0}
+                  color={color}
+                />
               </View>
             );
           })}
@@ -514,7 +585,9 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
         <Card>
           <ThemedText type="smallBold">오늘 기록</ThemedText>
           {[...(sessions.data ?? [])].reverse().map((session) => {
-            const subject = session.subject_id ? subjectById.get(session.subject_id) : undefined;
+            const subject = session.subject_id
+              ? subjectById.get(session.subject_id)
+              : undefined;
             const label = `${timeOfDay(session.started_at)}~${timeOfDay(session.ended_at)}`;
             return (
               <Pressable
@@ -523,15 +596,20 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
                 accessibilityHint="길게 누르면 이 기록을 지울 수 있어요"
                 onLongPress={() => deleteSession(session.id, label)}
                 delayLongPress={400}
-                style={styles.rowBetween}>
+                style={styles.rowBetween}
+              >
                 <View style={styles.rowCenter}>
                   <SubjectDot color={subject?.color ?? null} size={8} />
                   <ThemedText type="small" themeColor="textSecondary">
                     {label}
                   </ThemedText>
-                  <ThemedText type="small">{subject?.name ?? '과목 없음'}</ThemedText>
+                  <ThemedText type="small">
+                    {subject?.name ?? "과목 없음"}
+                  </ThemedText>
                 </View>
-                <ThemedText type="small">{formatDuration(session.seconds)}</ThemedText>
+                <ThemedText type="small">
+                  {formatDuration(session.seconds)}
+                </ThemedText>
               </Pressable>
             );
           })}
@@ -545,38 +623,42 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
         <Segmented
           label="타이머 진동 알림"
           options={VIBRATION_OPTIONS}
-          value={vibrationOn ? 'on' : 'off'}
+          value={vibrationOn ? "on" : "off"}
           onChange={(next) => {
-            const enable = next === 'on';
+            const enable = next === "on";
             setVibrationOn(enable);
-            if (enable) vibrateTimer('start');
+            if (enable) vibrateTimer("start");
           }}
         />
         <ThemedText type="small" themeColor="textSecondary">
-          타이머 시작·멈춤, 뽀모도로 단계 전환, 비행·우주선 도착 시 진동으로 알려줘요.
+          타이머 시작·멈춤, 뽀모도로 단계 전환, 비행·우주선 도착 시 진동으로
+          알려줘요.
         </ThemedText>
+      </Card>
 
+      <Card>
         <Segmented
           label="타이머를 켠 채 다른 앱으로 나가면"
           options={LEAVE_OPTIONS}
-          value={timer.pauseOnLeave ? 'on' : 'off'}
-          onChange={(next) => setPauseOnLeave(next === 'on')}
+          value={timer.pauseOnLeave ? "on" : "off"}
+          onChange={(next) => setPauseOnLeave(next === "on")}
         />
         <ThemedText type="small" themeColor="textSecondary">
           {timer.pauseOnLeave
-            ? '다른 앱으로 나가면 그때까지만 기록하고 멈춰요. 타이머가 도는 동안에는 화면이 꺼지지 않아요.'
-            : '다른 앱을 써도 타이머가 계속 돌아요. 최대 12시간까지 기록돼요.'}
+            ? "다른 앱으로 나가면 그때까지만 기록하고 멈춰요. 타이머가 도는 동안에는 화면이 꺼지지 않아요."
+            : "다른 앱을 써도 타이머가 계속 돌아요. 최대 12시간까지 기록돼요."}
         </ThemedText>
         {timer.pendingCount > 0 ? (
           <ThemedText type="small" themeColor="accentWarm">
-            인터넷 연결을 기다리는 기록이 {timer.pendingCount}개 있어요. 연결되면 자동으로 저장돼요.
+            인터넷 연결을 기다리는 기록이 {timer.pendingCount}개 있어요.
+            연결되면 자동으로 저장돼요.
           </ThemedText>
         ) : null}
       </Card>
 
       {editing ? (
         <StudySubjectForm
-          subject={editing === 'new' ? null : editing}
+          subject={editing === "new" ? null : editing}
           usedColors={subjectList.map((subject) => subject.color)}
           onClose={() => setEditing(null)}
         />
@@ -588,15 +670,19 @@ export function StudyTimerPanel({ profile }: { profile: StudyProfile | null | un
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   center: {
-    alignItems: 'center',
+    alignItems: "center",
     gap: Spacing.two,
     paddingVertical: Spacing.two,
+  },
+  statusText: {
+    textAlign: "center",
+    fontSize: 13,
   },
   clock: {
     fontSize: 52,
     lineHeight: 60,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
+    fontWeight: "800",
+    fontVariant: ["tabular-nums"],
     letterSpacing: 1,
   },
   bigButton: {
@@ -605,88 +691,88 @@ const styles = StyleSheet.create({
     height: 150,
     borderRadius: 75,
     borderWidth: 3,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
   },
   bigButtonInner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     gap: 8,
   },
   modeRow: {
     marginTop: Spacing.one,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "center",
     gap: Spacing.two,
   },
   flightBtn: {
     minHeight: 36,
     paddingHorizontal: 14,
-    borderRadius: Radius.full,
+    borderRadius: Platform.OS === "web" ? Radius.medium : Radius.full,
     borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     flexShrink: 0,
     gap: 6,
   },
   inlineRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 5,
   },
   bigButtonText: {
     fontSize: 24,
     lineHeight: 30,
-    fontWeight: '800',
+    fontWeight: "800",
   },
   goalRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     marginTop: Spacing.two,
   },
   notice: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: Spacing.two,
     padding: Spacing.three,
     borderRadius: Radius.medium,
   },
   headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
   },
   chips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: Spacing.two,
   },
   chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 6,
     paddingHorizontal: Spacing.three - 4,
     paddingVertical: Spacing.two,
-    borderRadius: Radius.full,
-    borderWidth: 1.5,
+    borderRadius: Platform.OS === "web" ? Radius.medium : Radius.full,
+    borderWidth: Platform.OS === "web" ? 1 : 1.5,
   },
   gap: { gap: Spacing.two },
   gapSmall: { gap: Spacing.one, marginTop: Spacing.one },
   rowBetween: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     gap: Spacing.two,
     paddingVertical: 2,
   },
   rowCenter: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: Spacing.two,
     flexShrink: 1,
   },

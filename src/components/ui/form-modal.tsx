@@ -7,7 +7,11 @@ import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 import { Button } from './button';
+import { ColorPickerOverlaySlot, dismissActiveColorPicker } from './color-picker-modal';
 import { ConfirmOverlaySlot, dismissActiveConfirm } from './confirm-modal';
+import { DatePickerOverlaySlot, dismissActiveDatePicker } from './date-picker-modal';
+import { dismissActiveTagEditor, TagEditorOverlaySlot } from './tag-editor-modal';
+import { dismissActiveTimePicker, TimePickerOverlaySlot } from './time-picker-modal';
 
 type Props = PropsWithChildren<{
   title: string;
@@ -43,8 +47,14 @@ export function FormModal({
       visible
       transparent
       animationType="fade"
+      supportedOrientations={['portrait', 'landscape', 'landscape-left', 'landscape-right']}
       onRequestClose={() => {
-        if (!dismissActiveConfirm()) onClose();
+        if (dismissActiveConfirm()) return;
+        if (dismissActiveDatePicker()) return;
+        if (dismissActiveTimePicker()) return;
+        if (dismissActiveColorPicker()) return;
+        if (dismissActiveTagEditor()) return;
+        onClose();
       }}>
       <View style={styles.modalRoot}>
         <KeyboardAvoidingView
@@ -89,6 +99,10 @@ export function FormModal({
             </View>
           </View>
         </KeyboardAvoidingView>
+        <TagEditorOverlaySlot />
+        <ColorPickerOverlaySlot />
+        <TimePickerOverlaySlot />
+        <DatePickerOverlaySlot />
         <ConfirmOverlaySlot />
       </View>
     </Modal>

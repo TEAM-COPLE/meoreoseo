@@ -41,7 +41,6 @@ const PERSISTABLE_ROOTS = new Set([
   'habit-logs',
   'routines',
   'routine-logs',
-  'transactions',
   'notes',
   'note',
   'weather-city',

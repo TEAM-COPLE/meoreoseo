@@ -1,3 +1,4 @@
+import { Crown, Trophy } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -7,6 +8,7 @@ import { Card, ListStatus } from '@/components/ui/screen';
 import { Segmented } from '@/components/ui/segmented';
 import { Spacing } from '@/constants/theme';
 import { useSaveStudyProfile, useStudyRanking } from '@/hooks/use-study';
+import { useTheme } from '@/hooks/use-theme';
 import { errorMessage } from '@/lib/format';
 import {
   boardSeconds,
@@ -24,6 +26,7 @@ import { useNow } from './common';
  * 공부 탭의 "랭킹" 부분: 전체 랭킹에 참여한 사람들의 오늘·이번 주·이번 달 순위.
  */
 export function StudyRankingPanel({ profile }: { profile: StudyProfile }) {
+  const theme = useTheme();
   const [period, setPeriod] = useState<StudyPeriod>('day');
   const range = useMemo(() => periodRange(period), [period]);
   const ranking = useStudyRanking(range.from, range.to);
@@ -67,7 +70,10 @@ export function StudyRankingPanel({ profile }: { profile: StudyProfile }) {
 
       {!profile.public_ranking ? (
         <Card highlight>
-          <ThemedText type="smallBold">🏆 전체 랭킹에 참여해 볼까요?</ThemedText>
+          <View style={styles.inlineRow}>
+            <Trophy size={15} color={theme.tint} strokeWidth={2} />
+            <ThemedText type="smallBold">전체 랭킹에 참여해 볼까요?</ThemedText>
+          </View>
           <ThemedText type="small" themeColor="textSecondary">
             참여하면 닉네임({profile.nickname})과 공부 시간이 랭킹에 보여요. 실제 이름이나 이메일은
             보이지 않고, 언제든 프로필에서 끌 수 있어요.
@@ -87,11 +93,18 @@ export function StudyRankingPanel({ profile }: { profile: StudyProfile }) {
           <ThemedText type="default" style={styles.myRank}>
             {me.rank > 100 ? me.rank : myIndex + 1}등 · {formatDuration(me.seconds)}
           </ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            {ahead
-              ? `한 계단 위(${ahead.nickname})까지 ${formatDuration(ahead.seconds - me.seconds + 60)} 남았어요. 힘내요!`
-              : '지금 1등이에요! 👑'}
-          </ThemedText>
+          {ahead ? (
+            <ThemedText type="small" themeColor="textSecondary">
+              {`한 계단 위(${ahead.nickname})까지 ${formatDuration(ahead.seconds - me.seconds + 60)} 남았어요. 힘내요!`}
+            </ThemedText>
+          ) : (
+            <View style={styles.inlineRow}>
+              <Crown size={14} color={theme.accentWarm} strokeWidth={2.1} />
+              <ThemedText type="small" themeColor="textSecondary">
+                지금 1등이에요!
+              </ThemedText>
+            </View>
+          )}
         </Card>
       ) : (
         <Card>
@@ -140,5 +153,10 @@ const styles = StyleSheet.create({
   },
   footnote: {
     textAlign: 'center',
+  },
+  inlineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
 });

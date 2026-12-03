@@ -18,30 +18,19 @@ import { INITIAL_DASHBOARD_WIDGET_PROPS, type DashboardWidgetProps } from './typ
 function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetEnvironment) {
   'widget';
 
-  const isDark = (environment.colorScheme ?? props.colorScheme) === 'dark';
-  const c = isDark
-    ? {
-        bg: '#1F1E2E',
-        surface: '#2B2A40',
-        text: '#F5F5FA',
-        textSecondary: '#8F8FA8',
-        tint: '#9B8AFB',
-        tintSoft: '#282447',
-        success: '#4ADE80',
-        warm: '#F5A623',
-        danger: '#FF7B8B',
-      }
-    : {
-        bg: '#FFFFFF',
-        surface: '#F4F5FA',
-        text: '#171626',
-        textSecondary: '#6B6C84',
-        tint: '#6354EA',
-        tintSoft: '#EEECFD',
-        success: '#0E9F6E',
-        warm: '#D9820B',
-        danger: '#D92D46',
-      };
+  const c = {
+    bg: '#0E0E11',
+    surface: '#1A1A20',
+    text: '#FFFFFF',
+    textSecondary: '#8E8E9A',
+    tint: '#FFFFFF',
+    tintSoft: '#24242C',
+    onTint: '#0E0E11',
+    success: '#4ADE80',
+    warm: '#FBBF24',
+    danger: '#FF6B78',
+    dangerSoft: '#2B1418',
+  };
 
   const firstRoutine = props.routines.find((r) => !r.done) ?? props.routines[0] ?? null;
   const firstHabit = props.habits.find((h) => !h.done) ?? props.habits[0] ?? null;
@@ -317,31 +306,6 @@ function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetE
             </HStack>
           </Link>
         )
-      ) : null}
-
-      {/* 6. 가계부 */}
-      {isLarge ? (
-        <Link destination="meoreoseo://money">
-          <HStack
-            spacing={8}
-            modifiers={[
-              padding({ horizontal: 10, vertical: 7 }),
-              frame({ maxWidth: Infinity, alignment: 'leading' }),
-              background(c.surface),
-              cornerRadius(10),
-            ]}>
-            <Text modifiers={[font({ size: 11, weight: 'bold' }), foregroundStyle(c.danger)]}>
-              가계부
-            </Text>
-            <Text modifiers={[font({ size: 12, weight: 'semibold' }), foregroundStyle(c.text)]}>
-              {`이번 달 ${props.moneyMonthExpenseLabel}`}
-            </Text>
-            <Spacer />
-            <Text modifiers={[font({ size: 10 }), foregroundStyle(c.textSecondary)]}>
-              {`오늘 ${props.moneyTodayExpenseLabel}`}
-            </Text>
-          </HStack>
-        </Link>
       ) : null}
     </VStack>
   );

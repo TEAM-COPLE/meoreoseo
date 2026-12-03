@@ -9,7 +9,6 @@ const DB_PREFIX = 'meoreoseo:local-db:';
 
 type TableName =
   | 'todos'
-  | 'transactions'
   | 'events'
   | 'habits'
   | 'habit_logs'
@@ -24,7 +23,6 @@ type TableName =
 
 const ALL_TABLES: readonly TableName[] = [
   'todos',
-  'transactions',
   'events',
   'habits',
   'habit_logs',
@@ -110,6 +108,96 @@ export async function clearLocalDb(): Promise<void> {
       }),
     ),
   );
+}
+
+export type LocalDbSnapshot = {
+  tags: TagRow[];
+  todos: TodoRow[];
+  events: EventRow[];
+  habits: HabitRow[];
+  habitLogs: HabitLogRow[];
+  routines: RoutineRow[];
+  routineLogs: RoutineLogRow[];
+  notes: NoteRow[];
+  weatherCity: City | null;
+  studyProfile: StudyProfileRow | null;
+  studySubjects: StudySubjectRow[];
+  studySessions: StudySessionRow[];
+};
+
+/** 오프라인 모드 기기 저장소의 전체 데이터를 한 번에 읽는다. */
+export async function readLocalSnapshot(): Promise<LocalDbSnapshot> {
+  const [
+    tags,
+    todos,
+    events,
+    habits,
+    habitLogs,
+    routines,
+    routineLogs,
+    notes,
+    weatherCity,
+    studyProfiles,
+    studySubjects,
+    studySessions,
+  ] = await Promise.all([
+    readTable<TagRow>('tags'),
+    readTable<TodoRow>('todos'),
+    readTable<EventRow>('events'),
+    readTable<HabitRow>('habits'),
+    readTable<HabitLogRow>('habit_logs'),
+    readTable<RoutineRow>('routines'),
+    readTable<RoutineLogRow>('routine_logs'),
+    readTable<NoteRow>('notes'),
+    localGetWeatherCity(),
+    readTable<StudyProfileRow>('study_profiles'),
+    readTable<StudySubjectRow>('study_subjects'),
+    readTable<StudySessionRow>('study_sessions'),
+  ]);
+  return {
+    tags,
+    todos,
+    events,
+    habits,
+    habitLogs,
+    routines,
+    routineLogs,
+    notes,
+    weatherCity,
+    studyProfile: studyProfiles[0] ?? null,
+    studySubjects,
+    studySessions,
+  };
+}
+
+/** 클라우드(DB)에서 내려받은 전체 데이터를 오프라인 기기 저장소에 덮어쓴다. */
+export async function replaceLocalSnapshot(snapshot: LocalDbSnapshot): Promise<void> {
+  await Promise.all([
+    withTableLock('tags', () => writeTable('tags', snapshot.tags)),
+    withTableLock('todos', () => writeTable('todos', snapshot.todos)),
+    withTableLock('events', () => writeTable('events', snapshot.events)),
+    withTableLock('habits', () => writeTable('habits', snapshot.habits)),
+    withTableLock('habit_logs', () => writeTable('habit_logs', snapshot.habitLogs)),
+    withTableLock('routines', () => writeTable('routines', snapshot.routines)),
+    withTableLock('routine_logs', () => writeTable('routine_logs', snapshot.routineLogs)),
+    withTableLock('notes', () => writeTable('notes', snapshot.notes)),
+    withTableLock('study_profiles', () =>
+      writeTable('study_profiles', snapshot.studyProfile ? [snapshot.studyProfile] : []),
+    ),
+    withTableLock('study_subjects', () => writeTable('study_subjects', snapshot.studySubjects)),
+    withTableLock('study_sessions', () => writeTable('study_sessions', snapshot.studySessions)),
+    withTableLock('weather_city', async () => {
+      weatherCityCache = snapshot.weatherCity;
+      if (snapshot.weatherCity) {
+        await AsyncStorage.setItem(
+          `${DB_PREFIX}weather_city`,
+          JSON.stringify(snapshot.weatherCity),
+        );
+      } else {
+        await AsyncStorage.removeItem(`${DB_PREFIX}weather_city`);
+      }
+    }),
+  ]);
 }
 
 // ───────────────────────── 할 일 (todos) ─────────────────────────
@@ -258,113 +346,6 @@ export async function localDeleteTodos(ids: string[]): Promise<void> {
   });
 }
 
-// ───────────────────────── 가계부 (transactions) ─────────────────────────
-
-type TransactionRow = Tables<'transactions'>;
-
-export async function localListTransactions(start: string, end: string): Promise<TransactionRow[]> {
-  const rows = await readTable<TransactionRow>('transactions');
-  return rows
-    .filter((row) => row.occurred_on >= start && row.occurred_on <= end)
-    .sort((a, b) => {
-      if (a.occurred_on !== b.occurred_on) return cmpDesc(a.occurred_on, b.occurred_on);
-      return cmpDesc(a.created_at, b.created_at);
-    });
-}
-
-export async function localSaveTransaction(
-  id: string | undefined,
-  values: {
-    kind: string;
-    amount: number;
-    category: string;
-    memo: string | null;
-    occurred_on: string;
-  },
-): Promise<void> {
-  await withTableLock('transactions', async () => {
-    const rows = await readTable<TransactionRow>('transactions');
-    if (id) {
-      const next = rows.map((row) => (row.id === id ? { ...row, ...values } : row));
-      await writeTable('transactions', next);
-      return;
-    }
-    const created: TransactionRow = {
-      id: generateId(),
-      user_id: DEV_USER_ID,
-      kind: values.kind,
-      amount: values.amount,
-      category: values.category,
-      memo: values.memo,
-      occurred_on: values.occurred_on,
-      source: 'manual',
-      created_at: new Date().toISOString(),
-      occurred_at: null,
-      external_id: null,
-    };
-    await writeTable('transactions', [created, ...rows]);
-  });
-}
-
-export async function localDeleteTransaction(id: string): Promise<void> {
-  await withTableLock('transactions', async () => {
-    const rows = await readTable<TransactionRow>('transactions');
-    await writeTable('transactions', rows.filter((row) => row.id !== id));
-  });
-}
-
-export async function localDeleteTransactions(ids: string[]): Promise<void> {
-  if (ids.length === 0) return;
-  const target = new Set(ids);
-  await withTableLock('transactions', async () => {
-    const rows = await readTable<TransactionRow>('transactions');
-    await writeTable('transactions', rows.filter((row) => !target.has(row.id)));
-  });
-}
-
-export async function localUpsertAutoTransactions(
-  entries: {
-    kind: string;
-    amount: number;
-    category: string;
-    memo: string | null;
-    occurred_on: string;
-    occurred_at: string | null;
-    source: string;
-    external_id: string | null;
-  }[],
-): Promise<void> {
-  if (entries.length === 0) return;
-  await withTableLock('transactions', async () => {
-    const rows = await readTable<TransactionRow>('transactions');
-    const existingIds = new Set(
-      rows.map((row) => row.external_id).filter((ext): ext is string => ext !== null),
-    );
-    const now = new Date().toISOString();
-    const toInsert: TransactionRow[] = [];
-    for (const entry of entries) {
-      if (entry.external_id && existingIds.has(entry.external_id)) continue;
-      if (entry.external_id) existingIds.add(entry.external_id);
-      toInsert.push({
-        id: generateId(),
-        user_id: DEV_USER_ID,
-        kind: entry.kind,
-        amount: entry.amount,
-        category: entry.category,
-        memo: entry.memo,
-        occurred_on: entry.occurred_on,
-        source: entry.source,
-        created_at: now,
-        occurred_at: entry.occurred_at,
-        external_id: entry.external_id,
-      });
-    }
-    if (toInsert.length > 0) {
-      await writeTable('transactions', [...toInsert, ...rows]);
-    }
-  });
-}
-
 // ───────────────────────── 일정 (events) ─────────────────────────
 
 type EventRow = Tables<'events'>;
@@ -389,6 +370,7 @@ export async function localSaveEvent(
     repeat: string | null;
     repeat_until: string | null;
     tag_id: string | null;
+    color: string | null;
   },
 ): Promise<void> {
   await withTableLock('events', async () => {
@@ -410,6 +392,7 @@ export async function localSaveEvent(
       repeat: values.repeat,
       repeat_until: values.repeat_until,
       tag_id: values.tag_id,
+      color: values.color,
       excluded_dates: [],
       google_event_id: null,
       google_calendar_id: null,
