@@ -1,3 +1,4 @@
+import DOMPurify from 'dompurify';
 import {
   Bold,
   Italic,
@@ -39,6 +40,7 @@ import {
   fromEditorHtml,
   normalizeSafeUrl,
   NOTE_FONT_SIZES,
+  sanitizeNoteHtml,
   toEditorHtml,
   type NoteFontSizePx,
 } from '@/lib/note-rich-text';
@@ -52,6 +54,45 @@ const WebDiv = 'div' as unknown as ComponentType<Record<string, unknown>>;
 
 const WEB_STYLE_ID = 'meoreoseo-note-editor-styles';
 const URL_IN_TEXT_RE = /((?:https?:\/\/|www\.)[^\s<>"'`]+[^\s<>"'`.,!?;:)\]}])/gi;
+const WEB_DOMPURIFY_CONFIG = {
+  ALLOWED_TAGS: [
+    'a',
+    'b',
+    'strong',
+    'i',
+    'em',
+    'u',
+    's',
+    'strike',
+    'del',
+    'br',
+    'div',
+    'p',
+    'span',
+    'ul',
+    'ol',
+    'li',
+    'font',
+  ],
+  ALLOWED_ATTR: ['href', 'style'],
+  ALLOWED_URI_REGEXP: /^https?:\/\//i,
+};
+
+function sanitizeWebEditorHtml(html: string): string {
+  const preCleaned = sanitizeNoteHtml(html);
+  if (typeof window === 'undefined') return preCleaned;
+  return DOMPurify.sanitize(preCleaned, WEB_DOMPURIFY_CONFIG);
+}
+
+/** 인라인 <script> 안 문자열 리터럴에서 </script> 탈출을 막도록 안전하게 직렬화한다. */
+function serializeForInlineScript(value: string): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
 
 type FormatState = {
   bold: boolean;
@@ -145,8 +186,8 @@ function buildWebViewHtml({
   linkBorder: string;
   autoFocus: boolean;
 }): string {
-  const safePlaceholder = JSON.stringify(placeholder);
-  const safeInitial = JSON.stringify(initialHtml);
+  const safePlaceholder = serializeForInlineScript(placeholder);
+  const safeInitial = serializeForInlineScript(sanitizeNoteHtml(initialHtml));
   return `<!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -226,9 +267,12 @@ function buildWebViewHtml({
 (function() {
   var editor = document.getElementById('editor');
   editor.setAttribute('data-placeholder', ${safePlaceholder});
-  editor.innerHTML = ${safeInitial};
 
   var URL_RE = /((?:https?:\\/\\/|www\\.)[^\\s<>"'\`]+[^\\s<>"'\`.,!?;:)\\]}])/gi;
+  var ALLOWED_TAGS = {
+    A: 1, B: 1, STRONG: 1, I: 1, EM: 1, U: 1, S: 1, STRIKE: 1, DEL: 1,
+    BR: 1, DIV: 1, P: 1, SPAN: 1, UL: 1, OL: 1, LI: 1, FONT: 1
+  };
 
   function post(payload) {
     if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
@@ -243,6 +287,77 @@ function buildWebViewHtml({
     if (!/^https?:\\/\\//i.test(candidate)) return null;
     return candidate;
   }
+
+  function applySafeStyles(srcEl, dstEl) {
+    var raw = srcEl.getAttribute('style');
+    if (!raw) return;
+    var parts = raw.split(';');
+    for (var i = 0; i < parts.length; i++) {
+      var idx = parts[i].indexOf(':');
+      if (idx === -1) continue;
+      var prop = parts[i].slice(0, idx).trim().toLowerCase();
+      var val = parts[i].slice(idx + 1).trim();
+      if (!val || /url\\s*\\(|expression\\s*\\(|javascript:/i.test(val)) continue;
+      if (prop === 'font-size' && /^\\d{1,2}(\\.\\d+)?px$/i.test(val)) {
+        var n = parseFloat(val);
+        if (n >= 10 && n <= 40) dstEl.style.fontSize = Math.round(n) + 'px';
+      } else if (prop === 'font-weight' && /^(bold|normal|[1-9]00)$/i.test(val)) {
+        dstEl.style.fontWeight = val;
+      } else if (prop === 'font-style' && /^(italic|normal)$/i.test(val)) {
+        dstEl.style.fontStyle = val;
+      } else if ((prop === 'text-decoration' || prop === 'text-decoration-line') && /^(none|underline|line-through)(\\s+(underline|line-through))*$/i.test(val)) {
+        dstEl.style.textDecoration = val;
+      }
+    }
+  }
+
+  function cloneSafeNode(node) {
+    if (node.nodeType === 3) {
+      return document.createTextNode(node.nodeValue || '');
+    }
+    if (node.nodeType !== 1) return null;
+    var tag = node.tagName.toUpperCase();
+    if (!ALLOWED_TAGS[tag]) {
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'IFRAME' || tag === 'OBJECT' || tag === 'EMBED' || tag === 'SVG' || tag === 'MATH') {
+        return null;
+      }
+      var unwrapFrag = document.createDocumentFragment();
+      for (var j = 0; j < node.childNodes.length; j++) {
+        var childCopy = cloneSafeNode(node.childNodes[j]);
+        if (childCopy) unwrapFrag.appendChild(childCopy);
+      }
+      return unwrapFrag;
+    }
+    var el = document.createElement(tag.toLowerCase());
+    if (tag === 'A') {
+      var safeHref = toSafeUrl(node.getAttribute('href'));
+      if (!safeHref) {
+        var txt = document.createTextNode(node.textContent || '');
+        return txt;
+      }
+      el.setAttribute('href', safeHref);
+    }
+    applySafeStyles(node, el);
+    for (var k = 0; k < node.childNodes.length; k++) {
+      var copied = cloneSafeNode(node.childNodes[k]);
+      if (copied) el.appendChild(copied);
+    }
+    return el;
+  }
+
+  function renderSanitizedHtml(target, rawHtml) {
+    target.replaceChildren();
+    if (!rawHtml) return;
+    var doc = new DOMParser().parseFromString(rawHtml, 'text/html');
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < doc.body.childNodes.length; i++) {
+      var safeNode = cloneSafeNode(doc.body.childNodes[i]);
+      if (safeNode) frag.appendChild(safeNode);
+    }
+    target.appendChild(frag);
+  }
+
+  renderSanitizedHtml(editor, ${safeInitial});
 
   function updateEmptyClass() {
     var text = (editor.innerText || '').replace(/\\u200B/g, '').trim();
@@ -437,18 +552,61 @@ function buildWebViewHtml({
 
   editor.addEventListener('paste', function(e) {
     var text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
-    if (!text || !URL_RE.test(text)) return;
-    URL_RE.lastIndex = 0;
     e.preventDefault();
-    var escaped = text
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-    var linked = escaped.replace(URL_RE, function(raw) {
-      var safe = toSafeUrl(raw);
-      return safe ? '<a href="' + safe.replace(/"/g, '&quot;') + '">' + raw + '</a>' : raw;
-    }).replace(/\\r\\n|\\r|\\n/g, '<br>');
-    document.execCommand('insertHTML', false, linked);
+    if (!text) return;
+    var sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !editor.contains(sel.anchorNode)) {
+      var r = document.createRange();
+      r.selectNodeContents(editor);
+      r.collapse(false);
+      sel.removeAllRanges();
+      sel.addRange(r);
+    }
+    var range = sel.getRangeAt(0);
+    range.deleteContents();
+    var frag = document.createDocumentFragment();
+    var lines = text.split(/\\r\\n|\\r|\\n/);
+    var lastNode = null;
+    for (var i = 0; i < lines.length; i++) {
+      if (i > 0) {
+        lastNode = document.createElement('br');
+        frag.appendChild(lastNode);
+      }
+      var line = lines[i];
+      URL_RE.lastIndex = 0;
+      var cursor = 0;
+      var m;
+      while ((m = URL_RE.exec(line)) !== null) {
+        if (m.index > cursor) {
+          lastNode = document.createTextNode(line.slice(cursor, m.index));
+          frag.appendChild(lastNode);
+        }
+        var raw = m[1];
+        var safe = toSafeUrl(raw);
+        if (safe) {
+          var a = document.createElement('a');
+          a.setAttribute('href', safe);
+          a.textContent = raw;
+          lastNode = a;
+        } else {
+          lastNode = document.createTextNode(raw);
+        }
+        frag.appendChild(lastNode);
+        cursor = m.index + raw.length;
+      }
+      if (cursor < line.length) {
+        lastNode = document.createTextNode(line.slice(cursor));
+        frag.appendChild(lastNode);
+      }
+    }
+    range.insertNode(frag);
+    if (lastNode) {
+      var nextRange = document.createRange();
+      nextRange.setStartAfter(lastNode);
+      nextRange.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(nextRange);
+    }
     emitChange(true);
     emitState();
   });
@@ -620,7 +778,11 @@ export function NoteRichEditor({
     if (Platform.OS !== 'web') return;
     const el = webDivRef.current;
     if (!el) return;
-    el.innerHTML = initialHtml;
+    const cleanHtml = sanitizeWebEditorHtml(initialHtml);
+    el.replaceChildren();
+    if (cleanHtml) {
+      el.appendChild(document.createRange().createContextualFragment(cleanHtml));
+    }
     if (autoFocus) {
       el.focus();
     }
@@ -950,25 +1112,64 @@ export function NoteRichEditor({
               preventDefault: () => void;
             }) => {
               const text = e.clipboardData?.getData('text/plain') ?? '';
-              if (!text || !URL_IN_TEXT_RE.test(text)) return;
-              URL_IN_TEXT_RE.lastIndex = 0;
               e.preventDefault();
-              const escaped = text
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;');
-              const linked = escaped
-                .replace(URL_IN_TEXT_RE, (raw) => {
-                  const safe = normalizeSafeUrl(raw);
-                  return safe
-                    ? `<a href="${safe.replace(/"/g, '&quot;')}">${raw}</a>`
-                    : raw;
-                })
-                .replace(/\r\n|\r|\n/g, '<br>');
-              document.execCommand('insertHTML', false, linked);
-              if (webDivRef.current) {
-                onChangeRef.current(fromEditorHtml(webDivRef.current.innerHTML));
+              const el = webDivRef.current;
+              if (!text || !el) return;
+              const sel = window.getSelection();
+              if (!sel) return;
+              if (sel.rangeCount === 0 || !el.contains(sel.anchorNode)) {
+                const r = document.createRange();
+                r.selectNodeContents(el);
+                r.collapse(false);
+                sel.removeAllRanges();
+                sel.addRange(r);
               }
+              const range = sel.getRangeAt(0);
+              range.deleteContents();
+              const frag = document.createDocumentFragment();
+              const lines = text.split(/\r\n|\r|\n/);
+              let lastNode: Node | null = null;
+              for (let i = 0; i < lines.length; i += 1) {
+                if (i > 0) {
+                  lastNode = document.createElement('br');
+                  frag.appendChild(lastNode);
+                }
+                const line = lines[i];
+                URL_IN_TEXT_RE.lastIndex = 0;
+                let cursor = 0;
+                let m: RegExpExecArray | null;
+                while ((m = URL_IN_TEXT_RE.exec(line)) !== null) {
+                  if (m.index > cursor) {
+                    lastNode = document.createTextNode(line.slice(cursor, m.index));
+                    frag.appendChild(lastNode);
+                  }
+                  const raw = m[1];
+                  const safe = normalizeSafeUrl(raw);
+                  if (safe) {
+                    const a = document.createElement('a');
+                    a.setAttribute('href', safe);
+                    a.textContent = raw;
+                    lastNode = a;
+                  } else {
+                    lastNode = document.createTextNode(raw);
+                  }
+                  frag.appendChild(lastNode);
+                  cursor = m.index + raw.length;
+                }
+                if (cursor < line.length) {
+                  lastNode = document.createTextNode(line.slice(cursor));
+                  frag.appendChild(lastNode);
+                }
+              }
+              range.insertNode(frag);
+              if (lastNode) {
+                const nextRange = document.createRange();
+                nextRange.setStartAfter(lastNode);
+                nextRange.collapse(true);
+                sel.removeAllRanges();
+                sel.addRange(nextRange);
+              }
+              onChangeRef.current(fromEditorHtml(el.innerHTML));
               readWebFormatState();
             }}
             onInput={(e: { currentTarget: HTMLDivElement }) => {
