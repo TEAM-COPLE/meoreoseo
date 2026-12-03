@@ -6,7 +6,6 @@ export const SWIPE_ROUTES = [
   { path: '/calendar', label: '일정' },
   { path: '/study', label: '공부' },
   { path: '/notes', label: '메모' },
-  { path: '/money', label: '가계부' },
 ] as const;
 
 export type SwipeRoute = (typeof SWIPE_ROUTES)[number];

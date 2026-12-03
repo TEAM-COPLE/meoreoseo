@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ThemedText } from '@/components/themed-text';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
+import { useWeather, useWeatherCity } from '@/hooks/use-weather';
 
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 const STAGGER_MS = 95;
@@ -187,7 +188,7 @@ export function SectionSkeleton({ variant = 'list' }: { variant?: SectionSkeleto
 }
 
 /**
- * 목록 화면(할 일, 일정, 메모, 가계부, 습관)에서 DB 로딩 중 보여주는 계단식 스켈레톤 카드 목록.
+ * 목록 화면(할 일, 일정, 메모, 습관)에서 DB 로딩 중 보여주는 계단식 스켈레톤 카드 목록.
  */
 export function SkeletonList({ count = 4 }: { count?: number }) {
   const theme = useTheme();
@@ -368,8 +369,9 @@ export function AppLoadingScreen({ statusText }: { statusText?: string }) {
 }
 
 /**
- * 앱/웹 최초 실행 시 로그인 확인 및 초기 DB 쿼리가 끝날 때까지
+ * 앱/웹 최초 실행 시 로그인 확인 및 기상청 날씨 불러오기가 끝날 때까지
  * AppLoadingScreen 을 오버레이로 유지한 뒤 부드럽게 페이드아웃한다.
+ * (오프라인 상태이거나 응답이 지연되면 최대 8초 뒤 자동으로 해제된다.)
  */
 export function InitialDbLoadingOverlay({
   authLoading,
@@ -379,8 +381,20 @@ export function InitialDbLoadingOverlay({
   signedIn: boolean;
 }) {
   const [unmounted, setUnmounted] = useState(false);
+  const [timedOut, setTimedOut] = useState(false);
   const [fade] = useState(() => new Animated.Value(1));
-  const readyToFade = !authLoading;
+
+  const waitWeather = !authLoading && signedIn && !unmounted;
+  const city = useWeatherCity(waitWeather);
+  const weather = useWeather(city.data, waitWeather);
+  const weatherDone = !signedIn || (!city.isPending && !weather.isPending);
+  const readyToFade = !authLoading && (weatherDone || timedOut);
+
+  useEffect(() => {
+    if (!waitWeather || weatherDone) return;
+    const timer = setTimeout(() => setTimedOut(true), 8_000);
+    return () => clearTimeout(timer);
+  }, [waitWeather, weatherDone]);
 
   useEffect(() => {
     if (!readyToFade) return;
@@ -403,7 +417,7 @@ export function InitialDbLoadingOverlay({
       pointerEvents={readyToFade ? 'none' : 'auto'}
       style={[styles.overlayRoot, { opacity: fade }]}>
       <AppLoadingScreen
-        statusText={!authLoading && signedIn ? '데이터를 불러오는 중…' : undefined}
+        statusText={!authLoading && signedIn ? '날씨 정보를 불러오는 중…' : undefined}
       />
     </Animated.View>
   );

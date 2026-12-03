@@ -48,6 +48,8 @@ type EventRow = {
   repeat_until: string | null;
   /** 붙인 태그의 id (없으면 null) */
   tag_id: string | null;
+  /** 일정 개별 색상 (#RRGGBB, 미지정이면 null) */
+  color: string | null;
   /** 반복 중 빠진 날짜들 (구글 캘린더에서 그날만 지운 경우 등) */
   excluded_dates: string[];
   /** 구글 캘린더 쪽 같은 일정의 id (서버만 바꾼다) */
@@ -123,23 +125,6 @@ type NoteRow = {
   pinned: boolean;
   created_at: string;
   updated_at: string;
-};
-
-type TransactionRow = {
-  id: string;
-  user_id: string;
-  kind: string;
-  amount: number;
-  category: string;
-  memo: string | null;
-  occurred_on: string;
-  /** 기록 경로: 'manual'(직접) / 'notification'(결제 알림) / 'import'(엑셀 가져오기) */
-  source: string;
-  created_at: string;
-  /** 결제한 시각 (알 수 있을 때만) */
-  occurred_at: string | null;
-  /** 자동 입력 한 건을 구별하는 이름 (같은 것이 두 번 들어오지 않게) */
-  external_id: string | null;
 };
 
 type UserSettingsRow = {
@@ -254,6 +239,7 @@ export type Database = {
         | 'repeat'
         | 'repeat_until'
         | 'tag_id'
+        | 'color'
         | 'excluded_dates'
         | 'google_event_id'
         | 'google_calendar_id'
@@ -273,17 +259,6 @@ export type Database = {
       notes: Table<
         NoteRow,
         'id' | 'user_id' | 'title' | 'body' | 'pinned' | 'created_at' | 'updated_at'
-      >;
-      transactions: Table<
-        TransactionRow,
-        | 'id'
-        | 'user_id'
-        | 'memo'
-        | 'occurred_on'
-        | 'source'
-        | 'created_at'
-        | 'occurred_at'
-        | 'external_id'
       >;
       user_settings: Table<
         UserSettingsRow,

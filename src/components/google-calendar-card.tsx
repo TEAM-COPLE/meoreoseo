@@ -153,7 +153,7 @@ export function GoogleCalendarCard() {
       <Card>
         <ThemedText type="smallBold">구글 캘린더 연동</ThemedText>
         <ThemedText type="small" themeColor="textSecondary">
-          개발 모드(기기 내 저장)에서는 구글 캘린더 연동을 사용할 수 없어요.
+          오프라인 모드(기기 내 저장)에서는 구글 캘린더 연동을 사용할 수 없어요.
         </ThemedText>
       </Card>
     );

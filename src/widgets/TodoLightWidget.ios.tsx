@@ -1,0 +1,157 @@
+import { Button, HStack, Link, Spacer, Text, VStack } from '@expo/ui/swift-ui';
+import {
+  background,
+  buttonStyle,
+  containerBackground,
+  cornerRadius,
+  font,
+  foregroundStyle,
+  frame,
+  padding,
+  strikethrough,
+  widgetURL,
+} from '@expo/ui/swift-ui/modifiers';
+import { createWidget, type WidgetEnvironment } from 'expo-widgets';
+
+import { INITIAL_TODO_WIDGET_PROPS, type TodoWidgetProps } from './types';
+
+function TodoLightWidgetLayout(props: TodoWidgetProps, environment: WidgetEnvironment) {
+  'widget';
+
+  const c = {
+    bg: '#FFFFFF',
+    surface: '#F4F4F7',
+    text: '#111114',
+    textSecondary: '#6E6E7A',
+    tint: '#111114',
+    tintSoft: '#EFEFF4',
+    onTint: '#FFFFFF',
+    success: '#0E9F6E',
+    warm: '#D97706',
+    danger: '#DC263F',
+    dangerSoft: '#FFF0F2',
+  };
+
+  const maxItems = environment.widgetFamily === 'systemLarge' ? 6 : 3;
+
+  return (
+    <VStack
+      alignment="leading"
+      spacing={8}
+      modifiers={[
+        padding({ all: 14 }),
+        frame({ maxWidth: Infinity, maxHeight: Infinity, alignment: 'topLeading' }),
+        containerBackground(c.bg, 'widget'),
+        widgetURL('meoreoseo://todos'),
+      ]}>
+      <HStack spacing={6}>
+        <Link destination="meoreoseo://todos">
+          <HStack spacing={6}>
+            <Text modifiers={[font({ size: 15, weight: 'bold' }), foregroundStyle(c.text)]}>
+              할 일
+            </Text>
+            <Text
+              modifiers={[
+                font({ size: 11, weight: 'semibold' }),
+                foregroundStyle(c.tint),
+                padding({ horizontal: 7, vertical: 2 }),
+                background(c.tintSoft),
+                cornerRadius(99),
+              ]}>
+              {`${props.pendingCount}개 남음`}
+            </Text>
+          </HStack>
+        </Link>
+        <Spacer />
+        <Link destination="meoreoseo://todos?add=1">
+          <Text
+            modifiers={[
+              font({ size: 11, weight: 'bold' }),
+              foregroundStyle(c.tint),
+              padding({ horizontal: 9, vertical: 4 }),
+              background(c.tintSoft),
+              cornerRadius(99),
+            ]}>
+            + 추가
+          </Text>
+        </Link>
+      </HStack>
+
+      {props.items.length === 0 ? (
+        <VStack
+          modifiers={[
+            frame({ maxWidth: Infinity, maxHeight: Infinity, alignment: 'center' }),
+            background(c.surface),
+            cornerRadius(12),
+          ]}>
+          <Text modifiers={[font({ size: 13 }), foregroundStyle(c.textSecondary)]}>
+            남은 할 일이 없어요
+          </Text>
+        </VStack>
+      ) : (
+        <VStack alignment="leading" spacing={6}>
+          {props.items.slice(0, maxItems).map((item) => (
+            <Button
+              key={item.id}
+              target={`toggle-todo:${item.id}`}
+              onPress={() => {
+                const nextItems = props.items.map((t) =>
+                  t.id === item.id ? { ...t, done: !t.done } : t,
+                );
+                const delta = item.done ? 1 : -1;
+                return {
+                  pendingCount: Math.max(0, props.pendingCount + delta),
+                  items: nextItems,
+                };
+              }}
+              modifiers={[buttonStyle('plain')]}>
+              <HStack
+                spacing={8}
+                modifiers={[
+                  padding({ horizontal: 10, vertical: 7 }),
+                  frame({ maxWidth: Infinity, alignment: 'leading' }),
+                  background(c.surface),
+                  cornerRadius(10),
+                ]}>
+                <Text
+                  modifiers={[
+                    font({ size: 13, weight: 'bold' }),
+                    foregroundStyle(item.done ? c.tint : c.textSecondary),
+                  ]}>
+                  {item.done ? '☑' : '☐'}
+                </Text>
+                <Text
+                  modifiers={[
+                    font({ size: 13, weight: 'medium' }),
+                    foregroundStyle(item.done ? c.textSecondary : c.text),
+                    strikethrough({ isActive: item.done, pattern: 'solid' }),
+                  ]}>
+                  {item.title}
+                </Text>
+                <Spacer />
+                {item.dueLabel ? (
+                  <Text
+                    modifiers={[
+                      font({ size: 10, weight: 'semibold' }),
+                      foregroundStyle(item.isOverdue ? c.danger : c.tint),
+                      padding({ horizontal: 6, vertical: 2 }),
+                      background(item.isOverdue ? c.dangerSoft : c.tintSoft),
+                      cornerRadius(6),
+                    ]}>
+                    {item.dueLabel}
+                  </Text>
+                ) : null}
+              </HStack>
+            </Button>
+          ))}
+        </VStack>
+      )}
+    </VStack>
+  );
+}
+
+export default createWidget<TodoWidgetProps>(
+  'TodoLightWidget',
+  TodoLightWidgetLayout,
+  INITIAL_TODO_WIDGET_PROPS,
+);

@@ -108,7 +108,8 @@ export function FlightPassportModal({ visible, passport, onClose }: Props) {
             <ScrollView
               style={styles.list}
               contentContainerStyle={styles.stampGrid}
-              showsVerticalScrollIndicator>
+              showsVerticalScrollIndicator={false}
+              showsHorizontalScrollIndicator={false}>
               {stamps.map((stamp) => {
                 const dateText = stamp.lastArrivedAt.slice(0, 10);
                 return (

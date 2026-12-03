@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { ColorPickerField } from '@/components/ui/color-picker-modal';
 import { FormModal } from '@/components/ui/form-modal';
 import { TextField } from '@/components/ui/text-field';
 import { useDeleteStudySubject, useSaveStudySubject } from '@/hooks/use-study';
@@ -8,9 +9,7 @@ import { confirm, errorMessage } from '@/lib/format';
 import type { StudySubject } from '@/lib/study';
 import { isHexColor, TAG_COLOR_KEYS, tagColorValue } from '@/lib/tags';
 
-import { RgbColorWheel } from './rgb-color-wheel';
-
-/** 과목 추가·수정 양식 (컬러 휠 + 그라데이션 슬라이더 + HEX/RGB 선택) */
+/** 과목 추가·수정 양식 (색상 선택은 RGB 컬러 피커 팝업으로 표시) */
 export function StudySubjectForm({
   subject,
   usedColors,
@@ -35,7 +34,6 @@ export function StudySubjectForm({
     const fallbackKey = TAG_COLOR_KEYS.find((key) => !usedColors.includes(key)) ?? 'blue';
     return tagColorValue(fallbackKey, scheme);
   });
-  const [draggingColor, setDraggingColor] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function submit() {
@@ -77,7 +75,6 @@ export function StudySubjectForm({
       onSubmit={submit}
       submitting={save.isPending || remove.isPending}
       onDelete={subject ? deleteSubject : undefined}
-      scrollEnabled={!draggingColor}
       error={error}>
       <TextField
         label="과목 이름"
@@ -91,9 +88,10 @@ export function StudySubjectForm({
         autoFocus={!subject}
       />
 
-      <RgbColorWheel
+      <ColorPickerField
+        label="과목 색상"
+        popupTitle="과목 색상"
         value={color}
-        onDragChange={setDraggingColor}
         onChange={(nextHex) => {
           setColor(nextHex);
           setError(null);

@@ -1,10 +1,11 @@
+import { Crown, Medal } from 'lucide-react-native';
 import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { formatClock, rankLabel } from '@/lib/study';
+import { formatClock } from '@/lib/study';
 
 import { LiveBadge } from './common';
 
@@ -53,13 +54,28 @@ export const BoardRow = memo(function BoardRow({
           borderColor: isMe ? theme.tint : theme.border,
         },
       ]}>
-      <ThemedText style={[styles.rank, top && styles.medal]} themeColor={top ? 'text' : 'textSecondary'}>
-        {rankLabel(rank)}
-      </ThemedText>
+      <View style={styles.rankWrap}>
+        {top ? (
+          <View style={styles.medalWrap}>
+            <Medal
+              size={18}
+              color={rank === 1 ? theme.accentWarm : rank === 2 ? theme.textSecondary : theme.tint}
+              strokeWidth={2}
+            />
+            <ThemedText type="smallBold" style={styles.medalNum}>
+              {rank}
+            </ThemedText>
+          </View>
+        ) : (
+          <ThemedText style={styles.rank} themeColor="textSecondary">
+            {rank}
+          </ThemedText>
+        )}
+      </View>
       <View style={styles.body}>
         <View style={styles.nameLine}>
+          {isOwner ? <Crown size={14} color={theme.accentWarm} strokeWidth={2.1} /> : null}
           <ThemedText type="smallBold" numberOfLines={1} style={styles.name}>
-            {isOwner ? '👑 ' : ''}
             {nickname}
             {isMe ? ' (나)' : ''}
           </ThemedText>
@@ -90,15 +106,24 @@ const styles = StyleSheet.create({
     borderRadius: Radius.large,
     borderWidth: 1,
   },
-  rank: {
+  rankWrap: {
     width: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rank: {
     textAlign: 'center',
     fontWeight: '700',
     fontSize: 15,
   },
-  medal: {
-    fontSize: 22,
-    lineHeight: 28,
+  medalWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 1,
+  },
+  medalNum: {
+    fontSize: 10,
+    lineHeight: 12,
   },
   body: {
     flex: 1,

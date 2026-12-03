@@ -4,7 +4,13 @@ import { isDevMode, requireUserId, useAuth } from '@/lib/auth';
 import { localGetWeatherCity, localSaveWeatherCity } from '@/lib/local-db';
 import { check } from '@/lib/query';
 import { supabase } from '@/lib/supabase';
-import { DEFAULT_CITY, fetchWeather, searchPlaces, type City } from '@/lib/weather';
+import {
+  DEFAULT_CITY,
+  fetchWeather,
+  isOfflineWeatherError,
+  searchPlaces,
+  type City,
+} from '@/lib/weather';
 
 const CITY_KEY = 'weather-city';
 
@@ -105,6 +111,7 @@ export function useWeather(city: City | undefined, enabled = true) {
     queryFn: () => fetchWeather(city as City),
     enabled: enabled && city !== undefined,
     staleTime: WEATHER_STALE_MS,
+    retry: (failureCount, error) => !isOfflineWeatherError(error) && failureCount < 1,
     // 앱을 오래 켜 두어도 30분마다 새로 받아 온다.
     refetchInterval: WEATHER_STALE_MS,
   });

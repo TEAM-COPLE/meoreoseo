@@ -10,40 +10,31 @@ import {
   size,
   width,
 } from '@expo/ui/jetpack-compose/modifiers';
-import { createWidget, type WidgetEnvironment } from 'expo-widgets';
+import { createWidget } from 'expo-widgets';
 
 import { INITIAL_ROUTINES_WIDGET_PROPS, type RoutinesWidgetProps } from './types';
 
-function RoutinesWidgetLayout(props: RoutinesWidgetProps, environment: WidgetEnvironment) {
+function RoutinesWidgetLayout(props: RoutinesWidgetProps) {
   'widget';
 
-  const isDark = (environment.colorScheme ?? props.colorScheme) === 'dark';
-  const c = isDark
-    ? {
-        bg: '#1F1E2E',
-        surface: '#2B2A40',
-        text: '#F5F5FA',
-        textSecondary: '#8F8FA8',
-        tint: '#9B8AFB',
-        tintSoft: '#282447',
-        warm: '#F5A623',
-        success: '#4ADE80',
-      }
-    : {
-        bg: '#FFFFFF',
-        surface: '#F4F5FA',
-        text: '#171626',
-        textSecondary: '#6B6C84',
-        tint: '#6354EA',
-        tintSoft: '#EEECFD',
-        warm: '#D9820B',
-        success: '#0E9F6E',
-      };
+  const c = {
+    bg: '#0E0E11',
+    surface: '#1A1A20',
+    text: '#FFFFFF',
+    textSecondary: '#8E8E9A',
+    tint: '#FFFFFF',
+    tintSoft: '#24242C',
+    onTint: '#0E0E11',
+    success: '#4ADE80',
+    warm: '#FBBF24',
+    danger: '#FF6B78',
+    dangerSoft: '#2B1418',
+  };
 
   const nextItem = props.items.find((r) => !r.done) ?? props.items[0] ?? null;
 
   return (
-    <Column modifiers={[fillMaxSize(), background(c.bg), cornerRadius(18), paddingAll(12)]}>
+    <Column modifiers={[fillMaxSize(), background(c.bg), cornerRadius(20), paddingAll(12)]}>
       {/* 상단 바: 4x1에서도 루틴 진행률·다음 루틴·추가 버튼이 한눈에 보이도록 배치 */}
       <Box modifiers={[fillMaxWidth()]}>
         <Box contentAlignment="centerStart" modifiers={[fillMaxWidth(), padding(0, 0, 58, 0)]}>
@@ -138,7 +129,7 @@ function RoutinesWidgetLayout(props: RoutinesWidgetProps, environment: WidgetEnv
                       cornerRadius(6),
                     ]}>
                     <Text
-                      color={item.done ? '#FFFFFF' : c.textSecondary}
+                      color={item.done ? c.onTint : c.textSecondary}
                       style={{ fontSize: 11, fontWeight: '700' }}>
                       {item.done ? '✓' : ''}
                     </Text>

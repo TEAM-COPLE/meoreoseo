@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Plus } from 'lucide-react-native';
+import { Bell, BellOff, Plus, Sun } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -221,12 +221,40 @@ export default function RoutinesScreen() {
                         {routine.title}
                       </ThemedText>
                     </View>
-                    <ThemedText type="small" themeColor="textSecondary">
-                      {weekdaysLabel(routine.weekdays)}
-                      {routine.kind === 'briefing' ? ' · ☀️ 할 일·일정·날씨 요약' : ''}
-                      {routine.notify ? ' · 🔔 알림' : ' · 🔕 알림 끔'}
-                      {forToday ? '' : ' · 오늘은 쉬는 날'}
-                    </ThemedText>
+                    <View style={styles.metaRow}>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {weekdaysLabel(routine.weekdays)}
+                      </ThemedText>
+                      {routine.kind === 'briefing' ? (
+                        <View style={styles.metaChip}>
+                          <ThemedText type="small" themeColor="textSecondary">
+                            ·
+                          </ThemedText>
+                          <Sun size={12} color={theme.textSecondary} strokeWidth={2} />
+                          <ThemedText type="small" themeColor="textSecondary">
+                            할 일·일정·날씨 요약
+                          </ThemedText>
+                        </View>
+                      ) : null}
+                      <View style={styles.metaChip}>
+                        <ThemedText type="small" themeColor="textSecondary">
+                          ·
+                        </ThemedText>
+                        {routine.notify ? (
+                          <Bell size={12} color={theme.textSecondary} strokeWidth={2} />
+                        ) : (
+                          <BellOff size={12} color={theme.textSecondary} strokeWidth={2} />
+                        )}
+                        <ThemedText type="small" themeColor="textSecondary">
+                          {routine.notify ? '알림' : '알림 끔'}
+                        </ThemedText>
+                      </View>
+                      {forToday ? null : (
+                        <ThemedText type="small" themeColor="textSecondary">
+                          · 오늘은 쉬는 날
+                        </ThemedText>
+                      )}
+                    </View>
                   </Pressable>
                 </View>
               </Card>
@@ -249,12 +277,12 @@ export default function RoutinesScreen() {
 
 const KIND_OPTIONS = [
   { value: 'normal', label: '보통 루틴' },
-  { value: 'briefing', label: '☀️ 아침 브리핑' },
+  { value: 'briefing', label: '아침 브리핑', icon: Sun },
 ] as const;
 
 const NOTIFY_OPTIONS = [
-  { value: 'on', label: '🔔 알림 받기' },
-  { value: 'off', label: '🔕 알림 끄기' },
+  { value: 'on', label: '알림 받기', icon: Bell },
+  { value: 'off', label: '알림 끄기', icon: BellOff },
 ] as const;
 
 /** 루틴 추가·수정 양식 */
@@ -512,5 +540,16 @@ const styles = StyleSheet.create({
   presetRow: {
     flexDirection: 'row',
     gap: Spacing.two,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 4,
+  },
+  metaChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
   },
 });

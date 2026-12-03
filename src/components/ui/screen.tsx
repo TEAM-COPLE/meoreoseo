@@ -182,6 +182,7 @@ export function Screen({
         ref={scrollRef}
         scrollEnabled={scrollEnabled}
         showsVerticalScrollIndicator={!isNative}
+        showsHorizontalScrollIndicator={false}
         onScroll={isNative || onScroll ? handleInternalScroll : undefined}
         scrollEventThrottle={isNative || onScroll ? 16 : undefined}
         onContentSizeChange={handleInternalContentSizeChange}
@@ -378,8 +379,9 @@ export function Card({
         : highlight
           ? theme.tint
           : theme.border,
-      borderWidth: selected ? 1.5 : 1,
+      borderWidth: selected ? (Platform.OS === "web" ? 1 : 1.5) : 1,
     },
+    Platform.OS === "web" && ({ backgroundClip: "padding-box" } as ViewStyle),
     isLight && styles.cardShadowLight,
     selecting && Platform.OS === "web" && styles.noSelect,
     style,

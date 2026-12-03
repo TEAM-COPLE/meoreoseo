@@ -1,6 +1,7 @@
 import { activeUserId, hasActiveSession, isDevMode } from './auth';
 import type { Tables } from './database.types';
 import { localDeleteNote, localSaveNote } from './local-db';
+import { notePlainText } from './note-rich-text';
 import { queryClient } from './query';
 import { supabase } from './supabase';
 
@@ -113,7 +114,7 @@ export function createNoteAutosaver(
       pending = null;
 
       // 아직 저장한 적 없는 빈 메모는 만들지 않는다.
-      if (!noteId && !draft.title.trim() && !draft.body.trim()) {
+      if (!noteId && !draft.title.trim() && !notePlainText(draft.body).trim()) {
         onStatus('idle');
         continue;
       }

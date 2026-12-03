@@ -47,6 +47,8 @@ export type EventInput = {
   repeat_until: string | null;
   /** 붙인 태그의 id (없으면 null) */
   tag_id: string | null;
+  /** 일정 개별 색상 (#RRGGBB, 미지정이면 null) */
+  color: string | null;
 };
 
 const KEY = ["events"];

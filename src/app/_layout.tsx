@@ -21,7 +21,11 @@ import { SafeBoundary } from '@/components/safe-boundary';
 import { StudyModalHost } from '@/components/study/study-modal-host';
 import { StudyTimerSync } from '@/components/study-timer-sync';
 import { WidgetSync } from '@/components/widget-sync';
+import { ColorPickerRootHost } from '@/components/ui/color-picker-modal';
 import { ConfirmRootHost } from '@/components/ui/confirm-modal';
+import { DatePickerRootHost } from '@/components/ui/date-picker-modal';
+import { TagEditorRootHost } from '@/components/ui/tag-editor-modal';
+import { TimePickerRootHost } from '@/components/ui/time-picker-modal';
 import { InitialDbLoadingOverlay } from '@/components/ui/loading-animation';
 import { useAutoUpdateOnAppActive } from '@/lib/app-version';
 import { AuthProvider, useAuth } from '@/lib/auth';
@@ -113,10 +117,10 @@ function ThemedRootNavigator() {
     if (!loading) SplashScreen.hideAsync().catch(() => {});
   }, [loading]);
 
-  // 기본 화면은 세로로 유지하고, 비행 타이머 모달이 열렸을 때만 가로 회전을 허용한다.
+  // 모든 화면에서 기기 설정에 따라 가로·세로 자동 회전을 허용한다.
   useEffect(() => {
     if (Platform.OS === 'web') return;
-    ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
+    ScreenOrientation.unlockAsync().catch(() => {});
   }, []);
 
   return (
@@ -169,6 +173,10 @@ function ThemedRootNavigator() {
           <Stack.Screen name="auth-callback" />
         </Stack>
       ) : null}
+      <TagEditorRootHost />
+      <ColorPickerRootHost />
+      <TimePickerRootHost />
+      <DatePickerRootHost />
       <ConfirmRootHost />
       <CommandPaletteHost enabled={signedIn && !loading} />
       <StudyModalHost enabled={signedIn && !loading} />

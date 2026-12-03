@@ -1,11 +1,17 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from "react-native";
 
-import { ThemedText } from '@/components/themed-text';
-import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
-import { WEEKDAY_LABELS, dayOf, monthGrid, todayISO, type YearMonth } from '@/lib/dates';
+import { ThemedText } from "@/components/themed-text";
+import { Radius, Spacing } from "@/constants/theme";
+import { useTheme } from "@/hooks/use-theme";
+import {
+    WEEKDAY_LABELS,
+    dayOf,
+    monthGrid,
+    todayISO,
+    type YearMonth,
+} from "@/lib/dates";
 
-import { MonthSwitcher } from './month-switcher';
+import { MonthSwitcher } from "./month-switcher";
 
 type Props = {
   /** 지금 보여주는 달 */
@@ -16,14 +22,22 @@ type Props = {
   onSelect: (iso: string) => void;
   /** 점으로 표시할 날짜들 (예: 일정이 있는 날) */
   marks?: ReadonlySet<string>;
-  /** 날짜마다 찍을 점의 색들 (예: 그날 일정·할 일의 태그 색). 최대 3개까지 보인다. */
+  /** 날짜마다 찍을 점의 색들 (예: 그날 일정·할 일의 태그 색). 최대 6개(3×2)까지 보인다. */
   markColors?: ReadonlyMap<string, readonly string[]>;
 };
 
-const MAX_DOTS = 3;
+const MAX_DOTS = 6;
+const DOTS_PER_ROW = 3;
 
 /** 한 달짜리 달력. 일정 화면과 날짜 고르기에서 함께 쓴다. */
-export function MonthCalendar({ month, onChangeMonth, selected, onSelect, marks, markColors }: Props) {
+export function MonthCalendar({
+  month,
+  onChangeMonth,
+  selected,
+  onSelect,
+  marks,
+  markColors,
+}: Props) {
   const theme = useTheme();
   const today = todayISO();
   const weeks = monthGrid(month);
@@ -49,6 +63,13 @@ export function MonthCalendar({ month, onChangeMonth, selected, onSelect, marks,
 
             const isSelected = iso === selected;
             const isToday = iso === today;
+            const dayColors = markColors
+              ? (markColors.get(iso) ?? []).slice(0, MAX_DOTS)
+              : null;
+            const firstRow = dayColors ? dayColors.slice(0, DOTS_PER_ROW) : [];
+            const secondRow = dayColors
+              ? dayColors.slice(DOTS_PER_ROW, MAX_DOTS)
+              : [];
             return (
               <View key={iso} style={styles.cell}>
                 <Pressable
@@ -58,35 +79,69 @@ export function MonthCalendar({ month, onChangeMonth, selected, onSelect, marks,
                   onPress={() => onSelect(iso)}
                   style={({ pressed }) => [
                     styles.day,
+                    markColors && styles.dayWithDots,
                     isSelected && { backgroundColor: theme.tint },
                     !isSelected && isToday && { borderColor: theme.tint },
                     pressed && styles.pressed,
-                  ]}>
+                  ]}
+                >
                   <ThemedText
                     type="small"
-                    style={{ color: isSelected ? theme.onTint : theme.text }}>
+                    style={[
+                      styles.dayText,
+                      { color: isSelected ? theme.onTint : theme.text },
+                    ]}
+                  >
                     {dayOf(iso)}
                   </ThemedText>
                   {markColors ? (
-                    <View style={styles.dots}>
-                      {(markColors.get(iso) ?? []).slice(0, MAX_DOTS).map((color) => (
-                        <View
-                          key={color}
-                          style={[
-                            styles.mark,
-                            styles.colorMark,
-                            // 선택된 날(파란 동그라미) 위에서도 점이 보이도록 흰 테두리를 두른다.
-                            { backgroundColor: color, borderColor: isSelected ? theme.onTint : 'transparent' },
-                          ]}
-                        />
-                      ))}
+                    <View style={styles.dotsGrid}>
+                      {firstRow.length > 0 ? (
+                        <View style={styles.dotsRow}>
+                          {firstRow.map((color) => (
+                            <View
+                              key={color}
+                              style={[
+                                styles.colorMark,
+                                // 선택된 날 박스 위에서도 점이 또렷하게 보이도록 테두리를 두른다.
+                                {
+                                  backgroundColor: color,
+                                  borderColor: isSelected
+                                    ? theme.onTint
+                                    : "transparent",
+                                },
+                              ]}
+                            />
+                          ))}
+                        </View>
+                      ) : null}
+                      {secondRow.length > 0 ? (
+                        <View style={styles.dotsRow}>
+                          {secondRow.map((color) => (
+                            <View
+                              key={color}
+                              style={[
+                                styles.colorMark,
+                                {
+                                  backgroundColor: color,
+                                  borderColor: isSelected
+                                    ? theme.onTint
+                                    : "transparent",
+                                },
+                              ]}
+                            />
+                          ))}
+                        </View>
+                      ) : null}
                     </View>
                   ) : (
                     <View
                       style={[
                         styles.mark,
                         marks?.has(iso) && {
-                          backgroundColor: isSelected ? theme.onTint : theme.tint,
+                          backgroundColor: isSelected
+                            ? theme.onTint
+                            : theme.tint,
                         },
                       ]}
                     />
@@ -106,21 +161,30 @@ const styles = StyleSheet.create({
     gap: Spacing.one,
   },
   week: {
-    flexDirection: 'row',
+    flexDirection: "row",
   },
   cell: {
     flex: 1,
-    alignItems: 'center',
+    alignItems: "center",
     paddingVertical: 2,
   },
   day: {
     width: 40,
     height: 40,
-    borderRadius: Radius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderRadius: Radius.medium,
+    alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1.5,
-    borderColor: 'transparent',
+    borderColor: "transparent",
+  },
+  dayWithDots: {
+    width: 42,
+    height: 44,
+    justifyContent: "flex-start",
+    paddingTop: 3,
+  },
+  dayText: {
+    lineHeight: 18,
   },
   pressed: {
     opacity: 0.7,
@@ -131,17 +195,21 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     marginTop: 1,
   },
-  dots: {
-    flexDirection: 'row',
+  dotsGrid: {
+    alignItems: "center",
     gap: 2,
-    height: 7,
-    marginTop: 1,
+    minHeight: 14,
+    marginTop: 2,
+  },
+  dotsRow: {
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: 2,
   },
   colorMark: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    marginTop: 0,
-    borderWidth: 1,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    borderWidth: 0.8,
   },
 });

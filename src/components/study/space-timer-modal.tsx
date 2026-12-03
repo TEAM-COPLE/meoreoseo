@@ -1,7 +1,5 @@
-import * as ScreenOrientation from 'expo-screen-orientation';
 import {
   CheckCircle2,
-  Columns2,
   Compass,
   Globe2,
   LocateFixed,
@@ -10,12 +8,10 @@ import {
   Radio,
   Rocket,
   RotateCcw,
-  Rows2,
   Save,
   Sparkles,
   Volume2,
   VolumeX,
-  Zap,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -52,34 +48,6 @@ import type { SpaceCameraMode, SpaceSolarState } from './space-solar-html';
 import { ThemeModalShell } from './theme-modal-shell';
 import { useSpaceAudio, useSpaceAudioSettings } from './use-space-audio';
 
-const SECRET_TEST_ORDER: readonly PlanetId[] = [
-  'mercury',
-  'venus',
-  'earth',
-  'moon',
-  'mars',
-  'jupiter',
-  'saturn',
-  'uranus',
-  'neptune',
-];
-const SECRET_TEST_SEQUENCE: readonly PlanetId[] = [...SECRET_TEST_ORDER, ...SECRET_TEST_ORDER];
-const TEST_MODE_SECONDS = 10;
-
-// 모달을 닫았다가 다시 열어도 테스트 모드 해금 여부를 유지한다.
-const persistedSpaceTestUi = {
-  testModeUnlocked: false,
-  testModeEnabled: false,
-};
-
-function setPersistedTestModeUnlocked(value: boolean) {
-  persistedSpaceTestUi.testModeUnlocked = value;
-}
-
-function setPersistedTestModeEnabled(value: boolean) {
-  persistedSpaceTestUi.testModeEnabled = value;
-}
-
 type Props = {
   visible: boolean;
   running: boolean;
@@ -113,39 +81,9 @@ export function SpaceTimerModal({
   const theme = useTheme();
   const { resolvedScheme } = useThemeMode();
   const { width, height } = useWindowDimensions();
-  const [landscapeOverride, setLandscapeOverride] = useState<boolean | null>(null);
-  const isLandscape = landscapeOverride ?? (width >= 900 || width > height);
+  const isLandscape = width >= 900 || width > height;
   const isWide = isLandscape;
   const solarRef = useRef<SpaceSolarHandle>(null);
-
-  // 우주선 타이머가 열려 있는 동안 모바일 가로/세로 회전을 허용하고, 닫으면 세로로 복원한다.
-  useEffect(() => {
-    if (Platform.OS === 'web') return;
-    if (visible) {
-      ScreenOrientation.unlockAsync().catch(() => {});
-      return () => {
-        ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
-      };
-    }
-    ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
-  }, [visible]);
-
-  function handleToggleOrientation() {
-    const nextLandscape = !isLandscape;
-    if (Platform.OS !== 'web') {
-      setLandscapeOverride(null);
-      ScreenOrientation.lockAsync(
-        nextLandscape
-          ? ScreenOrientation.OrientationLock.LANDSCAPE
-          : ScreenOrientation.OrientationLock.PORTRAIT_UP,
-      ).catch(() => {
-        // 기기에서 방향 잠금을 지원하지 않으면 레이아웃만 전환한다.
-        setLandscapeOverride(nextLandscape);
-      });
-      return;
-    }
-    setLandscapeOverride(nextLandscape);
-  }
 
   const {
     store,
@@ -192,17 +130,8 @@ export function SpaceTimerModal({
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [lockedNotice, setLockedNotice] = useState<string | null>(null);
   const [dismissedArrivalKey, setDismissedArrivalKey] = useState<string | null>(null);
-  const [testModeUnlocked, setTestModeUnlocked] = useState(
-    () => persistedSpaceTestUi.testModeUnlocked,
-  );
-  const [testModeEnabled, setTestModeEnabled] = useState(
-    () => persistedSpaceTestUi.testModeEnabled,
-  );
-  const secretStepRef = useRef(0);
   const launchingRef = useRef(false);
   const stoppingRef = useRef(false);
-
-  const effectiveTestMode = activeSession ? activeSession.testMode : testModeEnabled;
 
   useEffect(() => {
     if (!running) {
@@ -221,7 +150,6 @@ export function SpaceTimerModal({
         startedAt,
         origin: store.currentBody,
         destination: store.selectedDestination,
-        testMode: testModeEnabled,
       });
     }
   }, [
@@ -230,12 +158,11 @@ export function SpaceTimerModal({
     store.activeSession,
     store.currentBody,
     store.selectedDestination,
-    testModeEnabled,
     setActiveSession,
   ]);
 
-  const effectiveTargetSeconds = effectiveTestMode ? TEST_MODE_SECONDS : spec.targetSeconds;
-  const effectiveSavedSeconds = effectiveTestMode ? 0 : saved.accumulatedSeconds;
+  const effectiveTargetSeconds = spec.targetSeconds;
+  const effectiveSavedSeconds = saved.accumulatedSeconds;
   const sessionElapsed = running ? elapsedSeconds : 0;
   const totalMissionSeconds = Math.min(
     effectiveTargetSeconds,
@@ -328,7 +255,6 @@ export function SpaceTimerModal({
           startedAt: null,
           origin: spec.origin,
           destination: spec.destination,
-          testMode: testModeEnabled,
         });
         onMissionStart();
         void onStart();
@@ -340,7 +266,7 @@ export function SpaceTimerModal({
       setCountdown((prev) => (prev !== null ? prev - 1 : null));
     }, 850);
     return () => clearTimeout(tick);
-  }, [countdown, spec.origin, spec.destination, testModeEnabled, setActiveSession, onMissionStart, onStart]);
+  }, [countdown, spec.origin, spec.destination, setActiveSession, onMissionStart, onStart]);
 
   const flownKm = Math.round(spec.distanceKm * progress);
   const remainingKm = Math.max(0, spec.distanceKm - flownKm);
@@ -350,10 +276,8 @@ export function SpaceTimerModal({
     const rounded = Math.round(days * 10) / 10;
     return Number.isInteger(rounded) ? `${rounded}일` : `약 ${rounded}일`;
   };
-  const targetDaysLabel = effectiveTestMode ? '10초 테스트' : formatDaysLabel(spec.targetSeconds);
-  const remainingDaysLabel = effectiveTestMode
-    ? `${remainingSeconds}초`
-    : formatDaysLabel(remainingSeconds);
+  const targetDaysLabel = formatDaysLabel(spec.targetSeconds);
+  const remainingDaysLabel = formatDaysLabel(remainingSeconds);
   const percentText =
     progress >= 1
       ? '100'
@@ -491,31 +415,13 @@ export function SpaceTimerModal({
     setCountdown(saved.accumulatedSeconds > 0 ? 3 : 5);
   }
 
-  function handleSecretPlanetTap(planetId: PlanetId) {
-    if (testModeUnlocked) return;
-    const expected = SECRET_TEST_SEQUENCE[secretStepRef.current];
-    if (planetId === expected) {
-      secretStepRef.current += 1;
-      if (secretStepRef.current >= SECRET_TEST_SEQUENCE.length) {
-        secretStepRef.current = 0;
-        setPersistedTestModeUnlocked(true);
-        setTestModeUnlocked(true);
-        vibrateTimer('complete');
-        setSaveNotice('⚡ 10초 도착 테스트 모드 버튼이 상단에 해금되었어요!');
-      }
-    } else {
-      secretStepRef.current = planetId === SECRET_TEST_SEQUENCE[0] ? 1 : 0;
-    }
-  }
-
   function handleSaveAndStop(afterFadeOut?: () => void) {
     if (!running || busy || stoppingRef.current) return;
     stoppingRef.current = true;
     const added = sessionElapsed;
     vibrateTimer('stop');
     if (added > 0) {
-      const saveAmount = effectiveTestMode && arrived ? spec.targetSeconds : added;
-      const { arrivedNow } = saveProgress(spec.origin, spec.destination, saveAmount);
+      const { arrivedNow } = saveProgress(spec.origin, spec.destination, added);
       if (arrivedNow) {
         setSaveNotice(
           `${spec.destBody.name}에 도착했어요! 이제 ${spec.destBody.name}에서 다른 행성으로 바로 출발할 수 있어요.`,
@@ -888,7 +794,6 @@ export function SpaceTimerModal({
                 accessibilityRole="button"
                 disabled={running && !isSelected}
                 onPress={() => {
-                  handleSecretPlanetTap(body.id);
                   if (isCurrentOrigin) {
                     setLockedNotice(
                       `현재 ${body.name}에 정박 중이에요. 다른 행성을 선택해 출발하세요!`,
@@ -1122,65 +1027,6 @@ export function SpaceTimerModal({
           {showComms ? '관제 ON' : '관제 OFF'}
         </ThemedText>
       </Pressable>
-      {Platform.OS !== 'web' ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={isLandscape ? '세로 모드로 전환' : '가로 모드로 전환'}
-          hitSlop={6}
-          onPress={handleToggleOrientation}
-          style={({ pressed }) => [
-            styles.topPillBtn,
-            {
-              backgroundColor: theme.backgroundElement,
-              borderColor: theme.border,
-              opacity: pressed ? 0.75 : 1,
-            },
-          ]}>
-          {isLandscape ? (
-            <Rows2 size={13} color={theme.textSecondary} strokeWidth={2} />
-          ) : (
-            <Columns2 size={13} color={theme.textSecondary} strokeWidth={2} />
-          )}
-          <ThemedText type="smallBold" style={{ fontSize: 12 }}>
-            {isLandscape ? '세로' : '가로'}
-          </ThemedText>
-        </Pressable>
-      ) : null}
-      {testModeUnlocked ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ selected: testModeEnabled }}
-          disabled={running}
-          onPress={() => {
-            const nextEnabled = !testModeEnabled;
-            setPersistedTestModeEnabled(nextEnabled);
-            setTestModeEnabled(nextEnabled);
-            setSaveNotice(
-              nextEnabled
-                ? '⚡ 테스트 모드 ON: 모든 행성에 10초 만에 도착합니다.'
-                : '테스트 모드를 끄고 현실 속도로 복귀했어요.',
-            );
-          }}
-          style={({ pressed }) => [
-            styles.topPillBtn,
-            {
-              backgroundColor: testModeEnabled ? '#EAB308' : theme.backgroundElement,
-              borderColor: testModeEnabled ? '#EAB308' : theme.border,
-              opacity: running ? 0.5 : pressed ? 0.75 : 1,
-            },
-          ]}>
-          <Zap
-            size={13}
-            color={testModeEnabled ? '#09090B' : '#EAB308'}
-            strokeWidth={2.2}
-          />
-          <ThemedText
-            type="smallBold"
-            style={{ color: testModeEnabled ? '#09090B' : theme.text, fontSize: 12 }}>
-            {testModeEnabled ? '테스트 10초 ON' : '테스트 10초'}
-          </ThemedText>
-        </Pressable>
-      ) : null}
     </>
   );
 

@@ -9,13 +9,15 @@ import { TagPicker } from '@/components/tag-picker';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { ColorPickerField } from '@/components/ui/color-picker-modal';
 import { DateField } from '@/components/ui/date-field';
 import { FormModal } from '@/components/ui/form-modal';
 import { MonthCalendar } from '@/components/ui/month-calendar';
 import { Card, ListStatus, Screen } from '@/components/ui/screen';
 import { SelectionBar, SelectionHeaderActions, SelectionIndicator } from '@/components/ui/selection-bar';
 import { TextField } from '@/components/ui/text-field';
-import { Spacing } from '@/constants/theme';
+import { TimeRangeField } from '@/components/ui/time-range-field';
+import { Radius, Spacing } from '@/constants/theme';
 import {
   timeLabel,
   useDeleteEvent,
@@ -43,6 +45,7 @@ import {
 import { confirm, errorMessage } from '@/lib/format';
 import { requestGoogleSync } from '@/lib/google-calendar';
 import { isRepeat, isWaitingRepeat, repeatLabel, todoPeriodLabel, todoStartOf } from '@/lib/repeat';
+import { isHexColor } from '@/lib/tags';
 
 /** 구글에서 가져온 일정 중 앱에서 고칠 수 없는 것을 눌렀을 때 보여줄 안내 */
 const READONLY_NOTICE =
@@ -105,7 +108,7 @@ export default function CalendarScreen() {
     () => groupTodosByDate(todos.data ?? [], monthRange(month)),
     [todos.data, month],
   );
-  // 날짜마다 점의 색. 태그가 있으면 태그 색, 없으면 기본 색.
+  // 날짜마다 점의 색. 일정 개별 색 → 태그 색 → 기본 색 순으로 적용한다.
   const markColors = useMemo(() => {
     const colors = new Map<string, string[]>();
     const add = (date: string, color: string) => {
@@ -114,7 +117,10 @@ export default function CalendarScreen() {
       else if (!list.includes(color)) list.push(color);
     };
     for (const [date, list] of eventsByDate) {
-      for (const event of list) add(date, tagColorOf(event.tag_id) ?? theme.tint);
+      for (const event of list) {
+        const custom = event.color && isHexColor(event.color) ? event.color : null;
+        add(date, custom ?? tagColorOf(event.tag_id) ?? theme.tint);
+      }
     }
     for (const [date, list] of todosByDate) {
       for (const todo of list) add(date, tagColorOf(todo.tag_id) ?? theme.tint);
@@ -237,14 +243,13 @@ export default function CalendarScreen() {
       {dayEvents.map((event) => {
         const isItemSelected = multi.isSelected(event.id);
         const tag = event.tag_id ? tagMap.get(event.tag_id) : undefined;
-        const tagColor = tagColorOf(event.tag_id);
+        const customColor = event.color && isHexColor(event.color) ? event.color : null;
+        const eventColor = customColor ?? tagColorOf(event.tag_id);
         return (
           <Card
             key={event.key}
             selected={isItemSelected}
             selecting={isSelecting}
-            // 태그가 있으면 카드 왼쪽에 태그 색 띠를 둘러 한눈에 구분되게 한다.
-            style={tagColor ? [styles.tagged, { borderLeftColor: tagColor }] : undefined}
             onPress={(e) => {
               if (event.google_readonly) {
                 if (!isSelecting) setBulkError(READONLY_NOTICE);
@@ -264,7 +269,13 @@ export default function CalendarScreen() {
             }}>
             <View style={styles.eventRow}>
               {isSelecting ? <SelectionIndicator selected={isItemSelected} /> : null}
-              <ThemedText type="small" themeColor="tint" style={styles.time}>
+              <View
+                style={[
+                  styles.colorDot,
+                  { backgroundColor: eventColor ?? theme.tint },
+                ]}
+              />
+              <ThemedText type="small" themeColor="text" style={styles.time}>
                 {timeLabel(event)}
               </ThemedText>
               <View style={styles.eventBody}>
@@ -311,7 +322,6 @@ export default function CalendarScreen() {
         return (
           <Card
             key={`todo:${todo.id}`}
-            style={tagColor ? [styles.tagged, { borderLeftColor: tagColor }] : undefined}
             onPress={
               isSelecting
                 ? undefined
@@ -328,6 +338,7 @@ export default function CalendarScreen() {
                 disabled={locked || isSelecting}
                 onPress={() => toggleTodo.mutate(todo)}
               />
+              {tagColor ? <View style={[styles.colorDot, { backgroundColor: tagColor }]} /> : null}
               <View style={styles.eventBody}>
                 <ThemedText
                   type="default"
@@ -382,6 +393,9 @@ function EventForm({
   // 반복 방법 (반복 안 하면 null)
   const [repeat, setRepeat] = useState<string | null>(wasRepeating ? event.repeat : null);
   const [tagId, setTagId] = useState<string | null>(event?.tag_id ?? null);
+  const [customColor, setCustomColor] = useState<string | null>(
+    event?.color && isHexColor(event.color) ? event.color.toUpperCase() : null,
+  );
   const [until, setUntil] = useState<string | null>(event?.repeat_until ?? null);
   const [error, setError] = useState<string | null>(null);
 
@@ -412,6 +426,7 @@ function EventForm({
         repeat,
         repeat_until: repeat ? until : null,
         tag_id: tagId,
+        color: customColor,
       });
       onClose();
     } catch (e) {
@@ -496,28 +511,21 @@ function EventForm({
           <DateField label="반복 종료일 (비우면 계속)" value={until} onChange={setUntil} clearable />
         </>
       ) : null}
-      <View style={styles.times}>
-        <View style={styles.timeField}>
-          <TextField
-            label="시작 (비우면 하루 종일)"
-            value={start}
-            onChangeText={setStart}
-            placeholder="14:30"
-            maxLength={5}
-            keyboardType="numbers-and-punctuation"
-          />
-        </View>
-        <View style={styles.timeField}>
-          <TextField
-            label="종료"
-            value={end}
-            onChangeText={setEnd}
-            placeholder="15:30"
-            maxLength={5}
-            keyboardType="numbers-and-punctuation"
-          />
-        </View>
-      </View>
+      <TimeRangeField
+        start={start}
+        end={end}
+        onChangeStart={setStart}
+        onChangeEnd={setEnd}
+      />
+      <ColorPickerField
+        label="일정 색상"
+        popupTitle="일정 색상"
+        value={customColor}
+        placeholder="기본색 (태그 또는 테마 색)"
+        allowReset
+        onChange={setCustomColor}
+        onReset={() => setCustomColor(null)}
+      />
       <TagPicker value={tagId} onChange={setTagId} />
       <TextField label="메모" value={memo} onChangeText={setMemo} maxLength={5000} multiline />
       {wasRepeating && event ? (
@@ -556,10 +564,6 @@ function groupTodosByDate(todos: Todo[], range: { start: string; end: string }):
 }
 
 const styles = StyleSheet.create({
-  // 태그 색 띠
-  tagged: {
-    borderLeftWidth: 6,
-  },
   dayTitle: {
     fontWeight: 700,
   },
@@ -577,10 +581,16 @@ const styles = StyleSheet.create({
   eventRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.three,
+    gap: Spacing.two + 2,
+  },
+  colorDot: {
+    width: 10,
+    height: 10,
+    borderRadius: Radius.full,
+    flexShrink: 0,
   },
   time: {
-    width: 96,
+    width: 92,
   },
   eventBody: {
     flex: 1,
@@ -590,12 +600,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-  },
-  times: {
-    flexDirection: 'row',
-    gap: Spacing.two,
-  },
-  timeField: {
-    flex: 1,
   },
 });

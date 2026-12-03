@@ -63,16 +63,58 @@
           "enableAndroid": true,
           "widgets": [
             {
-              "name": "RoutinesWidget",
-              "displayName": "하루 루틴",
-              "description": "오늘의 하루 루틴을 시간순으로 확인하고 바로 완료 체크할 수 있어요.",
+              "name": "RoutinesCompactWidget",
+              "displayName": "하루 루틴 (4×1 · 다크)",
+              "description": "다음 하루 루틴과 진행률을 4x1 한 줄 위젯으로 확인하세요.",
               "ios": {
-                "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"],
-                "initialLayout": "./src/widgets/RoutinesWidget.ios.tsx"
+                "supportedFamilies": [
+                  "systemMedium"
+                ],
+                "initialLayout": "./src/widgets/RoutinesCompactWidget.ios.tsx"
               },
               "android": {
                 "minWidth": 220,
                 "minHeight": 48,
+                "targetCellWidth": 4,
+                "targetCellHeight": 1,
+                "resizeMode": "horizontal",
+                "initialLayout": "./src/widgets/RoutinesCompactWidget.android.tsx"
+              }
+            },
+            {
+              "name": "RoutinesCompactLightWidget",
+              "displayName": "하루 루틴 (4×1 · 라이트)",
+              "description": "다음 하루 루틴과 진행률을 4x1 한 줄 위젯으로 확인하세요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemMedium"
+                ],
+                "initialLayout": "./src/widgets/RoutinesCompactLightWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 48,
+                "targetCellWidth": 4,
+                "targetCellHeight": 1,
+                "resizeMode": "horizontal",
+                "initialLayout": "./src/widgets/RoutinesCompactLightWidget.android.tsx"
+              }
+            },
+            {
+              "name": "RoutinesWidget",
+              "displayName": "하루 루틴 (4×2 · 다크)",
+              "description": "오늘의 하루 루틴을 시간순으로 확인하고 바로 완료 체크할 수 있어요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge"
+                ],
+                "initialLayout": "./src/widgets/RoutinesWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 100,
                 "targetCellWidth": 4,
                 "targetCellHeight": 2,
                 "resizeMode": "both",
@@ -80,16 +122,79 @@
               }
             },
             {
-              "name": "TodoWidget",
-              "displayName": "할 일",
-              "description": "오늘 해야 할 일과 마감 임박 항목을 확인하고 바로 완료 체크할 수 있어요.",
+              "name": "RoutinesLightWidget",
+              "displayName": "하루 루틴 (4×2 · 라이트)",
+              "description": "오늘의 하루 루틴을 시간순으로 확인하고 바로 완료 체크할 수 있어요.",
               "ios": {
-                "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"],
-                "initialLayout": "./src/widgets/TodoWidget.ios.tsx"
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge"
+                ],
+                "initialLayout": "./src/widgets/RoutinesLightWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 100,
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "resizeMode": "both",
+                "initialLayout": "./src/widgets/RoutinesLightWidget.android.tsx"
+              }
+            },
+            {
+              "name": "TodoCompactWidget",
+              "displayName": "할 일 (4×1 · 다크)",
+              "description": "남은 할 일 개수와 다음 할 일을 4x1 한 줄 위젯으로 확인하세요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemMedium"
+                ],
+                "initialLayout": "./src/widgets/TodoCompactWidget.ios.tsx"
               },
               "android": {
                 "minWidth": 220,
                 "minHeight": 48,
+                "targetCellWidth": 4,
+                "targetCellHeight": 1,
+                "resizeMode": "horizontal",
+                "initialLayout": "./src/widgets/TodoCompactWidget.android.tsx"
+              }
+            },
+            {
+              "name": "TodoCompactLightWidget",
+              "displayName": "할 일 (4×1 · 라이트)",
+              "description": "남은 할 일 개수와 다음 할 일을 4x1 한 줄 위젯으로 확인하세요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemMedium"
+                ],
+                "initialLayout": "./src/widgets/TodoCompactLightWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 48,
+                "targetCellWidth": 4,
+                "targetCellHeight": 1,
+                "resizeMode": "horizontal",
+                "initialLayout": "./src/widgets/TodoCompactLightWidget.android.tsx"
+              }
+            },
+            {
+              "name": "TodoWidget",
+              "displayName": "할 일 (4×2 · 다크)",
+              "description": "오늘 해야 할 일과 마감 임박 항목을 확인하고 바로 완료 체크할 수 있어요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge"
+                ],
+                "initialLayout": "./src/widgets/TodoWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 100,
                 "targetCellWidth": 4,
                 "targetCellHeight": 2,
                 "resizeMode": "both",
@@ -97,16 +202,79 @@
               }
             },
             {
-              "name": "EventsWidget",
-              "displayName": "일정",
-              "description": "오늘의 일정을 시간순으로 한눈에 확인하세요.",
+              "name": "TodoLightWidget",
+              "displayName": "할 일 (4×2 · 라이트)",
+              "description": "오늘 해야 할 일과 마감 임박 항목을 확인하고 바로 완료 체크할 수 있어요.",
               "ios": {
-                "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"],
-                "initialLayout": "./src/widgets/EventsWidget.ios.tsx"
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge"
+                ],
+                "initialLayout": "./src/widgets/TodoLightWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 100,
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "resizeMode": "both",
+                "initialLayout": "./src/widgets/TodoLightWidget.android.tsx"
+              }
+            },
+            {
+              "name": "EventsCompactWidget",
+              "displayName": "일정 (4×1 · 다크)",
+              "description": "오늘 일정 개수와 다음 일정을 4x1 한 줄 위젯으로 확인하세요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemMedium"
+                ],
+                "initialLayout": "./src/widgets/EventsCompactWidget.ios.tsx"
               },
               "android": {
                 "minWidth": 220,
                 "minHeight": 48,
+                "targetCellWidth": 4,
+                "targetCellHeight": 1,
+                "resizeMode": "horizontal",
+                "initialLayout": "./src/widgets/EventsCompactWidget.android.tsx"
+              }
+            },
+            {
+              "name": "EventsCompactLightWidget",
+              "displayName": "일정 (4×1 · 라이트)",
+              "description": "오늘 일정 개수와 다음 일정을 4x1 한 줄 위젯으로 확인하세요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemMedium"
+                ],
+                "initialLayout": "./src/widgets/EventsCompactLightWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 48,
+                "targetCellWidth": 4,
+                "targetCellHeight": 1,
+                "resizeMode": "horizontal",
+                "initialLayout": "./src/widgets/EventsCompactLightWidget.android.tsx"
+              }
+            },
+            {
+              "name": "EventsWidget",
+              "displayName": "일정 (4×2 · 다크)",
+              "description": "오늘의 일정을 시간순으로 한눈에 확인하세요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge"
+                ],
+                "initialLayout": "./src/widgets/EventsWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 100,
                 "targetCellWidth": 4,
                 "targetCellHeight": 2,
                 "resizeMode": "both",
@@ -114,16 +282,79 @@
               }
             },
             {
-              "name": "NotesWidget",
-              "displayName": "메모",
-              "description": "고정한 메모와 최근 작성한 메모를 홈 화면에서 바로 확인하세요.",
+              "name": "EventsLightWidget",
+              "displayName": "일정 (4×2 · 라이트)",
+              "description": "오늘의 일정을 시간순으로 한눈에 확인하세요.",
               "ios": {
-                "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"],
-                "initialLayout": "./src/widgets/NotesWidget.ios.tsx"
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge"
+                ],
+                "initialLayout": "./src/widgets/EventsLightWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 100,
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "resizeMode": "both",
+                "initialLayout": "./src/widgets/EventsLightWidget.android.tsx"
+              }
+            },
+            {
+              "name": "NotesCompactWidget",
+              "displayName": "메모 (4×1 · 다크)",
+              "description": "최근 메모와 새 메모 작성을 4x1 한 줄 위젯으로 바로 열 수 있어요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemMedium"
+                ],
+                "initialLayout": "./src/widgets/NotesCompactWidget.ios.tsx"
               },
               "android": {
                 "minWidth": 220,
                 "minHeight": 48,
+                "targetCellWidth": 4,
+                "targetCellHeight": 1,
+                "resizeMode": "horizontal",
+                "initialLayout": "./src/widgets/NotesCompactWidget.android.tsx"
+              }
+            },
+            {
+              "name": "NotesCompactLightWidget",
+              "displayName": "메모 (4×1 · 라이트)",
+              "description": "최근 메모와 새 메모 작성을 4x1 한 줄 위젯으로 바로 열 수 있어요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemMedium"
+                ],
+                "initialLayout": "./src/widgets/NotesCompactLightWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 48,
+                "targetCellWidth": 4,
+                "targetCellHeight": 1,
+                "resizeMode": "horizontal",
+                "initialLayout": "./src/widgets/NotesCompactLightWidget.android.tsx"
+              }
+            },
+            {
+              "name": "NotesWidget",
+              "displayName": "메모 (4×2 · 다크)",
+              "description": "고정한 메모와 최근 작성한 메모를 홈 화면에서 바로 확인하세요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge"
+                ],
+                "initialLayout": "./src/widgets/NotesWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 100,
                 "targetCellWidth": 4,
                 "targetCellHeight": 2,
                 "resizeMode": "both",
@@ -131,16 +362,79 @@
               }
             },
             {
-              "name": "HabitsWidget",
-              "displayName": "습관",
-              "description": "오늘 실천할 습관과 연속 기록을 확인하고 바로 체크하세요.",
+              "name": "NotesLightWidget",
+              "displayName": "메모 (4×2 · 라이트)",
+              "description": "고정한 메모와 최근 작성한 메모를 홈 화면에서 바로 확인하세요.",
               "ios": {
-                "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"],
-                "initialLayout": "./src/widgets/HabitsWidget.ios.tsx"
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge"
+                ],
+                "initialLayout": "./src/widgets/NotesLightWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 100,
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "resizeMode": "both",
+                "initialLayout": "./src/widgets/NotesLightWidget.android.tsx"
+              }
+            },
+            {
+              "name": "HabitsCompactWidget",
+              "displayName": "습관 (4×1 · 다크)",
+              "description": "오늘 습관 달성률과 다음 습관을 4x1 한 줄 위젯으로 확인하세요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemMedium"
+                ],
+                "initialLayout": "./src/widgets/HabitsCompactWidget.ios.tsx"
               },
               "android": {
                 "minWidth": 220,
                 "minHeight": 48,
+                "targetCellWidth": 4,
+                "targetCellHeight": 1,
+                "resizeMode": "horizontal",
+                "initialLayout": "./src/widgets/HabitsCompactWidget.android.tsx"
+              }
+            },
+            {
+              "name": "HabitsCompactLightWidget",
+              "displayName": "습관 (4×1 · 라이트)",
+              "description": "오늘 습관 달성률과 다음 습관을 4x1 한 줄 위젯으로 확인하세요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemMedium"
+                ],
+                "initialLayout": "./src/widgets/HabitsCompactLightWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 48,
+                "targetCellWidth": 4,
+                "targetCellHeight": 1,
+                "resizeMode": "horizontal",
+                "initialLayout": "./src/widgets/HabitsCompactLightWidget.android.tsx"
+              }
+            },
+            {
+              "name": "HabitsWidget",
+              "displayName": "습관 (4×2 · 다크)",
+              "description": "오늘 실천할 습관과 연속 기록을 확인하고 바로 체크하세요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge"
+                ],
+                "initialLayout": "./src/widgets/HabitsWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 100,
                 "targetCellWidth": 4,
                 "targetCellHeight": 2,
                 "resizeMode": "both",
@@ -148,33 +442,79 @@
               }
             },
             {
-              "name": "MoneyWidget",
-              "displayName": "가계부",
-              "description": "이번 달 지출, 수입, 남은 예산과 오늘 쓴 금액을 확인하세요.",
+              "name": "HabitsLightWidget",
+              "displayName": "습관 (4×2 · 라이트)",
+              "description": "오늘 실천할 습관과 연속 기록을 확인하고 바로 체크하세요.",
               "ios": {
-                "supportedFamilies": ["systemSmall", "systemMedium"],
-                "initialLayout": "./src/widgets/MoneyWidget.ios.tsx"
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge"
+                ],
+                "initialLayout": "./src/widgets/HabitsLightWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 100,
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "resizeMode": "both",
+                "initialLayout": "./src/widgets/HabitsLightWidget.android.tsx"
+              }
+            },
+            {
+              "name": "StudyCompactWidget",
+              "displayName": "공부 타이머 (4×1 · 다크)",
+              "description": "오늘 공부 시간과 타이머 시작을 4x1 한 줄 위젯으로 확인하세요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemMedium"
+                ],
+                "initialLayout": "./src/widgets/StudyCompactWidget.ios.tsx"
               },
               "android": {
                 "minWidth": 220,
                 "minHeight": 48,
                 "targetCellWidth": 4,
-                "targetCellHeight": 2,
-                "resizeMode": "both",
-                "initialLayout": "./src/widgets/MoneyWidget.android.tsx"
+                "targetCellHeight": 1,
+                "resizeMode": "horizontal",
+                "initialLayout": "./src/widgets/StudyCompactWidget.android.tsx"
               }
             },
             {
-              "name": "StudyWidget",
-              "displayName": "공부 타이머",
-              "description": "오늘 공부 시간, 목표 달성률, 연속 기록과 비행기·우주선 타이머 빠른 실행을 지원해요.",
+              "name": "StudyCompactLightWidget",
+              "displayName": "공부 타이머 (4×1 · 라이트)",
+              "description": "오늘 공부 시간과 타이머 시작을 4x1 한 줄 위젯으로 확인하세요.",
               "ios": {
-                "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"],
-                "initialLayout": "./src/widgets/StudyWidget.ios.tsx"
+                "supportedFamilies": [
+                  "systemMedium"
+                ],
+                "initialLayout": "./src/widgets/StudyCompactLightWidget.ios.tsx"
               },
               "android": {
                 "minWidth": 220,
                 "minHeight": 48,
+                "targetCellWidth": 4,
+                "targetCellHeight": 1,
+                "resizeMode": "horizontal",
+                "initialLayout": "./src/widgets/StudyCompactLightWidget.android.tsx"
+              }
+            },
+            {
+              "name": "StudyWidget",
+              "displayName": "공부 타이머 (4×2 · 다크)",
+              "description": "오늘 공부 시간, 목표 달성률, 연속 기록과 비행기·우주선 타이머 빠른 실행을 지원해요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge"
+                ],
+                "initialLayout": "./src/widgets/StudyWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 100,
                 "targetCellWidth": 4,
                 "targetCellHeight": 2,
                 "resizeMode": "both",
@@ -182,11 +522,111 @@
               }
             },
             {
-              "name": "DashboardWidget",
-              "displayName": "오늘 통합",
-              "description": "하루 루틴, 할 일, 일정, 공부 타이머, 습관, 가계부를 4x4 통합 위젯에서 한눈에 확인하세요.",
+              "name": "StudyLightWidget",
+              "displayName": "공부 타이머 (4×2 · 라이트)",
+              "description": "오늘 공부 시간, 목표 달성률, 연속 기록과 비행기·우주선 타이머 빠른 실행을 지원해요.",
               "ios": {
-                "supportedFamilies": ["systemMedium", "systemLarge"],
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge"
+                ],
+                "initialLayout": "./src/widgets/StudyLightWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 100,
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "resizeMode": "both",
+                "initialLayout": "./src/widgets/StudyLightWidget.android.tsx"
+              }
+            },
+            {
+              "name": "DashboardCompactWidget",
+              "displayName": "오늘 통합 (4×1 · 다크)",
+              "description": "할 일, 일정, 루틴, 공부 시간을 4x1 한 줄로 요약해 확인하세요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemMedium"
+                ],
+                "initialLayout": "./src/widgets/DashboardCompactWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 48,
+                "targetCellWidth": 4,
+                "targetCellHeight": 1,
+                "resizeMode": "horizontal",
+                "initialLayout": "./src/widgets/DashboardCompactWidget.android.tsx"
+              }
+            },
+            {
+              "name": "DashboardCompactLightWidget",
+              "displayName": "오늘 통합 (4×1 · 라이트)",
+              "description": "할 일, 일정, 루틴, 공부 시간을 4x1 한 줄로 요약해 확인하세요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemMedium"
+                ],
+                "initialLayout": "./src/widgets/DashboardCompactLightWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 48,
+                "targetCellWidth": 4,
+                "targetCellHeight": 1,
+                "resizeMode": "horizontal",
+                "initialLayout": "./src/widgets/DashboardCompactLightWidget.android.tsx"
+              }
+            },
+            {
+              "name": "DashboardMediumWidget",
+              "displayName": "오늘 통합 (4×2 · 다크)",
+              "description": "오늘의 할 일, 일정, 루틴, 공부 시간을 4x2 위젯에서 한눈에 확인하세요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemMedium"
+                ],
+                "initialLayout": "./src/widgets/DashboardMediumWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 100,
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "resizeMode": "both",
+                "initialLayout": "./src/widgets/DashboardMediumWidget.android.tsx"
+              }
+            },
+            {
+              "name": "DashboardMediumLightWidget",
+              "displayName": "오늘 통합 (4×2 · 라이트)",
+              "description": "오늘의 할 일, 일정, 루틴, 공부 시간을 4x2 위젯에서 한눈에 확인하세요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemMedium"
+                ],
+                "initialLayout": "./src/widgets/DashboardMediumLightWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 100,
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "resizeMode": "both",
+                "initialLayout": "./src/widgets/DashboardMediumLightWidget.android.tsx"
+              }
+            },
+            {
+              "name": "DashboardWidget",
+              "displayName": "오늘 통합 (4×4 · 다크)",
+              "description": "하루 루틴, 할 일, 일정, 공부 타이머, 습관을 4x4 통합 위젯에서 한눈에 확인하세요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemMedium",
+                  "systemLarge"
+                ],
                 "initialLayout": "./src/widgets/DashboardWidget.ios.tsx"
               },
               "android": {
@@ -196,6 +636,26 @@
                 "targetCellHeight": 4,
                 "resizeMode": "both",
                 "initialLayout": "./src/widgets/DashboardWidget.android.tsx"
+              }
+            },
+            {
+              "name": "DashboardLightWidget",
+              "displayName": "오늘 통합 (4×4 · 라이트)",
+              "description": "하루 루틴, 할 일, 일정, 공부 타이머, 습관을 4x4 통합 위젯에서 한눈에 확인하세요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemMedium",
+                  "systemLarge"
+                ],
+                "initialLayout": "./src/widgets/DashboardLightWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 250,
+                "minHeight": 220,
+                "targetCellWidth": 4,
+                "targetCellHeight": 4,
+                "resizeMode": "both",
+                "initialLayout": "./src/widgets/DashboardLightWidget.android.tsx"
               }
             }
           ]

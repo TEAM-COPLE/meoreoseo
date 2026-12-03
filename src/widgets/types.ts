@@ -58,18 +58,6 @@ export type HabitsWidgetProps = {
   items: HabitWidgetItem[];
 };
 
-export type MoneyWidgetProps = {
-  colorScheme: WidgetColorScheme;
-  monthLabel: string;
-  expenseLabel: string;
-  incomeLabel: string;
-  todayExpenseLabel: string;
-  budgetLabel: string;
-  /** 0~1 범위, 예산 미설정 시 -1 (Android Kotlin 브리지가 null 을 허용하지 않음) */
-  budgetProgress: number;
-  isOverBudget: boolean;
-};
-
 export type StudyWidgetSubject = {
   name: string;
   durationLabel: string;
@@ -122,9 +110,6 @@ export type DashboardWidgetProps = {
   habits: { id: string; name: string; done: boolean; streak: number }[];
   /** 메모가 없으면 id 가 빈 문자열('') */
   latestNote: { id: string; title: string; preview: string; pinned: boolean };
-  moneyMonthExpenseLabel: string;
-  moneyTodayExpenseLabel: string;
-  moneyBudgetLabel: string;
 };
 
 /**
@@ -185,17 +170,6 @@ export const INITIAL_HABITS_WIDGET_PROPS: HabitsWidgetProps = {
   ],
 };
 
-export const INITIAL_MONEY_WIDGET_PROPS: MoneyWidgetProps = {
-  colorScheme: 'light',
-  monthLabel: '이번 달 가계부',
-  expenseLabel: '428,000원',
-  incomeLabel: '2,800,000원',
-  todayExpenseLabel: '14,500원',
-  budgetLabel: '남은 예산 372,000원',
-  budgetProgress: 0.54,
-  isOverBudget: false,
-};
-
 export const INITIAL_ROUTINES_WIDGET_PROPS: RoutinesWidgetProps = {
   colorScheme: 'light',
   dateLabel: '오늘',
@@ -245,9 +219,6 @@ export const INITIAL_DASHBOARD_WIDGET_PROPS: DashboardWidgetProps = {
     preview: '매일 물 2L 마시기, 책 20페이지 읽기',
     pinned: true,
   },
-  moneyMonthExpenseLabel: '428,000원',
-  moneyTodayExpenseLabel: '14,500원',
-  moneyBudgetLabel: '남은 예산 372,000원',
 };
 
 export const INITIAL_STUDY_WIDGET_PROPS: StudyWidgetProps = {

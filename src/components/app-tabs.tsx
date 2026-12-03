@@ -5,7 +5,6 @@ import {
     StickyNote,
     Sun,
     Timer,
-    Wallet,
     type LucideIcon,
 } from "lucide-react-native";
 import { useEffect, useMemo, useState, type ComponentType } from "react";
@@ -32,7 +31,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import CalendarScreen from "@/app/(tabs)/calendar";
 import TodayScreen from "@/app/(tabs)/index";
-import MoneyScreen from "@/app/(tabs)/money";
 import NotesScreen from "@/app/(tabs)/notes";
 import StudyScreen from "@/app/(tabs)/study";
 import TodosScreen from "@/app/(tabs)/todos";
@@ -41,10 +39,11 @@ import { ThemedText } from "@/components/themed-text";
 import { Colors, Radius, Spacing } from "@/constants/theme";
 import { useColorScheme } from "@/hooks/use-theme";
 import { useIsSwipeLocked } from "@/lib/swipe-navigation";
+import { subscribeAppTabRequest } from "@/lib/tab-navigation";
 import { useTabPreferences } from "@/lib/tab-preferences";
 
 type TabDefinition = {
-  path: "/" | "/todos" | "/calendar" | "/study" | "/notes" | "/money";
+  path: "/" | "/todos" | "/calendar" | "/study" | "/notes";
   label: string;
   Icon: LucideIcon;
   Component: ComponentType;
@@ -81,12 +80,6 @@ const TABS: readonly TabDefinition[] = [
     Icon: StickyNote,
     Component: NotesScreen,
   },
-  {
-    path: "/money",
-    label: "가계부",
-    Icon: Wallet,
-    Component: MoneyScreen,
-  },
 ];
 
 const DOCK_HEIGHT = 62;
@@ -94,7 +87,7 @@ const DOCK_PADDING = 6;
 
 /**
  * 휴대폰용 순환 가로 스와이프 페이저 + 플로팅 독 하단 탭 바.
- * 오늘 ↔ 할 일 ↔ 일정 ↔ 공부 ↔ 메모 ↔ 가계부 ↔ 오늘 순서로 양쪽 화면의 실제 블럭이 함께 미끄러지며 전환된다.
+ * 오늘 ↔ 할 일 ↔ 일정 ↔ 공부 ↔ 메모 ↔ 오늘 순서로 양쪽 화면의 실제 블럭이 함께 미끄러지며 전환된다.
  */
 export default function AppTabs() {
   const pathname = usePathname();
@@ -116,6 +109,9 @@ export default function AppTabs() {
     visibleTabs.findIndex((t) => t.path === pathname),
   );
   const [prevPathname, setPrevPathname] = useState(pathname);
+  const [lastTabPath, setLastTabPath] = useState<string | null>(() =>
+    visibleTabs.some((t) => t.path === pathname) ? pathname : null,
+  );
   const [activeIndex, setActiveIndex] = useState(initialRouteIndex);
   const [mountedIndices, setMountedIndices] = useState<ReadonlySet<number>>(
     () =>
@@ -159,43 +155,78 @@ export default function AppTabs() {
     });
   }
 
+  const [routeSnap, setRouteSnap] = useState<{ idx: number; seq: number } | null>(null);
+
   if (pathname !== prevPathname) {
+    const prevWasTab = visibleTabs.some((t) => t.path === prevPathname);
     setPrevPathname(pathname);
     const routeIdx = visibleTabs.findIndex((t) => t.path === pathname);
     if (routeIdx !== -1) {
-      activateTab(routeIdx);
+      // 스택 화면(/note/[id], /settings 등)에서 뒤로가기로 돌아왔을 때
+      // 기존에 머물던 탭을 유지한다(기저 pathname 인 '/' 로 강제 초기화하지 않음).
+      const returningToSameTabHost = !prevWasTab && pathname === lastTabPath;
+      if (!returningToSameTabHost) {
+        setLastTabPath(pathname);
+        activateTab(routeIdx);
+        setRouteSnap((prev) => ({ idx: routeIdx, seq: (prev?.seq ?? 0) + 1 }));
+      }
     }
   }
 
-  // 위젯 딥링크 등 외부 경로 이동 시 애니메이션 상태를 맞춘다.
+  // 외부 화면(예: 메모장 "목록" 버튼)에서 특정 탭 전환을 요청했을 때 즉시 해당 탭으로 맞춘다.
   useEffect(() => {
-    const routeIdx = visibleTabs.findIndex((t) => t.path === pathname);
-    if (routeIdx === -1) return;
-    activeIdxSV.set(routeIdx);
+    return subscribeAppTabRequest((targetPath) => {
+      const idx = visibleTabs.findIndex((t) => t.path === targetPath);
+      if (idx === -1) return;
+      setActiveIndex(idx);
+      const prevIdx = (idx - 1 + tabCount) % tabCount;
+      const adjIdx = (idx + 1) % tabCount;
+      setMountedIndices((prev) => {
+        if (prev.has(idx) && prev.has(prevIdx) && prev.has(adjIdx)) return prev;
+        const next = new Set(prev);
+        next.add(idx);
+        next.add(prevIdx);
+        next.add(adjIdx);
+        return next;
+      });
+      activeIdxSV.set(idx);
+      dragX.set(0);
+      isAnimating.set(false);
+    });
+  }, [activeIdxSV, dragX, isAnimating, tabCount, visibleTabs]);
+
+  // 위젯 딥링크 등 외부 경로 이동으로 탭이 바뀐 경우에만 shared value 를 즉시 맞춘다.
+  useEffect(() => {
+    if (!routeSnap) return;
+    activeIdxSV.set(routeSnap.idx);
     dragX.set(0);
     isAnimating.set(false);
-  }, [activeIdxSV, dragX, isAnimating, pathname, visibleTabs]);
+  }, [activeIdxSV, dragX, isAnimating, routeSnap]);
 
   function handleTabPress(targetIndex: number) {
-    if (targetIndex === safeActiveIndex || isAnimating.get()) return;
+    if (targetIndex === safeActiveIndex) return;
     let step = targetIndex - safeActiveIndex;
     const half = Math.floor(tabCount / 2);
     if (step > half) step -= tabCount;
     if (step < -half) step += tabCount;
 
     // 탭을 누르는 즉시 하단바 활성 상태를 먼저 바꿔 딜레이를 없앤다.
+    const fromIndex = safeActiveIndex;
     activateTab(targetIndex);
+    activeIdxSV.set(fromIndex);
+    dragX.set(0);
     isAnimating.set(true);
     dragX.set(
       withTiming(
         -step * width,
         { duration: 170, easing: Easing.out(Easing.cubic) },
         (finished) => {
+          'worklet';
           if (finished) {
             activeIdxSV.set(targetIndex);
             dragX.set(0);
-            isAnimating.set(false);
           }
+          isAnimating.set(false);
         },
       ),
     );
@@ -227,11 +258,12 @@ export default function AppTabs() {
             -step * width,
             { duration: 150, easing: Easing.out(Easing.cubic) },
             (finished) => {
+              'worklet';
               if (finished) {
                 activeIdxSV.set(nextIdx);
                 dragX.set(0);
-                isAnimating.set(false);
               }
+              isAnimating.set(false);
             },
           ),
         );
@@ -265,7 +297,7 @@ export default function AppTabs() {
     if (slotWidth <= 0 || dockWidth <= 0) return { opacity: 0 };
     const rawProgress = activeIdxSV.get() - dragX.get() / Math.max(width, 1);
 
-    // 오늘(0) -> 가계부(4) 경계: 0에서 전체 하단바(tintSoft)로 넓어졌다가 가계부(4)로 모인다.
+    // 오늘(0) -> 마지막 탭 경계: 0에서 전체 하단바(tintSoft)로 넓어졌다가 마지막 탭으로 모인다.
     if (rawProgress < 0) {
       const t = Math.min(1, Math.max(0, -rawProgress));
       const fullFactor = t <= 0.5 ? t * 2 : (1 - t) * 2;
@@ -308,7 +340,7 @@ export default function AppTabs() {
       };
     }
 
-    // 가계부(4) -> 오늘(0) 경계: 4에서 전체 하단바(tintSoft)로 넓어졌다가 오늘(0)로 모인다.
+    // 마지막 탭 -> 오늘(0) 경계: 마지막 탭에서 전체 하단바(tintSoft)로 넓어졌다가 오늘(0)로 모인다.
     if (rawProgress > tabCount - 1) {
       const t = Math.min(1, Math.max(0, rawProgress - (tabCount - 1)));
       const fullFactor = t <= 0.5 ? t * 2 : (1 - t) * 2;

@@ -1,11 +1,9 @@
-import * as ScreenOrientation from 'expo-screen-orientation';
 import {
   Armchair,
   Award,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Columns2,
   Layers,
   LocateFixed,
   Minus,
@@ -14,7 +12,6 @@ import {
   PlaneTakeoff,
   Plus,
   Radio,
-  Rows2,
   Search,
   Volume2,
   VolumeX,
@@ -23,7 +20,6 @@ import {
 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -61,7 +57,6 @@ import {
   FLIGHT_REGIONS,
   FLIGHT_ROUTES,
   formatFlightMinutes,
-  SECRET_TEST_FLIGHT_ROUTE,
   type FlightRegion,
 } from './flight-routes';
 import { FlightAudioPopup } from './flight-audio-popup';
@@ -119,69 +114,28 @@ export function FlightTimerModal({
   const [selectedSeat, setSelectedSeat] = useState<string>('7A');
   const [seatPickerOpen, setSeatPickerOpen] = useState(false);
   const [tearingMode, setTearingMode] = useState<'with-taxi' | 'immediate' | null>(null);
-  const [landscapeOverride, setLandscapeOverride] = useState<boolean | null>(null);
   const [dismissedArrivalKey, setDismissedArrivalKey] = useState<string | null>(null);
 
-  const isLandscape = landscapeOverride ?? (width >= 900 || width > height);
+  const isLandscape = width >= 900 || width > height;
 
   const filteredRoutes = useMemo(() => {
     const q = routeQuery.trim().toLowerCase();
-    const normal = FLIGHT_ROUTES.filter((item) => {
+    return FLIGHT_ROUTES.filter((item) => {
       if (regionFilter !== '전체' && item.region !== regionFilter) return false;
       if (!q) return true;
       const hay = `${item.codeTo} ${item.cityTo} ${item.cityToEn} ${item.country}`.toLowerCase();
       return hay.includes(q);
     });
-    // 공항 검색창에 "Test"를 입력했을 때만 30초 테스트 노선을 비밀스럽게 노출한다.
-    if (q === 'test') {
-      return [SECRET_TEST_FLIGHT_ROUTE, ...normal];
-    }
-    return normal;
   }, [regionFilter, routeQuery]);
 
-  // 비행 타이머가 열려 있는 동안 휴대폰 가로/세로 회전을 허용하고, 닫으면 다시 세로로 되돌린다.
-  useEffect(() => {
-    if (Platform.OS === 'web') return;
-    if (visible) {
-      ScreenOrientation.unlockAsync().catch(() => {});
-      return () => {
-        ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
-      };
-    }
-    ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
-  }, [visible]);
-
-  function handleToggleOrientation() {
-    const nextLandscape = !isLandscape;
-    if (Platform.OS !== 'web') {
-      setLandscapeOverride(null);
-      ScreenOrientation.lockAsync(
-        nextLandscape
-          ? ScreenOrientation.OrientationLock.LANDSCAPE
-          : ScreenOrientation.OrientationLock.PORTRAIT_UP,
-      ).catch(() => {
-        // 기기에서 방향 잠금을 지원하지 않으면 레이아웃만 전환한다.
-        setLandscapeOverride(nextLandscape);
-      });
-      return;
-    }
-    setLandscapeOverride(nextLandscape);
-  }
-
   const route = useMemo(
-    () =>
-      routeId === SECRET_TEST_FLIGHT_ROUTE.id
-        ? SECRET_TEST_FLIGHT_ROUTE
-        : (FLIGHT_ROUTES.find((r) => r.id === routeId) ?? FLIGHT_ROUTES[0]),
+    () => FLIGHT_ROUTES.find((r) => r.id === routeId) ?? FLIGHT_ROUTES[0],
     [routeId],
   );
 
-  const isShortTestRoute = route.seconds !== undefined;
-  const includeTaxiing = !isShortTestRoute && flightMode === 'with-taxi';
-  const flightSeconds = route.seconds ?? route.minutes * 60;
-  const totalWithTaxiSeconds = isShortTestRoute
-    ? flightSeconds
-    : flightSeconds + TAXI_OUT_SECONDS + TAXI_IN_SECONDS;
+  const includeTaxiing = flightMode === 'with-taxi';
+  const flightSeconds = route.minutes * 60;
+  const totalWithTaxiSeconds = flightSeconds + TAXI_OUT_SECONDS + TAXI_IN_SECONDS;
   const targetSeconds = includeTaxiing ? totalWithTaxiSeconds : flightSeconds;
   const taxiOutEnd = includeTaxiing ? TAXI_OUT_SECONDS / targetSeconds : 0;
   const taxiInStart = includeTaxiing
@@ -201,10 +155,8 @@ export function FlightTimerModal({
     if (recordedArrivalKeyRef.current === arrivalKey) return;
     recordedArrivalKeyRef.current = arrivalKey;
     vibrateTimer('complete');
-    if (!isShortTestRoute) {
-      recordFlight(route, targetSeconds);
-    }
-  }, [arrived, arrivalKey, isShortTestRoute, recordFlight, route, targetSeconds]);
+    recordFlight(route, targetSeconds);
+  }, [arrived, arrivalKey, recordFlight, route, targetSeconds]);
 
   const {
     onFlightStart,
@@ -658,7 +610,8 @@ export function FlightTimerModal({
             nestedScrollEnabled
             style={styles.routeListScroll}
             contentContainerStyle={styles.routeGrid}
-            showsVerticalScrollIndicator>
+            showsVerticalScrollIndicator={false}
+            showsHorizontalScrollIndicator={false}>
             {filteredRoutes.map((item) => {
               const selected = item.id === route.id;
               return (
@@ -761,29 +714,6 @@ export function FlightTimerModal({
             {arrived ? '착륙하고 기록 저장하기' : '비행 중단하고 기록하기'}
           </ThemedText>
         </Pressable>
-      ) : isShortTestRoute ? (
-        <View style={styles.launchActions}>
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy || tearingMode !== null}
-            onPress={() => {
-              setFlightMode('immediate');
-              setTearingMode('immediate');
-            }}
-            style={({ pressed }) => [
-              styles.actionBtn,
-              {
-                backgroundColor: theme.tint,
-                borderColor: theme.tint,
-                opacity: busy || tearingMode !== null ? 0.55 : pressed ? 0.8 : 1,
-              },
-            ]}>
-            <PlaneTakeoff size={19} color={theme.onTint} strokeWidth={2} />
-            <ThemedText type="default" style={[styles.actionText, { color: theme.onTint }]}>
-              {`${route.codeTo} 테스트 비행 출발 (${formatFlightMinutes(route.minutes)})`}
-            </ThemedText>
-          </Pressable>
-        </View>
       ) : (
         <View style={styles.launchActions}>
           <Pressable
@@ -842,7 +772,6 @@ export function FlightTimerModal({
       tearingMode,
       seatPickerOpen,
       selectedSeat,
-      isShortTestRoute,
       totalWithTaxiSeconds,
       theme,
       handleStop,
@@ -930,31 +859,6 @@ export function FlightTimerModal({
           {showAtc ? '교신 ON' : '교신 OFF'}
         </ThemedText>
       </Pressable>
-
-      {Platform.OS !== 'web' ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={isLandscape ? '세로 모드로 전환' : '가로 모드로 전환'}
-          hitSlop={6}
-          onPress={handleToggleOrientation}
-          style={({ pressed }) => [
-            styles.topPillBtn,
-            {
-              backgroundColor: theme.backgroundElement,
-              borderColor: theme.border,
-              opacity: pressed ? 0.75 : 1,
-            },
-          ]}>
-          {isLandscape ? (
-            <Rows2 size={13} color={theme.textSecondary} strokeWidth={2} />
-          ) : (
-            <Columns2 size={13} color={theme.textSecondary} strokeWidth={2} />
-          )}
-          <ThemedText type="smallBold" style={{ fontSize: 12 }}>
-            {isLandscape ? '세로' : '가로'}
-          </ThemedText>
-        </Pressable>
-      ) : null}
     </>
   );
 

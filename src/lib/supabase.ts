@@ -4,11 +4,11 @@ import { AppState, Platform } from 'react-native';
 import { authStorage } from './auth-storage';
 import type { Database } from './database.types';
 
-const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
-const supabaseKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+export const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
+export const supabasePublishableKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
 /** Supabase 환경 변수가 설정되어 있는지 여부. */
-export const hasSupabaseConfig = Boolean(supabaseUrl && supabaseKey);
+export const hasSupabaseConfig = Boolean(supabaseUrl && supabasePublishableKey);
 
 /**
  * 앱 전체에서 쓰는 Supabase 연결.
@@ -17,7 +17,7 @@ export const hasSupabaseConfig = Boolean(supabaseUrl && supabaseKey);
  */
 export const supabase = createClient<Database>(
   supabaseUrl || 'https://placeholder.supabase.co',
-  supabaseKey || 'placeholder-key',
+  supabasePublishableKey || 'placeholder-key',
   {
     auth: {
       storage: authStorage,
@@ -40,7 +40,7 @@ export async function isProviderEnabled(provider: 'google' | 'kakao'): Promise<b
   if (!hasSupabaseConfig) return false;
   try {
     const response = await fetch(`${supabaseUrl}/auth/v1/settings`, {
-      headers: { apikey: supabaseKey as string },
+      headers: { apikey: supabasePublishableKey as string },
     });
     if (!response.ok) return true;
     const settings: { external?: Record<string, boolean> } = await response.json();

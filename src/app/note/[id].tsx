@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { NoteRichEditor } from '@/components/note-rich-editor';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { NoteSkeleton } from '@/components/ui/loading-animation';
@@ -19,6 +20,8 @@ import { useNote, type Note } from '@/hooks/use-notes';
 import { useTheme } from '@/hooks/use-theme';
 import { confirm } from '@/lib/format';
 import { createNoteAutosaver, type NoteDraft, type SaveStatus } from '@/lib/note-autosave';
+import { notePlainText } from '@/lib/note-rich-text';
+import { requestAppTab } from '@/lib/tab-navigation';
 
 const STATUS_LABELS: Record<SaveStatus, string> = {
   idle: '',
@@ -28,8 +31,9 @@ const STATUS_LABELS: Record<SaveStatus, string> = {
   error: '저장 실패',
 };
 
-/** 메모 목록으로 돌아간다. 이 화면을 주소로 바로 연 경우에는 돌아갈 곳이 없으므로 목록을 새로 연다. */
+/** 메모 목록(메모 탭)으로 돌아간다. 이 화면을 주소로 바로 연 경우에는 목록을 새로 연다. */
 function leave() {
+  requestAppTab('/notes');
   if (router.canGoBack()) {
     router.back();
   } else {
@@ -125,7 +129,7 @@ function NoteEditor({ initial }: { initial: Note | null }) {
     const untouched =
       initial === null &&
       !draftRef.current.title.trim() &&
-      !draftRef.current.body.trim();
+      !notePlainText(draftRef.current.body).trim();
     if (
       !untouched &&
       !(await confirm({
@@ -173,7 +177,9 @@ function NoteEditor({ initial }: { initial: Note | null }) {
               {/* 저장에 실패했을 때는 좁은 화면에서도 잘리지 않게 글자 수를 뺀다. */}
               {status === 'error'
                 ? STATUS_LABELS.error
-                : [STATUS_LABELS[status], `${body.length}자`].filter(Boolean).join(' · ')}
+                : [STATUS_LABELS[status], `${notePlainText(body).length}자`]
+                    .filter(Boolean)
+                    .join(' · ')}
             </ThemedText>
             {status === 'error' ? (
               <Pressable accessibilityRole="button" hitSlop={8} onPress={() => saver.flush()}>
@@ -222,17 +228,11 @@ function NoteEditor({ initial }: { initial: Note | null }) {
           maxLength={200}
           style={[styles.title, { color: theme.text }]}
         />
-        <TextInput
-          accessibilityLabel="내용"
-          value={body}
-          onChangeText={(text) => change({ body: text })}
+        <NoteRichEditor
+          initialBody={initial?.body ?? ''}
           placeholder="여기에 적어 보세요. 입력을 멈추면 자동으로 저장됩니다."
-          placeholderTextColor={theme.textSecondary}
-          maxLength={50000}
-          multiline
           autoFocus={initial === null}
-          textAlignVertical="top"
-          style={[styles.body, { color: theme.text }]}
+          onChangeBody={(nextBody) => change({ body: nextBody })}
         />
       </View>
     </KeyboardAvoidingView>
@@ -281,11 +281,6 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: 700,
     paddingVertical: Spacing.two,
-  },
-  body: {
-    flex: 1,
-    fontSize: 16,
-    lineHeight: 24,
   },
   message: {
     alignItems: 'center',

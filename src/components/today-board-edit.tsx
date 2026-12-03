@@ -1,29 +1,28 @@
-import { Eye, EyeOff, GripVertical } from 'lucide-react-native';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { ChevronDown, ChevronUp, Eye, EyeOff, GripVertical } from 'lucide-react-native';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Animated,
   Dimensions,
-  PanResponder,
+  Easing,
+  Platform,
   Pressable,
   StyleSheet,
   View,
   type AccessibilityActionEvent,
-  type HostInstance,
   type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
-  type PanResponderGestureState,
-  type PanResponderInstance,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
 import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useColorScheme, useTheme } from '@/hooks/use-theme';
 import { TODAY_SECTION_LABELS, type TodaySectionId } from '@/hooks/use-today-layout';
 
-/** 상자 위치·크기. y 는 "스크롤 맨 위"를 0으로 둔 값이라 스크롤해도 변하지 않는다. */
+/** 상자의 부모 컨테이너 기준 순수 레이아웃 좌표. */
 type Rect = { x: number; y: number; w: number; h: number };
 
 type Callbacks = {
@@ -35,29 +34,24 @@ type Callbacks = {
 
 type DragState = {
   id: TodaySectionId;
-  /** 잡았을 때 상자 위치 */
-  start: Rect | null;
+  startOrder: TodaySectionId[];
+  startIndex: number;
+  targetIndex: number;
+  startRect: Rect;
+  /** 다른 상자들이 비켜 줄 이동 거리(상자 높이 + 간격) */
+  slotSpan: number;
+  /** 잡았을 때 손가락의 화면 절대 Y 좌표 */
+  startPageY: number;
   startScroll: number;
-  dx: number;
   dy: number;
-  /** 손가락(마우스)의 화면 위 세로 위치. 화면 끝에 닿았는지 볼 때 쓴다. */
   pageY: number;
-  /** 방금 자리를 바꾼 상자. 끄는 상자가 그 상자 밖으로 나갈 때까지는 다시 바꾸지 않는다(왔다 갔다 방지). */
-  guard: TodaySectionId | null;
-  /** 순서를 바꾼 뒤 새 자리를 재는 중이면 true */
-  measuring: boolean;
-  tx: number;
-  ty: number;
 };
 
 /** 화면 위·아래 끝에서 이 거리 안으로 끌고 가면 자동으로 스크롤한다. */
 const EDGE_TOP = 110;
 const EDGE_BOTTOM = 130;
 const AUTO_SCROLL_STEP = 12;
-
-function contains(rect: Rect, x: number, y: number) {
-  return x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
-}
+const SHIFT_DURATION_MS = 120;
 
 function moveItem(order: TodaySectionId[], from: number, to: number) {
   const next = [...order];
@@ -67,17 +61,14 @@ function moveItem(order: TodaySectionId[], from: number, to: number) {
 }
 
 /**
- * 오늘 화면 상자를 "있는 그대로" 끌어서 옮기는 일을 맡는다.
- * - 상자를 잡고 끌면 상자가 손가락을 따라 움직인다.
- * - 끄는 상자의 가운데가 다른 상자 위에 오면 그 자리로 순서를 바꾼다(바로 저장).
- * - 화면 위·아래 끝으로 끌고 가면 자동으로 스크롤한다.
- * 화면을 다시 그릴 때마다 새로 만들지 않도록 TodayScreen 에서 한 번만 만든다.
+ * 오늘 화면 상자를 끌어서 옮기는 컨트롤러.
+ * - 드래그 중에는 React 순서를 바꾸지 않고 transform 으로만 자리를 미리 보여 줘,
+ *   빠르게 위아래로 왕복해도 잡고 있는 블럭이 절대 튀지 않는다.
+ * - 손을 놓는 순간 최종 순서를 한 번에 반영한다.
  */
 export class BoardDragController {
-  private values = new Map<TodaySectionId, Animated.ValueXY>();
-  private boxes = new Map<TodaySectionId, HostInstance>();
-  private rects = new Map<TodaySectionId, Rect>();
-  private responders = new Map<TodaySectionId, PanResponderInstance>();
+  private values = new Map<TodaySectionId, Animated.Value>();
+  private layouts = new Map<TodaySectionId, Rect>();
   private callbacks: Callbacks | null = null;
   private scrollY = 0;
   private contentHeight = 0;
@@ -116,143 +107,154 @@ export class BoardDragController {
   };
 
   // ── 상자 등록 ──
-  translate(id: TodaySectionId) {
+  translateY(id: TodaySectionId) {
     let value = this.values.get(id);
     if (!value) {
-      value = new Animated.ValueXY({ x: 0, y: 0 });
+      value = new Animated.Value(0);
       this.values.set(id, value);
     }
     return value;
   }
 
-  register(id: TodaySectionId, view: HostInstance | null) {
-    if (view) this.boxes.set(id, view);
-    else this.boxes.delete(id);
-  }
+  recordLayout = (id: TodaySectionId, event: LayoutChangeEvent) => {
+    const { x, y, width: w, height: h } = event.nativeEvent.layout;
+    this.layouts.set(id, { x, y, w, h });
+  };
 
-  panHandlers(id: TodaySectionId) {
-    let responder = this.responders.get(id);
-    if (!responder) {
-      responder = PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: () => true,
-        onPanResponderTerminationRequest: () => false,
-        onShouldBlockNativeResponder: () => true,
-        onPanResponderGrant: (_, gesture) => this.start(id, gesture),
-        onPanResponderMove: (_, gesture) => this.move(gesture),
-        onPanResponderRelease: () => this.end(),
-        onPanResponderTerminate: () => this.end(),
-      });
-      this.responders.set(id, responder);
-    }
-    return responder.panHandlers;
-  }
-
-  /** 순서가 바뀐 화면이 그려진 직후에 부른다. 상자들의 새 자리를 다시 잰다. */
+  /** 호환성 유지용 훅. 드래그 종료 시 한 번에 커밋하므로 별도 처리 불필요. */
   onOrderCommitted() {
-    const drag = this.drag;
-    if (!drag || !drag.measuring || !drag.start) return;
-    this.measureAll(() => {
-      if (this.drag !== drag) return;
-      drag.measuring = false;
-      this.update();
-    });
+    // no-op
+  }
+
+  private estimateGap(order: readonly TodaySectionId[]): number {
+    for (let i = 0; i < order.length - 1; i += 1) {
+      const a = this.layouts.get(order[i]);
+      const b = this.layouts.get(order[i + 1]);
+      if (a && b && Math.abs(a.x - b.x) <= 4) {
+        return Math.max(0, b.y - (a.y + a.h));
+      }
+    }
+    return Spacing.three;
   }
 
   // ── 끌기 ──
-  private start(id: TodaySectionId, gesture: PanResponderGestureState) {
-    const drag: DragState = {
+  startDrag = (id: TodaySectionId, pageY: number) => {
+    const callbacks = this.callbacks;
+    if (!callbacks) return;
+    const startRect = this.layouts.get(id);
+    const startIndex = callbacks.order.indexOf(id);
+    if (!startRect || startIndex < 0) return;
+
+    // 혹시 남아 있던 이동 애니메이션을 모두 정리한다.
+    for (const itemId of callbacks.order) {
+      const val = this.translateY(itemId);
+      val.stopAnimation();
+      val.setValue(0);
+    }
+
+    const gap = this.estimateGap(callbacks.order);
+    this.drag = {
       id,
-      start: null,
+      startOrder: [...callbacks.order],
+      startIndex,
+      targetIndex: startIndex,
+      startRect: { ...startRect },
+      slotSpan: startRect.h + gap,
+      startPageY: pageY,
       startScroll: this.scrollY,
-      dx: 0,
       dy: 0,
-      pageY: gesture.y0,
-      guard: null,
-      measuring: true,
-      tx: 0,
-      ty: 0,
+      pageY,
     };
-    this.drag = drag;
-    this.translate(id).setValue({ x: 0, y: 0 });
-    this.callbacks?.onDraggingChange(id);
-    this.measureAll(() => {
-      if (this.drag !== drag) return;
-      drag.start = this.rects.get(id) ?? null;
-      drag.measuring = false;
-      this.update();
-    });
+    callbacks.onDraggingChange(id);
     if (this.timer) clearInterval(this.timer);
     this.timer = setInterval(() => this.autoScroll(), 16);
-  }
+  };
 
-  private move(gesture: PanResponderGestureState) {
+  moveDrag = (pageY: number) => {
     const drag = this.drag;
     if (!drag) return;
-    drag.dx = gesture.dx;
-    drag.dy = gesture.dy;
-    drag.pageY = gesture.moveY;
+    drag.dy = pageY - drag.startPageY;
+    drag.pageY = pageY;
     this.update();
-  }
+  };
 
-  private end() {
+  endDrag = () => {
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
     }
     const drag = this.drag;
+    const callbacks = this.callbacks;
     this.drag = null;
     if (!drag) return;
-    // 놓으면 상자가 제자리(새 순서의 자리)로 부드럽게 들어간다.
-    Animated.spring(this.translate(drag.id), {
-      toValue: { x: 0, y: 0 },
-      useNativeDriver: false,
-      bounciness: 4,
-    }).start();
-    this.callbacks?.onDraggingChange(null);
-  }
 
-  /** 끄는 상자를 손가락 위치에 맞추고, 다른 상자 위에 오면 순서를 바꾼다. */
-  private update() {
-    const drag = this.drag;
-    const callbacks = this.callbacks;
-    if (!drag || !drag.start || !callbacks) return;
-    const current = this.rects.get(drag.id);
-    if (!current) return;
-
-    const visualX = drag.start.x + drag.dx;
-    const visualY = drag.start.y + drag.dy + (this.scrollY - drag.startScroll);
-    drag.tx = visualX - current.x;
-    drag.ty = visualY - current.y;
-    this.translate(drag.id).setValue({ x: drag.tx, y: drag.ty });
-    if (drag.measuring) return;
-
-    const centerX = visualX + current.w / 2;
-    const centerY = visualY + current.h / 2;
-
-    if (drag.guard) {
-      const guardRect = this.rects.get(drag.guard);
-      if (!guardRect || !contains(guardRect, centerX, centerY)) drag.guard = null;
+    // 모든 transform 을 0으로 되돌린 뒤 최종 순서를 한 번에 커밋한다.
+    for (const itemId of drag.startOrder) {
+      const val = this.translateY(itemId);
+      val.stopAnimation();
+      val.setValue(0);
     }
 
-    for (const otherId of callbacks.order) {
-      if (otherId === drag.id || otherId === drag.guard) continue;
-      const rect = this.rects.get(otherId);
-      if (!rect || !contains(rect, centerX, centerY)) continue;
-      const from = callbacks.order.indexOf(drag.id);
-      const to = callbacks.order.indexOf(otherId);
-      if (from < 0 || to < 0) return;
-      drag.guard = otherId;
-      drag.measuring = true;
-      callbacks.onReorder(moveItem(callbacks.order, from, to));
-      return;
+    if (callbacks && drag.targetIndex !== drag.startIndex) {
+      callbacks.onReorder(moveItem(drag.startOrder, drag.startIndex, drag.targetIndex));
+    }
+    callbacks?.onDraggingChange(null);
+  };
+
+  /** 끄는 상자를 손가락에 고정하고, 다른 상자들만 최소한의 이동으로 비켜 준다. */
+  private update() {
+    const drag = this.drag;
+    if (!drag) return;
+
+    const ty = drag.dy + (this.scrollY - drag.startScroll);
+    this.translateY(drag.id).setValue(ty);
+
+    const centerY = drag.startRect.y + ty + drag.startRect.h / 2;
+    let nextTarget = drag.startIndex;
+
+    if (ty > 0) {
+      for (let i = drag.startIndex + 1; i < drag.startOrder.length; i += 1) {
+        const rect = this.layouts.get(drag.startOrder[i]);
+        if (!rect) continue;
+        if (centerY > rect.y + rect.h / 2) {
+          nextTarget = i;
+        }
+      }
+    } else if (ty < 0) {
+      for (let i = drag.startIndex - 1; i >= 0; i -= 1) {
+        const rect = this.layouts.get(drag.startOrder[i]);
+        if (!rect) continue;
+        if (centerY < rect.y + rect.h / 2) {
+          nextTarget = i;
+        }
+      }
+    }
+
+    if (nextTarget === drag.targetIndex) return;
+    drag.targetIndex = nextTarget;
+
+    for (let i = 0; i < drag.startOrder.length; i += 1) {
+      const itemId = drag.startOrder[i];
+      if (itemId === drag.id) continue;
+      let shift = 0;
+      if (drag.startIndex < nextTarget && i > drag.startIndex && i <= nextTarget) {
+        shift = -drag.slotSpan;
+      } else if (drag.startIndex > nextTarget && i >= nextTarget && i < drag.startIndex) {
+        shift = drag.slotSpan;
+      }
+      Animated.timing(this.translateY(itemId), {
+        toValue: shift,
+        duration: SHIFT_DURATION_MS,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: false,
+      }).start();
     }
   }
 
   private autoScroll() {
     const drag = this.drag;
     const callbacks = this.callbacks;
-    if (!drag || !callbacks || !drag.start) return;
+    if (!drag || !callbacks) return;
     const windowHeight = Dimensions.get('window').height;
     let delta = 0;
     if (drag.pageY < EDGE_TOP) delta = -AUTO_SCROLL_STEP;
@@ -265,37 +267,19 @@ export class BoardDragController {
     callbacks.scrollTo(next);
     this.update();
   }
-
-  /** 등록된 상자들의 위치를 모두 잰다. 끄는 중인 상자는 옮겨 놓은 만큼을 빼서 "원래 자리"를 기록한다. */
-  private measureAll(done: () => void) {
-    const entries = [...this.boxes.entries()];
-    let left = entries.length;
-    if (left === 0) {
-      done();
-      return;
-    }
-    for (const [id, view] of entries) {
-      view.measureInWindow((x, y, w, h) => {
-        const drag = this.drag;
-        const tx = drag?.id === id ? drag.tx : 0;
-        const ty = drag?.id === id ? drag.ty : 0;
-        this.rects.set(id, { x: x - tx, y: y - ty + this.scrollY, w, h });
-        left -= 1;
-        if (left === 0) done();
-      });
-    }
-  }
 }
 
 /**
- * 편집 중인 상자 하나. 원래 상자를 그대로 보여 주고, 그 위에 테두리와
- * "옮기기" 손잡이·"숨기기" 버튼을 얹는다. 상자 안 버튼은 편집 중에는 눌리지 않는다.
+ * 편집 중인 상자 하나. 원래 상자를 그대로 보여 주고,
+ * "↑↓", "옮기기" 손잡이, "숨기기" 버튼을 얹는다. 상자 안 버튼은 편집 중에는 눌리지 않는다.
  */
 export function EditableBox({
   id,
   controller,
   isHidden,
   isDragging,
+  canMoveUp = true,
+  canMoveDown = true,
   onToggleHidden,
   onMove,
   style,
@@ -305,62 +289,140 @@ export function EditableBox({
   controller: BoardDragController;
   isHidden: boolean;
   isDragging: boolean;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
   onToggleHidden: () => void;
   onMove: (direction: -1 | 1) => void;
   style?: StyleProp<ViewStyle>;
   children: ReactNode;
 }) {
   const theme = useTheme();
-  const ref = useRef<HostInstance>(null);
+  const scheme = useColorScheme();
   const label = TODAY_SECTION_LABELS[id];
+  const [dragAnim] = useState(() => new Animated.Value(isDragging ? 1 : 0));
 
   useEffect(() => {
-    controller.register(id, ref.current);
-    return () => controller.register(id, null);
-  }, [controller, id]);
+    Animated.timing(dragAnim, {
+      toValue: isDragging ? 1 : 0,
+      duration: 120,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: false,
+    }).start();
+  }, [dragAnim, isDragging]);
+
+  const dragGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .runOnJS(true)
+        .minDistance(2)
+        .shouldCancelWhenOutside(false)
+        .onStart((e) => {
+          controller.startDrag(id, e.absoluteY);
+        })
+        .onUpdate((e) => {
+          controller.moveDrag(e.absoluteY);
+        })
+        .onFinalize(() => {
+          controller.endDrag();
+        }),
+    [controller, id],
+  );
 
   function handleAccessibilityAction(event: AccessibilityActionEvent) {
     if (event.nativeEvent.actionName === 'moveUp') onMove(-1);
     if (event.nativeEvent.actionName === 'moveDown') onMove(1);
   }
 
+  const dragScale = dragAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.015],
+  });
+  const contentOpacity = dragAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [isHidden ? 0.35 : 1, isHidden ? 0.25 : 0.62],
+  });
+
   return (
     <Animated.View
-      ref={ref}
       collapsable={false}
+      onLayout={(e) => controller.recordLayout(id, e)}
       style={[
         style,
         {
           zIndex: isDragging ? 10 : 1,
-          transform: controller.translate(id).getTranslateTransform(),
+          transform: [
+            { translateY: controller.translateY(id) },
+            { scale: dragScale },
+          ],
         },
         isDragging && styles.dragging,
       ]}>
-      <View style={[styles.content, { opacity: isHidden ? 0.35 : 1 }]}>{children}</View>
-      <View
+      <Animated.View style={[styles.content, { opacity: contentOpacity }]}>{children}</Animated.View>
+      <Animated.View
+        pointerEvents="none"
         style={[
-          styles.frame,
-          { borderColor: theme.tint, borderStyle: isDragging ? 'solid' : 'dashed' },
+          styles.dragBlurOverlay,
+          {
+            opacity: dragAnim,
+            backgroundColor:
+              scheme === 'dark' ? 'rgba(15, 15, 22, 0.34)' : 'rgba(255, 255, 255, 0.42)',
+          },
+          Platform.OS === 'web'
+            ? ({ backdropFilter: 'blur(6px)' } as unknown as ViewStyle)
+            : null,
         ]}
       />
       <View style={styles.controls}>
-        <View
-          {...controller.panHandlers(id)}
-          accessible
-          accessibilityRole="adjustable"
-          accessibilityLabel={`${label} 상자 옮기기`}
-          accessibilityHint="끌어서 위치를 바꿀 수 있습니다"
-          accessibilityActions={[
-            { name: 'moveUp', label: '앞으로 옮기기' },
-            { name: 'moveDown', label: '뒤로 옮기기' },
-          ]}
-          onAccessibilityAction={handleAccessibilityAction}
-          style={[styles.handle, { backgroundColor: theme.tint }]}>
-          <GripVertical size={14} color={theme.onTint} strokeWidth={2.2} />
-          <ThemedText type="smallBold" selectable={false} style={{ color: theme.onTint }}>
-            옮기기
-          </ThemedText>
-        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${label} 위로 옮기기`}
+          disabled={!canMoveUp}
+          hitSlop={4}
+          onPress={() => onMove(-1)}
+          style={({ pressed }) => [
+            styles.iconBtn,
+            {
+              backgroundColor: theme.backgroundElement,
+              borderColor: theme.border,
+              opacity: !canMoveUp ? 0.35 : pressed ? 0.7 : 1,
+            },
+          ]}>
+          <ChevronUp size={15} color={theme.text} strokeWidth={2.2} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${label} 아래로 옮기기`}
+          disabled={!canMoveDown}
+          hitSlop={4}
+          onPress={() => onMove(1)}
+          style={({ pressed }) => [
+            styles.iconBtn,
+            {
+              backgroundColor: theme.backgroundElement,
+              borderColor: theme.border,
+              opacity: !canMoveDown ? 0.35 : pressed ? 0.7 : 1,
+            },
+          ]}>
+          <ChevronDown size={15} color={theme.text} strokeWidth={2.2} />
+        </Pressable>
+        <GestureDetector gesture={dragGesture}>
+          <View
+            accessible
+            accessibilityRole="adjustable"
+            accessibilityLabel={`${label} 상자 옮기기`}
+            accessibilityHint="끌어서 위치를 바꿀 수 있습니다"
+            accessibilityActions={[
+              { name: 'moveUp', label: '앞으로 옮기기' },
+              { name: 'moveDown', label: '뒤로 옮기기' },
+            ]}
+            onAccessibilityAction={handleAccessibilityAction}
+            style={[styles.handle, { backgroundColor: theme.tint }]}>
+            <GripVertical size={14} color={theme.onTint} strokeWidth={2.2} />
+            <ThemedText type="smallBold" selectable={false} style={{ color: theme.onTint }}>
+              옮기기
+            </ThemedText>
+          </View>
+        </GestureDetector>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${label} ${isHidden ? '보이기' : '숨기기'}`}
@@ -399,15 +461,13 @@ const styles = StyleSheet.create({
   content: {
     pointerEvents: 'none',
   },
-  frame: {
+  dragBlurOverlay: {
     position: 'absolute',
     top: 0,
     right: 0,
     bottom: 0,
     left: 0,
-    borderWidth: 2,
     borderRadius: Radius.large,
-    pointerEvents: 'none',
   },
   dragging: {
     shadowColor: '#000',
@@ -422,24 +482,32 @@ const styles = StyleSheet.create({
     right: Spacing.two,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.two,
+    gap: 6,
+  },
+  iconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   handle: {
-    minHeight: 36,
+    minHeight: 32,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    paddingHorizontal: Spacing.three,
+    paddingHorizontal: Spacing.two + 2,
     borderRadius: Radius.full,
   },
   pill: {
-    minHeight: 36,
+    minHeight: 32,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
-    paddingHorizontal: Spacing.three,
+    gap: 4,
+    paddingHorizontal: Spacing.two + 2,
     borderRadius: Radius.full,
     borderWidth: 1,
   },

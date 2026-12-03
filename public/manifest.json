@@ -1,7 +1,7 @@
 {
   "name": "멀어서",
   "short_name": "멀어서",
-  "description": "할 일, 일정, 습관, 메모, 가계부를 한곳에서",
+  "description": "할 일, 일정, 습관, 메모를 한곳에서",
   "lang": "ko",
   "start_url": "/",
   "scope": "/",

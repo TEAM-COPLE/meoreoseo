@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { ChevronRight, Users } from 'lucide-react-native';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -9,12 +10,14 @@ import { Card, ListStatus } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
 import { Spacing } from '@/constants/theme';
 import { useCreateStudyGroup, useJoinStudyGroup, useMyStudyGroups } from '@/hooks/use-study';
+import { useTheme } from '@/hooks/use-theme';
 import { errorMessage } from '@/lib/format';
 
 /**
  * 공부 탭의 "그룹" 부분: 내가 들어간 스터디 그룹 목록, 그룹 만들기, 초대 코드로 들어가기.
  */
 export function StudyGroupsPanel() {
+  const theme = useTheme();
   const groups = useMyStudyGroups();
   const [form, setForm] = useState<'create' | 'join' | null>(null);
   const list = groups.data ?? [];
@@ -51,9 +54,13 @@ export function StudyGroupsPanel() {
             <ThemedText type="default" style={styles.groupName} numberOfLines={1}>
               {group.name}
             </ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              👥 {group.memberCount}명 ›
-            </ThemedText>
+            <View style={styles.memberBadge}>
+              <Users size={13} color={theme.textSecondary} strokeWidth={2} />
+              <ThemedText type="small" themeColor="textSecondary">
+                {group.memberCount}명
+              </ThemedText>
+              <ChevronRight size={14} color={theme.textSecondary} strokeWidth={2} />
+            </View>
           </View>
           {group.description ? (
             <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
@@ -182,5 +189,10 @@ const styles = StyleSheet.create({
   groupName: {
     fontWeight: '700',
     flexShrink: 1,
+  },
+  memberBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
 });

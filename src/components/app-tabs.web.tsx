@@ -15,7 +15,6 @@ import {
   StickyNote,
   Sun,
   Timer,
-  Wallet,
   type LucideIcon,
 } from 'lucide-react-native';
 import { Pressable, StyleSheet, useWindowDimensions, View, type PressableProps } from 'react-native';
@@ -56,11 +55,6 @@ export default function AppTabs() {
           {!hiddenTabs.has('/notes') ? (
             <TabTrigger name="notes" href="/notes" asChild>
               <TabButton Icon={StickyNote}>메모</TabButton>
-            </TabTrigger>
-          ) : null}
-          {!hiddenTabs.has('/money') ? (
-            <TabTrigger name="money" href="/money" asChild>
-              <TabButton Icon={Wallet}>가계부</TabButton>
             </TabTrigger>
           ) : null}
         </TabBar>
@@ -109,7 +103,7 @@ function TabBar(props: TabListProps) {
   const scheme = useColorScheme();
   const pathname = usePathname();
   const { width } = useWindowDimensions();
-  const wideRoute = pathname === '/' || pathname === '/notes' || pathname === '/money';
+  const wideRoute = pathname === '/' || pathname === '/notes';
   const barMaxWidth = wideRoute && width >= 960 ? 1080 : MaxContentWidth;
 
   return (

@@ -3,9 +3,8 @@ import { streakOf, type Habit } from '@/hooks/use-habits';
 import type { Note } from '@/hooks/use-notes';
 import type { Routine } from '@/hooks/use-routines';
 import type { Todo } from '@/hooks/use-todos';
-import type { Transaction } from '@/hooks/use-transactions';
-import { formatDate, todayISO, toISODate, yearMonthOf } from '@/lib/dates';
-import { formatWon } from '@/lib/format';
+import { formatDate, todayISO, toISODate } from '@/lib/dates';
+import { notePlainText } from '@/lib/note-rich-text';
 import { isWaitingRepeat } from '@/lib/repeat';
 import { routinesForDate, routineTimeLabel } from '@/lib/routines';
 import {
@@ -18,19 +17,40 @@ import {
   type StudySubject,
 } from '@/lib/study';
 
+import DashboardCompactLightWidget from './DashboardCompactLightWidget';
+import DashboardCompactWidget from './DashboardCompactWidget';
+import DashboardLightWidget from './DashboardLightWidget';
+import DashboardMediumLightWidget from './DashboardMediumLightWidget';
+import DashboardMediumWidget from './DashboardMediumWidget';
 import DashboardWidget from './DashboardWidget';
+import EventsCompactLightWidget from './EventsCompactLightWidget';
+import EventsCompactWidget from './EventsCompactWidget';
+import EventsLightWidget from './EventsLightWidget';
 import EventsWidget from './EventsWidget';
+import HabitsCompactLightWidget from './HabitsCompactLightWidget';
+import HabitsCompactWidget from './HabitsCompactWidget';
+import HabitsLightWidget from './HabitsLightWidget';
 import HabitsWidget from './HabitsWidget';
-import MoneyWidget from './MoneyWidget';
+import NotesCompactLightWidget from './NotesCompactLightWidget';
+import NotesCompactWidget from './NotesCompactWidget';
+import NotesLightWidget from './NotesLightWidget';
 import NotesWidget from './NotesWidget';
+import RoutinesCompactLightWidget from './RoutinesCompactLightWidget';
+import RoutinesCompactWidget from './RoutinesCompactWidget';
+import RoutinesLightWidget from './RoutinesLightWidget';
 import RoutinesWidget from './RoutinesWidget';
+import StudyCompactLightWidget from './StudyCompactLightWidget';
+import StudyCompactWidget from './StudyCompactWidget';
+import StudyLightWidget from './StudyLightWidget';
 import StudyWidget from './StudyWidget';
+import TodoCompactLightWidget from './TodoCompactLightWidget';
+import TodoCompactWidget from './TodoCompactWidget';
+import TodoLightWidget from './TodoLightWidget';
 import TodoWidget from './TodoWidget';
 import type {
   DashboardWidgetProps,
   EventsWidgetProps,
   HabitsWidgetProps,
-  MoneyWidgetProps,
   NotesWidgetProps,
   RoutinesWidgetProps,
   StudyWidgetProps,
@@ -47,8 +67,6 @@ export type WidgetSyncInput = {
   notes?: Note[];
   habits?: Habit[];
   habitLogs?: Map<string, Set<string>>;
-  transactions?: Transaction[];
-  monthlyBudget: number | null;
   studySessions?: StudySession[];
   studySubjects?: StudySubject[];
   studyProfile?: StudyProfile | null;
@@ -85,7 +103,7 @@ function shortUpdatedLabel(isoTimestamp: string, today: string): string {
 
 /** 위젯은 한 줄 요약만 그리므로, 긴 메모 본문이 Binder 한계를 넘지 않게 앞부분만 잘라 정리한다. */
 function notePreview(body: string): string {
-  return body.slice(0, 300).replace(/\s+/g, ' ').trim().slice(0, 120);
+  return notePlainText(body).slice(0, 300).replace(/\s+/g, ' ').trim().slice(0, 120);
 }
 
 function isCompletedToday(todo: Todo, today: string): boolean {
@@ -175,49 +193,6 @@ export function buildHabitsWidgetProps(input: WidgetSyncInput, today = todayISO(
   };
 }
 
-export function buildMoneyWidgetProps(input: WidgetSyncInput, today = todayISO()): MoneyWidgetProps {
-  const { month } = yearMonthOf(today);
-  let expense = 0;
-  let income = 0;
-  let todayExpense = 0;
-
-  for (const tx of input.transactions ?? []) {
-    if (tx.kind === 'expense') {
-      expense += tx.amount;
-      if (tx.occurred_on === today) todayExpense += tx.amount;
-    } else {
-      income += tx.amount;
-    }
-  }
-
-  let budgetLabel = '';
-  let budgetProgress = -1;
-  let isOverBudget = false;
-
-  if (input.monthlyBudget && input.monthlyBudget > 0) {
-    const remaining = input.monthlyBudget - expense;
-    isOverBudget = remaining < 0;
-    budgetLabel = isOverBudget
-      ? `예산 초과 ${formatWon(Math.abs(remaining))}`
-      : `남은 예산 ${formatWon(remaining)}`;
-    budgetProgress = Math.min(1, Math.max(0, expense / input.monthlyBudget));
-  } else {
-    const net = income - expense;
-    budgetLabel = `이번 달 수지 ${net >= 0 ? '+' : ''}${formatWon(net)}`;
-  }
-
-  return {
-    colorScheme: input.colorScheme,
-    monthLabel: `${month + 1}월 가계부`,
-    expenseLabel: formatWon(expense),
-    incomeLabel: formatWon(income),
-    todayExpenseLabel: formatWon(todayExpense),
-    budgetLabel,
-    budgetProgress,
-    isOverBudget,
-  };
-}
-
 export function buildStudyWidgetProps(input: WidgetSyncInput, today = todayISO()): StudyWidgetProps {
   const sessions = input.studySessions ?? [];
   const subjects = input.studySubjects ?? [];
@@ -303,7 +278,6 @@ function composeDashboardProps(
   studyProps: StudyWidgetProps,
   habitProps: HabitsWidgetProps,
   noteProps: NotesWidgetProps,
-  moneyProps: MoneyWidgetProps,
 ): DashboardWidgetProps {
   return {
     colorScheme,
@@ -344,9 +318,6 @@ function composeDashboardProps(
           pinned: noteProps.items[0].pinned,
         }
       : { id: '', title: '', preview: '', pinned: false },
-    moneyMonthExpenseLabel: moneyProps.expenseLabel,
-    moneyTodayExpenseLabel: moneyProps.todayExpenseLabel,
-    moneyBudgetLabel: moneyProps.budgetLabel,
   };
 }
 
@@ -360,7 +331,6 @@ export function buildDashboardWidgetProps(input: WidgetSyncInput, today = todayI
     buildStudyWidgetProps(input, today),
     buildHabitsWidgetProps(input, today),
     buildNotesWidgetProps(input, today),
-    buildMoneyWidgetProps(input, today),
   );
 }
 
@@ -378,35 +348,94 @@ export function syncAllWidgets(input: WidgetSyncInput): void {
     input.habits !== undefined && input.habitLogs !== undefined
       ? buildHabitsWidgetProps(input, today)
       : undefined;
-  const moneyProps =
-    input.transactions !== undefined ? buildMoneyWidgetProps(input, today) : undefined;
   const studyProps =
     input.studySessions !== undefined ? buildStudyWidgetProps(input, today) : undefined;
 
   const jobs: (() => void)[] = [];
   if (routineProps) {
     jobs.push(() => pushIfChanged('routines', routineProps, (p) => RoutinesWidget.updateSnapshot(p)));
+    jobs.push(() =>
+      pushIfChanged('routinesLight', routineProps, (p) => RoutinesLightWidget.updateSnapshot(p)),
+    );
+    jobs.push(() =>
+      pushIfChanged('routinesCompact', routineProps, (p) => RoutinesCompactWidget.updateSnapshot(p)),
+    );
+    jobs.push(() =>
+      pushIfChanged('routinesCompactLight', routineProps, (p) =>
+        RoutinesCompactLightWidget.updateSnapshot(p),
+      ),
+    );
   }
   if (todoProps) {
     jobs.push(() => pushIfChanged('todo', todoProps, (p) => TodoWidget.updateSnapshot(p)));
+    jobs.push(() =>
+      pushIfChanged('todoLight', todoProps, (p) => TodoLightWidget.updateSnapshot(p)),
+    );
+    jobs.push(() =>
+      pushIfChanged('todoCompact', todoProps, (p) => TodoCompactWidget.updateSnapshot(p)),
+    );
+    jobs.push(() =>
+      pushIfChanged('todoCompactLight', todoProps, (p) => TodoCompactLightWidget.updateSnapshot(p)),
+    );
   }
   if (eventProps) {
     jobs.push(() => pushIfChanged('events', eventProps, (p) => EventsWidget.updateSnapshot(p)));
+    jobs.push(() =>
+      pushIfChanged('eventsLight', eventProps, (p) => EventsLightWidget.updateSnapshot(p)),
+    );
+    jobs.push(() =>
+      pushIfChanged('eventsCompact', eventProps, (p) => EventsCompactWidget.updateSnapshot(p)),
+    );
+    jobs.push(() =>
+      pushIfChanged('eventsCompactLight', eventProps, (p) =>
+        EventsCompactLightWidget.updateSnapshot(p),
+      ),
+    );
   }
   if (noteProps) {
     jobs.push(() => pushIfChanged('notes', noteProps, (p) => NotesWidget.updateSnapshot(p)));
+    jobs.push(() =>
+      pushIfChanged('notesLight', noteProps, (p) => NotesLightWidget.updateSnapshot(p)),
+    );
+    jobs.push(() =>
+      pushIfChanged('notesCompact', noteProps, (p) => NotesCompactWidget.updateSnapshot(p)),
+    );
+    jobs.push(() =>
+      pushIfChanged('notesCompactLight', noteProps, (p) =>
+        NotesCompactLightWidget.updateSnapshot(p),
+      ),
+    );
   }
   if (habitProps) {
     jobs.push(() => pushIfChanged('habits', habitProps, (p) => HabitsWidget.updateSnapshot(p)));
-  }
-  if (moneyProps) {
-    jobs.push(() => pushIfChanged('money', moneyProps, (p) => MoneyWidget.updateSnapshot(p)));
+    jobs.push(() =>
+      pushIfChanged('habitsLight', habitProps, (p) => HabitsLightWidget.updateSnapshot(p)),
+    );
+    jobs.push(() =>
+      pushIfChanged('habitsCompact', habitProps, (p) => HabitsCompactWidget.updateSnapshot(p)),
+    );
+    jobs.push(() =>
+      pushIfChanged('habitsCompactLight', habitProps, (p) =>
+        HabitsCompactLightWidget.updateSnapshot(p),
+      ),
+    );
   }
   if (studyProps) {
     jobs.push(() => pushIfChanged('study', studyProps, (p) => StudyWidget.updateSnapshot(p)));
+    jobs.push(() =>
+      pushIfChanged('studyLight', studyProps, (p) => StudyLightWidget.updateSnapshot(p)),
+    );
+    jobs.push(() =>
+      pushIfChanged('studyCompact', studyProps, (p) => StudyCompactWidget.updateSnapshot(p)),
+    );
+    jobs.push(() =>
+      pushIfChanged('studyCompactLight', studyProps, (p) =>
+        StudyCompactLightWidget.updateSnapshot(p),
+      ),
+    );
   }
   // 일부 쿼리가 아직 로딩 중이어도 준비된 데이터만으로 통합 위젯을 즉시 갱신한다.
-  if (routineProps || todoProps || eventProps || studyProps || habitProps || moneyProps) {
+  if (routineProps || todoProps || eventProps || studyProps || habitProps) {
     const dashboardProps = composeDashboardProps(
       input.colorScheme,
       today,
@@ -416,10 +445,34 @@ export function syncAllWidgets(input: WidgetSyncInput): void {
       studyProps ?? buildStudyWidgetProps(input, today),
       habitProps ?? buildHabitsWidgetProps(input, today),
       noteProps ?? buildNotesWidgetProps(input, today),
-      moneyProps ?? buildMoneyWidgetProps(input, today),
     );
     jobs.push(() =>
       pushIfChanged('dashboard', dashboardProps, (p) => DashboardWidget.updateSnapshot(p)),
+    );
+    jobs.push(() =>
+      pushIfChanged('dashboardLight', dashboardProps, (p) =>
+        DashboardLightWidget.updateSnapshot(p),
+      ),
+    );
+    jobs.push(() =>
+      pushIfChanged('dashboardCompact', dashboardProps, (p) =>
+        DashboardCompactWidget.updateSnapshot(p),
+      ),
+    );
+    jobs.push(() =>
+      pushIfChanged('dashboardCompactLight', dashboardProps, (p) =>
+        DashboardCompactLightWidget.updateSnapshot(p),
+      ),
+    );
+    jobs.push(() =>
+      pushIfChanged('dashboardMedium', dashboardProps, (p) =>
+        DashboardMediumWidget.updateSnapshot(p),
+      ),
+    );
+    jobs.push(() =>
+      pushIfChanged('dashboardMediumLight', dashboardProps, (p) =>
+        DashboardMediumLightWidget.updateSnapshot(p),
+      ),
     );
   }
 
@@ -444,8 +497,6 @@ export function clearAllWidgets(colorScheme: WidgetColorScheme = 'dark'): void {
     notes: [],
     habits: [],
     habitLogs: new Map(),
-    transactions: [],
-    monthlyBudget: null,
     studySessions: [],
     studySubjects: [],
     studyProfile: null,

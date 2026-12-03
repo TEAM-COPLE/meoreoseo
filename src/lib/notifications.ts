@@ -1,5 +1,5 @@
-import * as Notifications from 'expo-notifications';
-import { AndroidImportance } from 'expo-notifications';
+import { requireOptionalNativeModule } from 'expo';
+import type * as NotificationsModule from 'expo-notifications';
 
 import type { Reminder } from './reminders';
 
@@ -12,8 +12,24 @@ import type { Reminder } from './reminders';
  * 웹에서는 이 파일 대신 notifications.web.ts 가 쓰인다(아무 일도 하지 않는다).
  */
 
-/** 이 기기에서 알림을 쓸 수 있는지. 웹에서는 false 다. */
-export const notificationsSupported = true;
+function loadNotifications(): typeof NotificationsModule | null {
+  // expo-notifications 는 모듈 로드 시 expo-application(ExpoApplication)을 요구한다.
+  // Expo Go 나 구형 개발 빌드처럼 해당 네이티브 모듈이 없는 환경에서는 앱이 죽지 않도록 건너뛴다.
+  if (requireOptionalNativeModule('ExpoApplication') === null) {
+    return null;
+  }
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('expo-notifications') as typeof NotificationsModule;
+  } catch {
+    return null;
+  }
+}
+
+const Notifications = loadNotifications();
+
+/** 이 기기에서 알림을 쓸 수 있는지. 웹이나 네이티브 모듈이 없는 환경에서는 false 다. */
+export const notificationsSupported = Notifications !== null;
 
 /** Android 는 알림을 "채널"(종류)로 묶는다. 사용자가 휴대폰 설정에서 채널별로 끌 수 있다. */
 const CHANNEL_ID = 'reminders';
@@ -30,25 +46,25 @@ function enqueueReminderOp<T>(task: () => Promise<T>): Promise<T> {
 }
 
 async function ensureReminderChannel(): Promise<void> {
-  if (reminderChannelReady) return;
+  if (!Notifications || reminderChannelReady) return;
   await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
     name: '할 일·일정·습관 알림',
-    importance: AndroidImportance.HIGH,
+    importance: Notifications.AndroidImportance.HIGH,
   });
   reminderChannelReady = true;
 }
 
 async function ensureErrorChannel(): Promise<void> {
-  if (errorChannelReady) return;
+  if (!Notifications || errorChannelReady) return;
   await Notifications.setNotificationChannelAsync(ERROR_CHANNEL_ID, {
     name: '오류 알림',
-    importance: AndroidImportance.DEFAULT,
+    importance: Notifications.AndroidImportance.DEFAULT,
   });
   errorChannelReady = true;
 }
 
 // 앱을 보고 있는 중에 알림 시각이 되어도 알림을 띄운다(기본값은 띄우지 않음).
-Notifications.setNotificationHandler({
+Notifications?.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowBanner: true,
     shouldShowList: true,
@@ -62,6 +78,7 @@ Notifications.setNotificationHandler({
  * @returns 허용되었으면 true
  */
 export async function requestNotificationPermission(): Promise<boolean> {
+  if (!Notifications) return false;
   // Android 13 이상은 채널이 먼저 있어야 권한을 묻는 창이 뜬다.
   await ensureReminderChannel();
 
@@ -74,6 +91,7 @@ export async function requestNotificationPermission(): Promise<boolean> {
 
 /** 지금 알림 권한이 허용되어 있는지 확인만 한다(묻지 않는다). */
 export async function hasNotificationPermission(): Promise<boolean> {
+  if (!Notifications) return false;
   const current = await Notifications.getPermissionsAsync();
   return current.granted;
 }
@@ -90,6 +108,7 @@ let askedForErrorPermission = false;
  * @returns 알림을 띄웠으면 true
  */
 export async function showErrorNotification(title: string, body: string): Promise<boolean> {
+  if (!Notifications) return false;
   await ensureErrorChannel();
 
   const current = await Notifications.getPermissionsAsync();
@@ -110,7 +129,9 @@ export async function showErrorNotification(title: string, body: string): Promis
 
 /** 예약해 둔 알림을 모두 지운다. 알림을 끄거나 로그아웃할 때 쓴다. */
 export function cancelAllReminders(): Promise<void> {
-  return enqueueReminderOp(() => Notifications.cancelAllScheduledNotificationsAsync());
+  if (!Notifications) return Promise.resolve();
+  const mod = Notifications;
+  return enqueueReminderOp(() => mod.cancelAllScheduledNotificationsAsync());
 }
 
 /**
@@ -119,18 +140,20 @@ export function cancelAllReminders(): Promise<void> {
  * @returns 예약한 알림의 개수
  */
 export function replaceReminders(reminders: Reminder[]): Promise<number> {
+  if (!Notifications) return Promise.resolve(0);
+  const mod = Notifications;
   return enqueueReminderOp(async () => {
     await ensureReminderChannel();
-    await Notifications.cancelAllScheduledNotificationsAsync();
+    await mod.cancelAllScheduledNotificationsAsync();
 
     for (let i = 0; i < reminders.length; i += SCHEDULE_CONCURRENCY) {
       const batch = reminders.slice(i, i + SCHEDULE_CONCURRENCY);
       await Promise.all(
         batch.map((reminder) =>
-          Notifications.scheduleNotificationAsync({
+          mod.scheduleNotificationAsync({
             content: { title: reminder.title, body: reminder.body },
             trigger: {
-              type: Notifications.SchedulableTriggerInputTypes.DATE,
+              type: mod.SchedulableTriggerInputTypes.DATE,
               date: reminder.at,
               channelId: CHANNEL_ID,
             },
