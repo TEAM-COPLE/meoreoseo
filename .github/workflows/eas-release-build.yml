@@ -117,25 +117,23 @@ jobs:
         run: |
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
             echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release.keystore
-            cat <<EOF >> android/gradle.properties
-          MEOREOSEO_UPLOAD_STORE_FILE=release.keystore
-          MEOREOSEO_UPLOAD_STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD
-          MEOREOSEO_UPLOAD_KEY_ALIAS=$ANDROID_KEY_ALIAS
-          MEOREOSEO_UPLOAD_KEY_PASSWORD=$ANDROID_KEY_PASSWORD
-          EOF
+            printf "\nMEOREOSEO_UPLOAD_STORE_FILE=release.keystore\nMEOREOSEO_UPLOAD_STORE_PASSWORD=%s\nMEOREOSEO_UPLOAD_KEY_ALIAS=%s\nMEOREOSEO_UPLOAD_KEY_PASSWORD=%s\n" \
+              "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD" >> android/gradle.properties
             node -e "
               const fs = require('fs');
               const p = 'android/app/build.gradle';
               let s = fs.readFileSync(p, 'utf8');
-              const releaseSigning = \`
-        release {
-            if (project.hasProperty('MEOREOSEO_UPLOAD_STORE_FILE')) {
-                storeFile file(MEOREOSEO_UPLOAD_STORE_FILE)
-                storePassword MEOREOSEO_UPLOAD_STORE_PASSWORD
-                keyAlias MEOREOSEO_UPLOAD_KEY_ALIAS
-                keyPassword MEOREOSEO_UPLOAD_KEY_PASSWORD
-            }
-        }\`;
+              const releaseSigning = [
+                '',
+                '        release {',
+                \"            if (project.hasProperty('MEOREOSEO_UPLOAD_STORE_FILE')) {\",
+                '                storeFile file(MEOREOSEO_UPLOAD_STORE_FILE)',
+                '                storePassword MEOREOSEO_UPLOAD_STORE_PASSWORD',
+                '                keyAlias MEOREOSEO_UPLOAD_KEY_ALIAS',
+                '                keyPassword MEOREOSEO_UPLOAD_KEY_PASSWORD',
+                '            }',
+                '        }',
+              ].join('\n');
               if (!s.includes('MEOREOSEO_UPLOAD_STORE_FILE')) {
                 s = s.replace(/signingConfigs\s*\{/, 'signingConfigs {' + releaseSigning);
                 s = s.replace(/(buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?)signingConfig\s+signingConfigs\.debug/, '\$1signingConfig signingConfigs.release');
