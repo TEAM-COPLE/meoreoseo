@@ -3,14 +3,25 @@ import * as Updates from 'expo-updates';
 import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 
+import versionConfig from '../../version.json';
+
+function formatDisplayVersion(version: string, codename: string): string {
+  const trimmed = codename.trim();
+  return trimmed ? `v${version} ${trimmed}` : `v${version}`;
+}
+
 /**
  * 지금 돌고 있는 앱이 어떤 코드인지 알려준다(휴대폰 앱용). 웹은 app-version.web.ts.
  * 팀원끼리 "같은 버전인가?"를 확인하려고 설정 화면의 "버전 정보" 칸에서 쓴다.
  */
 
 export type VersionInfo = {
-  /** 앱 버전 (app.json 의 version) */
+  /** 앱 버전 (version.json 의 version) */
   appVersion: string;
+  /** 버전 이름/코드네임 (version.json 의 codename) */
+  codename: string;
+  /** 화면 표시용 버전 문자열 (예: "v1.0.1 Nuevo") */
+  displayVersion: string;
   /** 'android' | 'ios' | 'web' */
   platform: string;
   /** 이 앱을 만든 코드의 GitHub 커밋 번호 (전체) */
@@ -113,9 +124,13 @@ export function getVersionInfo(): VersionInfo {
   const updateId =
     source === 'update' ? (Updates.updateId ?? manifest.id ?? null) : null;
 
+  const appVersion = versionConfig.version;
+  const codename = versionConfig.codename;
+
   return {
-    appVersion:
-      manifest.extra?.expoClient?.version ?? Constants.expoConfig?.version ?? '1.0.0',
+    appVersion,
+    codename,
+    displayVersion: formatDisplayVersion(appVersion, codename),
     platform: Platform.OS,
     commit: build.gitCommit ?? null,
     dirty: build.gitDirty ?? false,

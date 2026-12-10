@@ -13,6 +13,7 @@ import {
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 
 import { ThemedText } from '@/components/themed-text';
+import { GlassModalBackdrop } from '@/components/ui/glass-surface';
 import { Spacing } from '@/constants/theme';
 
 import { formatFlightMinutes, type FlightRoute } from './flight-routes';
@@ -1166,6 +1167,7 @@ export function BoardingPassTearOverlay({
 
   return (
     <Animated.View style={[styles.overlay, { opacity: overlayOpacity }]}>
+      <GlassModalBackdrop />
       <Animated.View
         onLayout={(e) => {
           const w = Math.round(e.nativeEvent.layout.width);

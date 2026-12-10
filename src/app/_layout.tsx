@@ -9,21 +9,22 @@ import {
 import * as ScreenOrientation from 'expo-screen-orientation';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
-import { Colors } from '@/constants/theme';
-import { ThemeModeProvider, useColorScheme } from '@/hooks/use-theme';
+import { Colors, GlassColors } from '@/constants/theme';
+import { ThemeModeProvider, useThemeMode } from '@/hooks/use-theme';
 import { CommandPaletteHost } from '@/components/command-palette';
 import { NotificationSync } from '@/components/notification-sync';
 import { SafeBoundary } from '@/components/safe-boundary';
 import { StudyModalHost } from '@/components/study/study-modal-host';
 import { StudyTimerSync } from '@/components/study-timer-sync';
 import { WidgetSync } from '@/components/widget-sync';
-import { ColorPickerRootHost } from '@/components/ui/color-picker-modal';
+import { WebShell } from '@/components/web-shell';
 import { ConfirmRootHost } from '@/components/ui/confirm-modal';
 import { DatePickerRootHost } from '@/components/ui/date-picker-modal';
+import { BlurTargetProvider, SafeBlurTargetView } from '@/components/ui/glass-surface';
 import { TagEditorRootHost } from '@/components/ui/tag-editor-modal';
 import { TimePickerRootHost } from '@/components/ui/time-picker-modal';
 import { InitialDbLoadingOverlay } from '@/components/ui/loading-animation';
@@ -106,11 +107,38 @@ const CLEAN_LIGHT_THEME = {
   },
 };
 
+const GLASS_DARK_THEME = {
+  ...DarkTheme,
+  colors: {
+    ...DarkTheme.colors,
+    primary: GlassColors.dark.tint,
+    background: GlassColors.dark.background,
+    card: '#08080B',
+    text: GlassColors.dark.text,
+    border: GlassColors.dark.border,
+    notification: GlassColors.dark.tint,
+  },
+};
+
+const GLASS_LIGHT_THEME = {
+  ...DefaultTheme,
+  colors: {
+    ...DefaultTheme.colors,
+    primary: GlassColors.light.tint,
+    background: GlassColors.light.background,
+    card: '#FFFFFF',
+    text: GlassColors.light.text,
+    border: GlassColors.light.border,
+    notification: GlassColors.light.tint,
+  },
+};
+
 function ThemedRootNavigator() {
-  const colorScheme = useColorScheme();
+  const { resolvedScheme: colorScheme, isGlass } = useThemeMode();
   const { session, isDevMode, loading } = useAuth();
   const signedIn = session !== null || isDevMode;
   const backgroundSyncReady = useDeferredReady(signedIn && !loading);
+  const rootBlurTargetRef = useRef<ComponentRef<typeof View>>(null);
   useAutoUpdateOnAppActive();
 
   useEffect(() => {
@@ -123,8 +151,29 @@ function ThemedRootNavigator() {
     ScreenOrientation.unlockAsync().catch(() => {});
   }, []);
 
+  const baseNavigationTheme = isGlass
+    ? colorScheme === 'dark'
+      ? GLASS_DARK_THEME
+      : GLASS_LIGHT_THEME
+    : colorScheme === 'dark'
+      ? AMOLED_DARK_THEME
+      : CLEAN_LIGHT_THEME;
+
+  // 웹 글래스모피즘에서는 WebShell 이 최상위에 공용 GlassBackdrop 을 깔아 두므로,
+  // React Navigation Stack 의 화면 컨테이너 배경을 투명하게 두어야 배경 그라데이션·오브가 비친다.
+  const navigationTheme =
+    Platform.OS === 'web' && isGlass
+      ? {
+          ...baseNavigationTheme,
+          colors: {
+            ...baseNavigationTheme.colors,
+            background: 'transparent',
+          },
+        }
+      : baseNavigationTheme;
+
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? AMOLED_DARK_THEME : CLEAN_LIGHT_THEME}>
+    <ThemeProvider value={navigationTheme}>
       <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
       {/* 로그인된 상태에서 휴대폰의 예약 알림과 홈 화면 위젯을 데이터와 맞춘다. 화면에는 보이지 않는다.
           로그인·첫 화면 전환이 끝난 뒤에 시작해, 실행 직후 부담과 충돌을 줄인다. */}
@@ -145,42 +194,57 @@ function ThemedRootNavigator() {
         </SafeBoundary>
       ) : null}
 
-      {!loading ? (
-        <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Protected guard={signedIn} redirectTo="/sign-in">
-            <Stack.Screen name="(tabs)" />
-            {/* 메모장. 탭 위에 전체 화면으로 열린다. */}
-            <Stack.Screen name="note/[id]" />
-            {/* 습관 관리. 오늘 화면에서 연다. */}
-            <Stack.Screen name="habits" />
-            {/* 하루 루틴 관리. 오늘 화면에서 연다. */}
-            <Stack.Screen name="routines" />
-            {/* 주간·월간 통합 회고 리포트. */}
-            <Stack.Screen name="report" />
-            {/* 스터디 그룹 자세히 보기. 공부 탭에서 연다. */}
-            <Stack.Screen name="study-group/[id]" />
-            {/* 설정 화면. 자체 헤더와 뒤로 가기 버튼을 사용해 웹 새로고침 후에도 유지된다. */}
-            <Stack.Screen name="settings" />
-            {/* 예전 주소. 설정 화면으로 바로 넘어간다. */}
-            <Stack.Screen name="account" />
-          </Stack.Protected>
+      <BlurTargetProvider targetRef={rootBlurTargetRef}>
+        <SafeBlurTargetView ref={rootBlurTargetRef} style={{ flex: 1 }}>
+          {!loading ? (
+            <WebShell enabled={signedIn}>
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  contentStyle:
+                    Platform.OS === 'web' && isGlass
+                      ? { backgroundColor: 'transparent' }
+                      : undefined,
+                }}>
+                <Stack.Protected guard={signedIn} redirectTo="/sign-in">
+                  <Stack.Screen name="(tabs)" />
+                  {/* 메모장. 탭 위에 전체 화면으로 열린다. */}
+                  <Stack.Screen name="note/[id]" />
+                  {/* 습관 관리. 오늘 화면에서 연다. */}
+                  <Stack.Screen name="habits" />
+                  {/* 하루 루틴 관리. 오늘 화면에서 연다. */}
+                  <Stack.Screen name="routines" />
+                  {/* 주간·월간 통합 회고 리포트. */}
+                  <Stack.Screen name="report" />
+                  {/* 스터디 그룹 자세히 보기. 공부 탭에서 연다. */}
+                  <Stack.Screen name="study-group/[id]" />
+                  {/* 설정 화면. 자체 헤더와 뒤로 가기 버튼을 사용해 웹 새로고침 후에도 유지된다. */}
+                  <Stack.Screen name="settings" />
+                  {/* 예전 주소. 설정 화면으로 바로 넘어간다. */}
+                  <Stack.Screen name="account" />
+                </Stack.Protected>
 
-          <Stack.Protected guard={!signedIn} redirectTo="/">
-            <Stack.Screen name="sign-in" options={{ headerShown: false }} />
-          </Stack.Protected>
+                <Stack.Protected guard={!signedIn} redirectTo="/">
+                  <Stack.Screen name="sign-in" options={{ headerShown: false }} />
+                </Stack.Protected>
 
-          {/* 구글·카카오 로그인을 마치고 돌아오는 화면 */}
-          <Stack.Screen name="auth-callback" />
-        </Stack>
-      ) : null}
-      <TagEditorRootHost />
-      <ColorPickerRootHost />
-      <TimePickerRootHost />
-      <DatePickerRootHost />
-      <ConfirmRootHost />
-      <CommandPaletteHost enabled={signedIn && !loading} />
-      <StudyModalHost enabled={signedIn && !loading} />
-      <InitialDbLoadingOverlay authLoading={loading} signedIn={signedIn} />
+                {/* 구글·카카오 로그인을 마치고 돌아오는 화면 */}
+                <Stack.Screen name="auth-callback" />
+                {/* 개인정보처리방침 · 서비스 이용약관 (로그인 전/후 모두 열람 가능) */}
+                <Stack.Screen name="privacy" />
+                <Stack.Screen name="terms" />
+              </Stack>
+            </WebShell>
+          ) : null}
+        </SafeBlurTargetView>
+        <TagEditorRootHost />
+        <TimePickerRootHost />
+        <DatePickerRootHost />
+        <ConfirmRootHost />
+        <CommandPaletteHost enabled={signedIn && !loading} />
+        <StudyModalHost enabled={signedIn && !loading} />
+        <InitialDbLoadingOverlay authLoading={loading} signedIn={signedIn} />
+      </BlurTargetProvider>
     </ThemeProvider>
   );
 }

@@ -26,10 +26,16 @@ import {
 } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
+import {
+    GlassEffectLayer,
+    GlassModalBackdrop,
+    getGlassSurfaceStyle,
+    getModalBackdropColor,
+} from "@/components/ui/glass-surface";
 import { Radius, Spacing } from "@/constants/theme";
 import { useEvents } from "@/hooks/use-events";
 import { useNotes } from "@/hooks/use-notes";
-import { useTheme } from "@/hooks/use-theme";
+import { useTheme, useThemeMode } from "@/hooks/use-theme";
 import { useTodayISO } from "@/hooks/use-today";
 import { useSaveTodo, useTodos } from "@/hooks/use-todos";
 import { formatDate, yearMonthOf } from "@/lib/dates";
@@ -168,6 +174,10 @@ export function CommandPaletteHost({ enabled }: { enabled: boolean }) {
 
 function CommandPaletteModal({ onClose }: { onClose: () => void }) {
   const theme = useTheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
+  const glassDialog = isGlass
+    ? getGlassSurfaceStyle(resolvedScheme, "modal")
+    : null;
   const today = useTodayISO();
   const month = yearMonthOf(today);
 
@@ -254,17 +264,38 @@ function CommandPaletteModal({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
+      <View
+        style={[
+          styles.backdrop,
+          {
+            backgroundColor: getModalBackdropColor(
+              resolvedScheme,
+              isGlass,
+              0.55,
+            ),
+          },
+        ]}
+      >
+        <GlassModalBackdrop />
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <View
           style={[
             styles.dialog,
-            {
+            glassDialog,
+            !isGlass && {
               backgroundColor: theme.backgroundElement,
               borderColor: theme.border,
             },
+            !isGlass &&
+              resolvedScheme === "light" && {
+                shadowColor: "#0F172A",
+                shadowOpacity: 0.14,
+                shadowRadius: 28,
+                shadowOffset: { width: 0, height: 12 },
+              },
           ]}
         >
+          <GlassEffectLayer borderRadius={18} variant="modal" />
           {/* 상단 탭 전환 */}
           <View style={[styles.modeBar, { borderBottomColor: theme.border }]}>
             <View style={styles.modeTabs}>

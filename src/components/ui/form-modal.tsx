@@ -4,10 +4,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useTheme, useThemeMode } from '@/hooks/use-theme';
 
 import { Button } from './button';
-import { ColorPickerOverlaySlot, dismissActiveColorPicker } from './color-picker-modal';
+import {
+  GlassEffectLayer,
+  GlassModalBackdrop,
+  getGlassSurfaceStyle,
+  getModalBackdropColor,
+} from './glass-surface';
 import { ConfirmOverlaySlot, dismissActiveConfirm } from './confirm-modal';
 import { DatePickerOverlaySlot, dismissActiveDatePicker } from './date-picker-modal';
 import { dismissActiveTagEditor, TagEditorOverlaySlot } from './tag-editor-modal';
@@ -40,19 +45,21 @@ export function FormModal({
   children,
 }: Props) {
   const theme = useTheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
   const insets = useSafeAreaInsets();
+  const glassCard = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'modal') : null;
 
   return (
     <Modal
       visible
       transparent
       animationType="fade"
+      statusBarTranslucent
       supportedOrientations={['portrait', 'landscape', 'landscape-left', 'landscape-right']}
       onRequestClose={() => {
         if (dismissActiveConfirm()) return;
         if (dismissActiveDatePicker()) return;
         if (dismissActiveTimePicker()) return;
-        if (dismissActiveColorPicker()) return;
         if (dismissActiveTagEditor()) return;
         onClose();
       }}>
@@ -62,14 +69,22 @@ export function FormModal({
           behavior="padding"
           style={[
             styles.backdrop,
-            { paddingTop: insets.top + Spacing.three, paddingBottom: insets.bottom + Spacing.three },
+            {
+              backgroundColor: getModalBackdropColor(resolvedScheme, isGlass, 0.56),
+              paddingTop: insets.top + Spacing.three,
+              paddingBottom: insets.bottom + Spacing.three,
+            },
           ]}>
+          <GlassModalBackdrop />
           <View
             accessibilityViewIsModal
             style={[
               styles.card,
-              { backgroundColor: theme.backgroundElement, borderColor: theme.border },
+              glassCard,
+              !isGlass && { backgroundColor: theme.backgroundElement, borderColor: theme.border },
+              !isGlass && resolvedScheme === 'light' && styles.cardShadowLight,
             ]}>
+            <GlassEffectLayer borderRadius={18} variant="modal" />
             <ThemedText type="default" style={styles.title}>
               {title}
             </ThemedText>
@@ -100,7 +115,6 @@ export function FormModal({
           </View>
         </KeyboardAvoidingView>
         <TagEditorOverlaySlot />
-        <ColorPickerOverlaySlot />
         <TimePickerOverlaySlot />
         <DatePickerOverlaySlot />
         <ConfirmOverlaySlot />
@@ -128,6 +142,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: Spacing.three,
     gap: Spacing.three,
+  },
+  cardShadowLight: {
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.14,
+    shadowRadius: 28,
+    shadowOffset: { width: 0, height: 12 },
+    elevation: 12,
   },
   title: {
     fontSize: 18,

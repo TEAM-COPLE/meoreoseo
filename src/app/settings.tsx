@@ -3,37 +3,53 @@ import { router } from "expo-router";
 import {
     Bell,
     Check,
+    ChevronRight,
     Download,
+    FileText,
     Info,
+    Layers,
     LayoutGrid,
     Link2,
     LogOut,
     Moon,
     Palette,
+    Pencil,
+    Shield,
     Smartphone,
+    Sparkles,
     Sun,
     User,
     WifiOff,
     type LucideIcon,
 } from "lucide-react-native";
 import { useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 
 import { GoogleCalendarCard } from "@/components/google-calendar-card";
 import { NotificationSettingsCard } from "@/components/notification-settings-card";
 import { ThemedText } from "@/components/themed-text";
 import { Button } from "@/components/ui/button";
+import {
+    GlassBackdrop,
+    getGlassSurfaceStyle,
+} from "@/components/ui/glass-surface";
 import { Card, Screen } from "@/components/ui/screen";
 import { Segmented } from "@/components/ui/segmented";
 import { GoogleIcon, KakaoIcon } from "@/components/ui/social-icons";
 import { VersionInfoCard } from "@/components/version-info-card";
 import { clearNativeWidgets } from "@/components/widget-sync";
-import { Radius, Spacing } from "@/constants/theme";
+import { COPYRIGHT_TEXT } from "@/constants/legal";
+import { Colors, Radius, Spacing } from "@/constants/theme";
 import {
     cancelPendingHabitToggles,
     flushPendingHabitLogToggles,
 } from "@/hooks/use-habits";
-import { useTheme, useThemeMode, type ThemeMode } from "@/hooks/use-theme";
+import {
+    useTheme,
+    useThemeMode,
+    type ThemeDesign,
+    type ThemeMode,
+} from "@/hooks/use-theme";
 import {
     cancelPendingTodoToggles,
     flushPendingTodoToggles,
@@ -51,6 +67,7 @@ import {
 import { signInWith, type SocialProvider } from "@/lib/social-auth";
 import { clearStudyPendingFor, stopStudy } from "@/lib/study-timer";
 import { supabase } from "@/lib/supabase";
+import { PROFILE_ICONS, useProfileIcon } from "@/lib/profile-icon";
 import { CUSTOMIZABLE_TABS, useTabPreferences } from "@/lib/tab-preferences";
 
 const GOOGLE_COLORS = { background: "#FFFFFF", text: "#1F1F1F" };
@@ -64,6 +81,15 @@ const THEME_OPTIONS: readonly {
   { value: "dark", label: "다크", icon: Moon },
   { value: "light", label: "라이트", icon: Sun },
   { value: "system", label: "기기 설정", icon: Smartphone },
+];
+
+const DESIGN_OPTIONS: readonly {
+  value: ThemeDesign;
+  label: string;
+  icon: LucideIcon;
+}[] = [
+  { value: "default", label: "기본", icon: Layers },
+  { value: "glass", label: "글래스모피즘", icon: Sparkles },
 ];
 
 /** 로그인 방법 이름 (Supabase 가 알려주는 provider 값 → 화면 글자) */
@@ -88,9 +114,11 @@ function leave() {
  */
 export default function SettingsScreen() {
   const theme = useTheme();
-  const { mode, resolvedScheme, setMode } = useThemeMode();
+  const { mode, resolvedScheme, setMode, design, setDesign } = useThemeMode();
   const { session, isDevMode } = useAuth();
   const { hiddenTabs, toggleTabVisible, resetTabs } = useTabPreferences();
+  const { iconId: profileIconId, Icon: ProfileIcon, setProfileIcon } = useProfileIcon();
+  const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [socialBusy, setSocialBusy] = useState<SocialProvider | null>(null);
   const [offlineSwitchBusy, setOfflineSwitchBusy] = useState(false);
@@ -117,8 +145,6 @@ export default function SettingsScreen() {
   const providerLabel = provider
     ? (PROVIDER_LABEL[provider] ?? provider)
     : null;
-  // 동그란 프로필 칸에 넣을 첫 글자
-  const initial = isDevMode ? "오" : (email ?? "멀").charAt(0).toUpperCase();
 
   async function connectSocialFromOffline(provider: SocialProvider) {
     if (busy || socialBusy) return;
@@ -248,14 +274,33 @@ export default function SettingsScreen() {
       <Section title="내 계정" icon={User}>
         <Card>
           <View style={styles.profile}>
-            <View style={[styles.avatar, { backgroundColor: theme.tintSoft }]}>
-              <ThemedText
-                type="default"
-                style={[styles.avatarText, { color: theme.tint }]}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="프로필 아이콘 변경"
+              accessibilityState={{ expanded: iconPickerOpen }}
+              onPress={() => setIconPickerOpen((prev) => !prev)}
+              style={({ pressed }) => [
+                styles.avatar,
+                {
+                  backgroundColor: theme.tintSoft,
+                  borderColor: iconPickerOpen ? theme.tint : theme.border,
+                  opacity: pressed ? 0.78 : 1,
+                },
+              ]}
+            >
+              <ProfileIcon size={22} color={theme.tint} strokeWidth={2} />
+              <View
+                style={[
+                  styles.avatarEditBadge,
+                  {
+                    backgroundColor: theme.backgroundElement,
+                    borderColor: theme.border,
+                  },
+                ]}
               >
-                {initial}
-              </ThemedText>
-            </View>
+                <Pencil size={9} color={theme.textSecondary} strokeWidth={2.2} />
+              </View>
+            </Pressable>
             <View style={styles.profileText}>
               <ThemedText type="default" numberOfLines={1} style={styles.email}>
                 {isDevMode
@@ -272,7 +317,85 @@ export default function SettingsScreen() {
                 </ThemedText>
               ) : null}
             </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={iconPickerOpen ? "아이콘 선택 닫기" : "아이콘 변경"}
+              onPress={() => setIconPickerOpen((prev) => !prev)}
+              style={({ pressed }) => [
+                styles.avatarChangeBtn,
+                {
+                  backgroundColor: iconPickerOpen ? theme.tintSoft : theme.backgroundSelected,
+                  borderColor: iconPickerOpen ? theme.tint : theme.border,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <ThemedText
+                type="small"
+                themeColor={iconPickerOpen ? "tint" : "textSecondary"}
+              >
+                {iconPickerOpen ? "닫기" : "아이콘"}
+              </ThemedText>
+            </Pressable>
           </View>
+          {iconPickerOpen ? (
+            <View
+              style={[
+                styles.iconPickerPanel,
+                {
+                  backgroundColor: theme.backgroundSelected,
+                  borderColor: theme.border,
+                },
+              ]}
+            >
+              <ThemedText type="small" themeColor="textSecondary">
+                프로필 아이콘 선택
+              </ThemedText>
+              <View style={styles.iconGrid}>
+                {PROFILE_ICONS.map(({ id, label, Icon }) => {
+                  const selected = id === profileIconId;
+                  return (
+                    <Pressable
+                      key={id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${label} 아이콘 선택`}
+                      accessibilityState={{ selected }}
+                      onPress={() => {
+                        setProfileIcon(id);
+                        setIconPickerOpen(false);
+                      }}
+                      style={({ pressed }) => [
+                        styles.iconOption,
+                        {
+                          backgroundColor: selected
+                            ? theme.tint
+                            : theme.backgroundElement,
+                          borderColor: selected ? theme.tint : theme.border,
+                          opacity: pressed ? 0.78 : 1,
+                        },
+                      ]}
+                    >
+                      <Icon
+                        size={18}
+                        color={selected ? theme.onTint : theme.text}
+                        strokeWidth={selected ? 2.1 : 1.85}
+                      />
+                      <ThemedText
+                        type="small"
+                        numberOfLines={1}
+                        style={[
+                          styles.iconOptionLabel,
+                          { color: selected ? theme.onTint : theme.textSecondary },
+                        ]}
+                      >
+                        {label}
+                      </ThemedText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
           <ThemedText type="small" themeColor="textSecondary">
             {isDevMode
               ? "할 일, 일정, 습관, 메모, 공부 기록이 서버 전송 없이 이 기기에만 저장됩니다. 소셜 로그인하면 기기 데이터를 계정에 자동으로 옮겨 저장해요."
@@ -355,6 +478,133 @@ export default function SettingsScreen() {
             onChange={setMode}
             singleLine
           />
+        </Card>
+
+        <Card>
+          <View style={styles.tabHeaderRow}>
+            <View
+              style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+            >
+              <Sparkles
+                size={15}
+                color={theme.textSecondary}
+                strokeWidth={2}
+              />
+              <ThemedText type="default" style={styles.cardTitle}>
+                디자인 스타일
+              </ThemedText>
+            </View>
+          </View>
+          <ThemedText type="small" themeColor="textSecondary">
+            {design === "glass"
+              ? "다크·라이트 배경에 맞춰 프로스티드 유리 질감과 고대비 솔리드 포인트가 적용돼 있어요."
+              : "깔끔한 단색 카드 스타일을 쓰고 있어요. 글래스모피즘으로 바꿀 수 있어요."}
+          </ThemedText>
+          <Segmented
+            options={DESIGN_OPTIONS}
+            value={design}
+            onChange={setDesign}
+            singleLine
+          />
+          <View style={styles.designPreviewRow}>
+            {(
+              [
+                { value: "default", label: "기본" },
+                { value: "glass", label: "글래스모피즘" },
+              ] as const
+            ).map((item) => {
+              const selected = design === item.value;
+              const isGlassPreview = item.value === "glass";
+              const solidPalette = Colors[resolvedScheme];
+              return (
+                <Pressable
+                  key={item.value}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  onPress={() => setDesign(item.value)}
+                  style={({ pressed }) => [
+                    styles.designPreviewTile,
+                    {
+                      backgroundColor: isGlassPreview
+                        ? "transparent"
+                        : solidPalette.background,
+                      borderColor: selected ? theme.tint : theme.border,
+                      borderWidth: selected ? 1.5 : 1,
+                      opacity: pressed ? 0.8 : 1,
+                    },
+                  ]}
+                >
+                  {isGlassPreview ? (
+                    <GlassBackdrop schemeOverride={resolvedScheme} />
+                  ) : null}
+                  <View
+                    style={[
+                      styles.designPreviewMiniCard,
+                      isGlassPreview
+                        ? getGlassSurfaceStyle(resolvedScheme, "card")
+                        : {
+                            backgroundColor: solidPalette.backgroundElement,
+                            borderColor: solidPalette.border,
+                          },
+                    ]}
+                  >
+                    <View style={styles.designPreviewMiniHeader}>
+                      <View
+                        style={[
+                          styles.designPreviewLinePrimary,
+                          {
+                            backgroundColor: isGlassPreview
+                              ? resolvedScheme === "dark"
+                                ? "#FFFFFF"
+                                : "#111318"
+                              : solidPalette.text,
+                          },
+                        ]}
+                      />
+                      {isGlassPreview ? (
+                        <View
+                          style={[
+                            styles.designPreviewAccentDot,
+                            {
+                              backgroundColor:
+                                resolvedScheme === "dark"
+                                  ? "rgba(255, 255, 255, 0.85)"
+                                  : "rgba(17, 19, 24, 0.78)",
+                            },
+                          ]}
+                        />
+                      ) : null}
+                    </View>
+                    <View
+                      style={[
+                        styles.designPreviewLineSecondary,
+                        {
+                          backgroundColor: isGlassPreview
+                            ? resolvedScheme === "dark"
+                              ? "rgba(255, 255, 255, 0.45)"
+                              : "rgba(99, 107, 122, 0.50)"
+                            : solidPalette.textSecondary,
+                        },
+                      ]}
+                    />
+                  </View>
+                  <View style={styles.designPreviewFooter}>
+                    <ThemedText
+                      type="smallBold"
+                      style={{
+                        color: selected ? theme.tint : theme.textSecondary,
+                      }}
+                    >
+                      {item.label}
+                    </ThemedText>
+                    {selected ? (
+                      <Check size={13} color={theme.tint} strokeWidth={2.5} />
+                    ) : null}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
         </Card>
 
         <Card>
@@ -446,9 +696,11 @@ export default function SettingsScreen() {
         </Card>
       </Section>
 
-      <Section title="알림" icon={Bell}>
-        <NotificationSettingsCard />
-      </Section>
+      {Platform.OS !== "web" ? (
+        <Section title="알림" icon={Bell}>
+          <NotificationSettingsCard />
+        </Section>
+      ) : null}
 
       <Section title="연동" icon={Link2}>
         <GoogleCalendarCard />
@@ -456,7 +708,44 @@ export default function SettingsScreen() {
 
       <Section title="앱 정보" icon={Info}>
         <VersionInfoCard />
+        <Card>
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel="개인정보처리방침"
+            onPress={() => router.push("/privacy")}
+            style={({ pressed }) => [
+              styles.legalRow,
+              { opacity: pressed ? 0.65 : 1 },
+            ]}
+          >
+            <Shield size={16} color={theme.textSecondary} strokeWidth={1.9} />
+            <ThemedText type="small" style={styles.legalRowLabel}>
+              개인정보처리방침
+            </ThemedText>
+            <ChevronRight size={15} color={theme.textSecondary} strokeWidth={2} />
+          </Pressable>
+          <View style={[styles.legalDivider, { backgroundColor: theme.border }]} />
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel="서비스 이용약관"
+            onPress={() => router.push("/terms")}
+            style={({ pressed }) => [
+              styles.legalRow,
+              { opacity: pressed ? 0.65 : 1 },
+            ]}
+          >
+            <FileText size={16} color={theme.textSecondary} strokeWidth={1.9} />
+            <ThemedText type="small" style={styles.legalRowLabel}>
+              서비스 이용약관
+            </ThemedText>
+            <ChevronRight size={15} color={theme.textSecondary} strokeWidth={2} />
+          </Pressable>
+        </Card>
       </Section>
+
+      <ThemedText type="small" themeColor="textSecondary" style={styles.copyright}>
+        {COPYRIGHT_TEXT}
+      </ThemedText>
     </Screen>
   );
 }
@@ -509,12 +798,51 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: Radius.full,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+  },
+  avatarEditBadge: {
+    position: "absolute",
+    right: -2,
+    bottom: -2,
+    width: 18,
+    height: 18,
+    borderRadius: Radius.full,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
-  avatarText: {
-    fontSize: 20,
-    fontWeight: 700,
+  avatarChangeBtn: {
+    paddingHorizontal: Spacing.two + 2,
+    paddingVertical: 6,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+  },
+  iconPickerPanel: {
+    borderRadius: Radius.medium,
+    borderWidth: 1,
+    padding: Spacing.two + 4,
+    gap: Spacing.two,
+  },
+  iconGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Spacing.two,
+  },
+  iconOption: {
+    width: 68,
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+    borderRadius: Radius.medium,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+  },
+  iconOptionLabel: {
+    fontSize: 11,
   },
   profileText: {
     flex: 1,
@@ -551,5 +879,68 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     gap: Spacing.two,
+  },
+  designPreviewRow: {
+    flexDirection: "row",
+    gap: Spacing.two,
+  },
+  designPreviewTile: {
+    flex: 1,
+    borderRadius: Radius.medium,
+    padding: Spacing.two + 2,
+    gap: Spacing.two,
+    overflow: "hidden",
+  },
+  designPreviewMiniCard: {
+    borderRadius: Radius.medium,
+    borderWidth: 1,
+    padding: Spacing.two,
+    gap: 5,
+  },
+  designPreviewMiniHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 6,
+  },
+  designPreviewAccentDot: {
+    width: 7,
+    height: 7,
+    borderRadius: Radius.full,
+  },
+  designPreviewLinePrimary: {
+    width: "66%",
+    height: 7,
+    borderRadius: Radius.full,
+  },
+  designPreviewLineSecondary: {
+    width: "44%",
+    height: 5,
+    borderRadius: Radius.full,
+    opacity: 0.7,
+  },
+  designPreviewFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  legalRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.two + 2,
+    paddingVertical: 4,
+  },
+  legalRowLabel: {
+    flex: 1,
+  },
+  legalDivider: {
+    height: StyleSheet.hairlineWidth,
+  },
+  copyright: {
+    textAlign: "center",
+    fontSize: 12,
+    opacity: 0.72,
+    paddingTop: Spacing.one,
+    paddingBottom: Spacing.three,
   },
 });

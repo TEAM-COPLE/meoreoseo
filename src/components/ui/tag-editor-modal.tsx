@@ -12,9 +12,15 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
+import {
+  GlassEffectLayer,
+  GlassModalBackdrop,
+  getGlassSurfaceStyle,
+  getModalBackdropColor,
+} from '@/components/ui/glass-surface';
 import { Spacing } from '@/constants/theme';
 import { useDeleteTag, useSaveTag, type Tag } from '@/hooks/use-tags';
-import { useColorScheme, useTheme } from '@/hooks/use-theme';
+import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import { confirm, errorMessage } from '@/lib/format';
 import { isHexColor, MAX_TAG_NAME, TAG_COLOR_KEYS, tagColorValue } from '@/lib/tags';
 
@@ -150,8 +156,9 @@ export function TagEditorOverlaySlot() {
 
 function TagEditorBackdrop({ editor }: { editor: ActiveTagEditor }) {
   const theme = useTheme();
-  const scheme = useColorScheme();
+  const { resolvedScheme: scheme, isGlass } = useThemeMode();
   const insets = useSafeAreaInsets();
+  const glassDialog = isGlass ? getGlassSurfaceStyle(scheme, 'modal') : null;
   const save = useSaveTag();
   const remove = useDeleteTag();
   const { tag, usedColors } = editor;
@@ -214,10 +221,12 @@ function TagEditorBackdrop({ editor }: { editor: ActiveTagEditor }) {
       style={[
         styles.backdrop,
         {
+          backgroundColor: getModalBackdropColor(scheme, isGlass, 0.64),
           paddingTop: insets.top + Spacing.three,
           paddingBottom: insets.bottom + Spacing.three,
         },
       ]}>
+      <GlassModalBackdrop />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="태그 편집 창 닫기"
@@ -231,11 +240,20 @@ function TagEditorBackdrop({ editor }: { editor: ActiveTagEditor }) {
         accessibilityViewIsModal
         style={[
           styles.dialog,
-          {
+          glassDialog,
+          !isGlass && {
             backgroundColor: theme.backgroundElement,
             borderColor: theme.border,
           },
+          !isGlass &&
+            scheme === 'light' && {
+              shadowColor: '#0F172A',
+              shadowOpacity: 0.14,
+              shadowRadius: 24,
+              shadowOffset: { width: 0, height: 10 },
+            },
         ]}>
+        <GlassEffectLayer borderRadius={22} variant="modal" />
         <ThemedText accessibilityRole="header" style={styles.title}>
           {tag ? '태그 수정' : '새 태그'}
         </ThemedText>

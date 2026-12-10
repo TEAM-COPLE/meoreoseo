@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams, usePathname } from 'expo-router';
 import { ChevronDown, ChevronUp, Repeat, Search, SlidersHorizontal } from 'lucide-react-native';
 import { useDeferredValue, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import { RepeatPicker } from '@/components/repeat-picker';
 import { TagBadge } from '@/components/tag-badge';
@@ -56,6 +56,8 @@ export default function TodosScreen() {
   const pathname = usePathname();
   const isTodosRoute = pathname === '/todos';
   const { add, editId } = useLocalSearchParams<{ add?: string; editId?: string }>();
+  const { width } = useWindowDimensions();
+  const isWideWeb = Platform.OS === 'web' && width >= 960;
   const theme = useTheme();
   const todos = useTodos();
   const toggle = useToggleTodo();
@@ -273,6 +275,7 @@ export default function TodosScreen() {
   return (
     <Screen
       title="할 일"
+      wide={isWideWeb}
       onRefresh={() => todos.refetch()}
       action={
         <SelectionHeaderActions
@@ -308,122 +311,199 @@ export default function TodosScreen() {
           />
         ) : undefined
       }>
-      <View style={styles.filterBar}>
-        <Segmented options={FILTERS} value={filter} onChange={changeFilter} />
-        {(() => {
-          const activeCount =
-            (priorityFilter !== -1 ? 1 : 0) + (activeTagFilter !== 'all' ? 1 : 0);
-          const highlighted = filtersOpen || activeCount > 0;
-          return (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="상세 필터 열기"
-              accessibilityState={{ expanded: filtersOpen }}
-              onPress={() => setFiltersOpen((prev) => !prev)}
-                style={({ pressed }) => [
-                  styles.filterToggle,
-                  {
-                    backgroundColor: highlighted ? theme.tint : theme.backgroundElement,
-                    borderColor: highlighted ? theme.tint : theme.border,
-                    opacity: pressed ? 0.75 : 1,
-                  },
-                ]}>
-                <SlidersHorizontal
-                  size={13}
-                  color={highlighted ? theme.onTint : theme.textSecondary}
-                  strokeWidth={2}
-                />
-                <ThemedText
-                  type="smallBold"
-                  style={{ color: highlighted ? theme.onTint : theme.text }}>
-                  {activeCount > 0 ? `필터 ${activeCount}` : '필터'}
-                </ThemedText>
-                {filtersOpen ? (
-                  <ChevronUp
-                    size={14}
-                    color={highlighted ? theme.onTint : theme.textSecondary}
-                    strokeWidth={2}
-                  />
-                ) : (
-                  <ChevronDown
-                    size={14}
-                    color={highlighted ? theme.onTint : theme.textSecondary}
-                    strokeWidth={2}
-                  />
-                )}
-              </Pressable>
-          );
-        })()}
-      </View>
-
-      {filtersOpen ? (
-        <Card>
-          <View style={styles.filterPanelHeader}>
-            <ThemedText type="smallBold">상세 필터</ThemedText>
-            {priorityFilter !== -1 || activeTagFilter !== 'all' ? (
-              <Pressable
-                accessibilityRole="button"
-                hitSlop={8}
-                onPress={() => {
-                  setPriorityFilter(-1);
-                  changeTagFilter('all');
-                }}>
-                <ThemedText type="small" themeColor="textSecondary">
-                  초기화
-                </ThemedText>
-              </Pressable>
-            ) : null}
-          </View>
-          <Segmented
-            label="중요도"
-            options={PRIORITY_FILTERS}
-            value={priorityFilter}
-            onChange={(next) => {
-              setPriorityFilter(next);
-              multi.clear();
-            }}
-          />
-          {tagFilterOptions.length > 1 ? (
-            <Segmented
-              label="태그"
-              options={tagFilterOptions}
-              value={activeTagFilter}
-              onChange={changeTagFilter}
+      {isWideWeb ? (
+        <View style={styles.splitWrap}>
+          <View style={styles.splitSidebar}>
+            <TextField
+              inputRef={searchRef}
+              label="검색"
+              leftIcon={<Search size={16} color={theme.textSecondary} strokeWidth={1.9} />}
+              placeholder="할 일 제목 또는 메모로 검색…"
+              value={query}
+              onChangeText={setQuery}
+              returnKeyType="search"
             />
+            <Card>
+              <View style={styles.filterPanelHeader}>
+                <ThemedText type="smallBold">필터</ThemedText>
+                {priorityFilter !== -1 || activeTagFilter !== 'all' || keyword ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    hitSlop={8}
+                    onPress={() => {
+                      setPriorityFilter(-1);
+                      changeTagFilter('all');
+                      setQuery('');
+                    }}>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      초기화
+                    </ThemedText>
+                  </Pressable>
+                ) : null}
+              </View>
+              <Segmented label="상태" options={FILTERS} value={filter} onChange={changeFilter} />
+              <Segmented
+                label="중요도"
+                options={PRIORITY_FILTERS}
+                value={priorityFilter}
+                onChange={(next) => {
+                  setPriorityFilter(next);
+                  multi.clear();
+                }}
+              />
+              {tagFilterOptions.length > 1 ? (
+                <Segmented
+                  label="태그"
+                  options={tagFilterOptions}
+                  value={activeTagFilter}
+                  onChange={changeTagFilter}
+                />
+              ) : null}
+            </Card>
+          </View>
+
+          <View style={styles.splitMain}>
+            {bulkError ? (
+              <ThemedText type="small" themeColor="danger">
+                {bulkError}
+              </ThemedText>
+            ) : null}
+
+            <ListStatus
+              loading={todos.isPending}
+              error={todos.error}
+              empty={visible.length === 0}
+              emptyText={
+                keyword || priorityFilter !== -1 || activeTagFilter !== 'all'
+                  ? '조건에 맞는 할 일이 없습니다.'
+                  : EMPTY_TEXT[filter]
+              }
+              onRetry={todos.refetch}
+            />
+
+            {visible.map((todo) => renderTodo(todo, isWaitingRepeat(todo, today)))}
+          </View>
+        </View>
+      ) : (
+        <>
+          <View style={styles.filterBar}>
+            <Segmented options={FILTERS} value={filter} onChange={changeFilter} />
+            {(() => {
+              const activeCount =
+                (priorityFilter !== -1 ? 1 : 0) + (activeTagFilter !== 'all' ? 1 : 0);
+              const highlighted = filtersOpen || activeCount > 0;
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="상세 필터 열기"
+                  accessibilityState={{ expanded: filtersOpen }}
+                  onPress={() => setFiltersOpen((prev) => !prev)}
+                  style={({ pressed }) => [
+                    styles.filterToggle,
+                    {
+                      backgroundColor: highlighted ? theme.tint : theme.backgroundElement,
+                      borderColor: highlighted ? theme.tint : theme.border,
+                      opacity: pressed ? 0.75 : 1,
+                    },
+                  ]}>
+                  <SlidersHorizontal
+                    size={13}
+                    color={highlighted ? theme.onTint : theme.textSecondary}
+                    strokeWidth={2}
+                  />
+                  <ThemedText
+                    type="smallBold"
+                    style={{ color: highlighted ? theme.onTint : theme.text }}>
+                    {activeCount > 0 ? `필터 ${activeCount}` : '필터'}
+                  </ThemedText>
+                  {filtersOpen ? (
+                    <ChevronUp
+                      size={14}
+                      color={highlighted ? theme.onTint : theme.textSecondary}
+                      strokeWidth={2}
+                    />
+                  ) : (
+                    <ChevronDown
+                      size={14}
+                      color={highlighted ? theme.onTint : theme.textSecondary}
+                      strokeWidth={2}
+                    />
+                  )}
+                </Pressable>
+              );
+            })()}
+          </View>
+
+          {filtersOpen ? (
+            <Card>
+              <View style={styles.filterPanelHeader}>
+                <ThemedText type="smallBold">상세 필터</ThemedText>
+                {priorityFilter !== -1 || activeTagFilter !== 'all' ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    hitSlop={8}
+                    onPress={() => {
+                      setPriorityFilter(-1);
+                      changeTagFilter('all');
+                    }}>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      초기화
+                    </ThemedText>
+                  </Pressable>
+                ) : null}
+              </View>
+              <Segmented
+                label="중요도"
+                options={PRIORITY_FILTERS}
+                value={priorityFilter}
+                onChange={(next) => {
+                  setPriorityFilter(next);
+                  multi.clear();
+                }}
+              />
+              {tagFilterOptions.length > 1 ? (
+                <Segmented
+                  label="태그"
+                  options={tagFilterOptions}
+                  value={activeTagFilter}
+                  onChange={changeTagFilter}
+                />
+              ) : null}
+            </Card>
           ) : null}
-        </Card>
-      ) : null}
 
-      <TextField
-        inputRef={searchRef}
-        label="검색"
-        leftIcon={<Search size={16} color={theme.textSecondary} strokeWidth={1.9} />}
-        placeholder="할 일 제목 또는 메모로 검색…"
-        value={query}
-        onChangeText={setQuery}
-        returnKeyType="search"
-      />
+          <TextField
+            inputRef={searchRef}
+            label="검색"
+            leftIcon={<Search size={16} color={theme.textSecondary} strokeWidth={1.9} />}
+            placeholder="할 일 제목 또는 메모로 검색…"
+            value={query}
+            onChangeText={setQuery}
+            returnKeyType="search"
+          />
 
-      {bulkError ? (
-        <ThemedText type="small" themeColor="danger">
-          {bulkError}
-        </ThemedText>
-      ) : null}
+          {bulkError ? (
+            <ThemedText type="small" themeColor="danger">
+              {bulkError}
+            </ThemedText>
+          ) : null}
 
-      <ListStatus
-        loading={todos.isPending}
-        error={todos.error}
-        empty={visible.length === 0}
-        emptyText={
-          keyword || priorityFilter !== -1 || activeTagFilter !== 'all'
-            ? '조건에 맞는 할 일이 없습니다.'
-            : EMPTY_TEXT[filter]
-        }
-        onRetry={todos.refetch}
-      />
+          <ListStatus
+            loading={todos.isPending}
+            error={todos.error}
+            empty={visible.length === 0}
+            emptyText={
+              keyword || priorityFilter !== -1 || activeTagFilter !== 'all'
+                ? '조건에 맞는 할 일이 없습니다.'
+                : EMPTY_TEXT[filter]
+            }
+            onRetry={todos.refetch}
+          />
 
-      {/* 아직 차례가 오지 않은 반복 할 일은 그날이 되기 전에는 체크하지 못하게 잠가 둔다. */}
-      {visible.map((todo) => renderTodo(todo, isWaitingRepeat(todo, today)))}
+          {/* 아직 차례가 오지 않은 반복 할 일은 그날이 되기 전에는 체크하지 못하게 잠가 둔다. */}
+          {visible.map((todo) => renderTodo(todo, isWaitingRepeat(todo, today)))}
+        </>
+      )}
 
       {activeEditing ? (
         <TodoForm
@@ -592,6 +672,21 @@ function periodHint(startDate: string | null, dueDate: string | null): string {
 }
 
 const styles = StyleSheet.create({
+  splitWrap: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.four,
+  },
+  splitSidebar: {
+    width: 300,
+    gap: Spacing.three,
+    ...(Platform.OS === 'web' ? ({ position: 'sticky', top: 24 } as unknown as ViewStyle) : null),
+  },
+  splitMain: {
+    flex: 1,
+    minWidth: 0,
+    gap: Spacing.two + 2,
+  },
   filterBar: {
     flexDirection: 'row',
     flexWrap: 'wrap',

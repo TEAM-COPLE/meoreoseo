@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NoteRichEditor } from '@/components/note-rich-editor';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
+import { GlassBackdrop } from '@/components/ui/glass-surface';
 import { NoteSkeleton } from '@/components/ui/loading-animation';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useNote, type Note } from '@/hooks/use-notes';
@@ -155,6 +156,7 @@ function NoteEditor({ initial }: { initial: Note | null }) {
     <KeyboardAvoidingView
       behavior="padding"
       style={[styles.root, { backgroundColor: theme.background }]}>
+      <GlassBackdrop />
       <View
         style={[
           styles.column,

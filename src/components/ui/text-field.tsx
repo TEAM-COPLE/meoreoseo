@@ -2,8 +2,9 @@ import type { ComponentRef, ReactNode, RefObject } from 'react';
 import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { getGlassSurfaceStyle } from '@/components/ui/glass-surface';
 import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useTheme, useThemeMode } from '@/hooks/use-theme';
 
 export type TextFieldRef = ComponentRef<typeof TextInput>;
 
@@ -19,6 +20,8 @@ type Props = TextInputProps & {
 /** 이름표(label)가 붙은 입력 칸. */
 export function TextField({ label, style, multiline, minHeight, inputRef, leftIcon, ...rest }: Props) {
   const theme = useTheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
+  const glassInput = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'input') : null;
 
   return (
     <View style={styles.wrapper}>
@@ -29,7 +32,8 @@ export function TextField({ label, style, multiline, minHeight, inputRef, leftIc
         <View
           style={[
             styles.inputRow,
-            {
+            glassInput,
+            !isGlass && {
               backgroundColor: theme.backgroundElement,
               borderColor: theme.border,
             },
@@ -59,10 +63,11 @@ export function TextField({ label, style, multiline, minHeight, inputRef, leftIc
           textAlignVertical={multiline ? 'top' : 'center'}
           style={[
             styles.input,
+            glassInput,
             {
               color: theme.text,
-              backgroundColor: theme.backgroundElement,
-              borderColor: theme.border,
+              backgroundColor: glassInput?.backgroundColor ?? theme.backgroundElement,
+              borderColor: glassInput?.borderColor ?? theme.border,
             },
             multiline && { minHeight: minHeight ?? 96, paddingTop: Spacing.two + 2 },
             style,

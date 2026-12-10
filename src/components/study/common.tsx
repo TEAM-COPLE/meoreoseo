@@ -3,8 +3,14 @@ import { Animated, Easing, Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing } from '@/constants/theme';
-import { useColorScheme, useTheme } from '@/hooks/use-theme';
-import { TAG_COLOR_KEYS, TAG_COLORS, tagColorValue, type TagColor } from '@/lib/tags';
+import { useColorScheme, useTheme, useThemeMode } from '@/hooks/use-theme';
+import {
+  TAG_COLOR_KEYS,
+  TAG_COLORS,
+  dotBorderColor,
+  tagColorValue,
+  type TagColor,
+} from '@/lib/tags';
 
 /** 1초마다 바뀌는 "지금 시각"(밀리초). enabled 가 false 면 멈춘다. */
 export function useNow(enabled = true, intervalMs = 1000): number {
@@ -28,6 +34,8 @@ export function SubjectDot({ color, size = 10 }: { color: string | null; size?: 
         height: size,
         borderRadius: size / 2,
         backgroundColor: color ? tagColorValue(color, scheme) : theme.textSecondary,
+        borderWidth: 0.8,
+        borderColor: dotBorderColor(scheme),
       }}
     />
   );
@@ -65,9 +73,14 @@ export function ColorPicker({ value, onChange }: { value: TagColor; onChange: (c
 /** 목표 대비 얼마나 했는지 보여 주는 막대 */
 export function ProgressBar({ ratio, color }: { ratio: number; color?: string }) {
   const theme = useTheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
   const clamped = Math.max(0, Math.min(1, ratio));
+  const trackColor =
+    isGlass && resolvedScheme === 'light'
+      ? 'rgba(148, 163, 184, 0.24)'
+      : theme.backgroundSelected;
   return (
-    <View style={[styles.track, { backgroundColor: theme.backgroundSelected }]}>
+    <View style={[styles.track, { backgroundColor: trackColor }]}>
       <View
         style={[
           styles.fill,

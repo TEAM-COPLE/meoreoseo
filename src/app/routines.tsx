@@ -7,6 +7,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { FormModal } from '@/components/ui/form-modal';
+import { getGlassSurfaceStyle } from '@/components/ui/glass-surface';
 import { Card, ListStatus, Screen } from '@/components/ui/screen';
 import { Segmented } from '@/components/ui/segmented';
 import { TextField } from '@/components/ui/text-field';
@@ -22,7 +23,7 @@ import {
   useToggleRoutineLog,
   type Routine,
 } from '@/hooks/use-routines';
-import { useTheme } from '@/hooks/use-theme';
+import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import { useTodayISO } from '@/hooks/use-today';
 import { WEEKDAY_LABELS } from '@/lib/dates';
 import { confirm, errorMessage } from '@/lib/format';
@@ -139,19 +140,21 @@ export default function RoutinesScreen() {
         }}
       />
 
-      <View style={[styles.hint, { backgroundColor: theme.tintSoft }]}>
-        <ThemedText type="small" themeColor="tint" style={styles.hintText}>
-          {notifyHint}
-        </ThemedText>
-        {notifyOff ? (
-          <Button
-            label="설정 열기"
-            variant="secondary"
-            size="small"
-            onPress={() => router.push('/settings')}
-          />
-        ) : null}
-      </View>
+      {notificationsSupported ? (
+        <View style={[styles.hint, { backgroundColor: theme.tintSoft }]}>
+          <ThemedText type="small" themeColor="tint" style={styles.hintText}>
+            {notifyHint}
+          </ThemedText>
+          {notifyOff ? (
+            <Button
+              label="설정 열기"
+              variant="secondary"
+              size="small"
+              onPress={() => router.push('/settings')}
+            />
+          ) : null}
+        </View>
+      ) : null}
 
       <ListStatus
         loading={routines.isPending || logs.isPending}
@@ -236,19 +239,21 @@ export default function RoutinesScreen() {
                           </ThemedText>
                         </View>
                       ) : null}
-                      <View style={styles.metaChip}>
-                        <ThemedText type="small" themeColor="textSecondary">
-                          ·
-                        </ThemedText>
-                        {routine.notify ? (
-                          <Bell size={12} color={theme.textSecondary} strokeWidth={2} />
-                        ) : (
-                          <BellOff size={12} color={theme.textSecondary} strokeWidth={2} />
-                        )}
-                        <ThemedText type="small" themeColor="textSecondary">
-                          {routine.notify ? '알림' : '알림 끔'}
-                        </ThemedText>
-                      </View>
+                      {notificationsSupported ? (
+                        <View style={styles.metaChip}>
+                          <ThemedText type="small" themeColor="textSecondary">
+                            ·
+                          </ThemedText>
+                          {routine.notify ? (
+                            <Bell size={12} color={theme.textSecondary} strokeWidth={2} />
+                          ) : (
+                            <BellOff size={12} color={theme.textSecondary} strokeWidth={2} />
+                          )}
+                          <ThemedText type="small" themeColor="textSecondary">
+                            {routine.notify ? '알림' : '알림 끔'}
+                          </ThemedText>
+                        </View>
+                      ) : null}
                       {forToday ? null : (
                         <ThemedText type="small" themeColor="textSecondary">
                           · 오늘은 쉬는 날
@@ -288,6 +293,8 @@ const NOTIFY_OPTIONS = [
 /** 루틴 추가·수정 양식 */
 function RoutineForm({ routine, onClose }: { routine: Routine | null; onClose: () => void }) {
   const theme = useTheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
+  const glassPill = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'pill') : null;
   const save = useSaveRoutine();
   const remove = useDeleteRoutine();
   const initial = routine ? routineHourMinute(routine) : { hour: 7, minute: 0 };
@@ -433,8 +440,13 @@ function RoutineForm({ routine, onClose }: { routine: Routine | null; onClose: (
                 style={({ pressed }) => [
                   styles.dayChip,
                   {
-                    backgroundColor: selected ? theme.tint : theme.backgroundElement,
-                    borderColor: selected ? theme.tint : theme.border,
+                    backgroundColor: selected
+                      ? theme.tint
+                      : ((glassPill?.backgroundColor as string | undefined) ??
+                        theme.backgroundElement),
+                    borderColor: selected
+                      ? theme.tint
+                      : ((glassPill?.borderColor as string | undefined) ?? theme.border),
                     opacity: pressed ? 0.75 : 1,
                   },
                 ]}>
@@ -463,12 +475,14 @@ function RoutineForm({ routine, onClose }: { routine: Routine | null; onClose: (
         </View>
       </View>
 
-      <Segmented
-        label="알림"
-        options={NOTIFY_OPTIONS}
-        value={notify ? 'on' : 'off'}
-        onChange={(value) => setNotify(value === 'on')}
-      />
+      {notificationsSupported ? (
+        <Segmented
+          label="알림"
+          options={NOTIFY_OPTIONS}
+          value={notify ? 'on' : 'off'}
+          onChange={(value) => setNotify(value === 'on')}
+        />
+      ) : null}
     </FormModal>
   );
 }

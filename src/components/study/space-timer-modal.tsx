@@ -25,6 +25,12 @@ import {
 
 import { ThemedText } from '@/components/themed-text';
 import { dismissActiveConfirm } from '@/components/ui/confirm-modal';
+import {
+  GlassEffectLayer,
+  GlassModalBackdrop,
+  getGlassSurfaceStyle,
+  getModalBackdropColor,
+} from '@/components/ui/glass-surface';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import { confirm } from '@/lib/format';
@@ -79,7 +85,7 @@ export function SpaceTimerModal({
   onClose,
 }: Props) {
   const theme = useTheme();
-  const { resolvedScheme } = useThemeMode();
+  const { resolvedScheme, isGlass } = useThemeMode();
   const { width, height } = useWindowDimensions();
   const isLandscape = width >= 900 || width > height;
   const isWide = isLandscape;
@@ -472,11 +478,22 @@ export function SpaceTimerModal({
   }
 
   const isDark = resolvedScheme === 'dark';
-  const cockpitBg = isDark ? '#070A12' : '#0D1220';
-  const cockpitBorder = isDark ? '#1B2336' : '#1E293B';
-  const accent = '#FFFFFF';
-  const accentMuted = 'rgba(255, 255, 255, 0.62)';
-  const pathAccent = arrived ? '#4ADE80' : spec.accentColor;
+  const cockpitBg = isDark
+    ? isGlass
+      ? 'rgba(12, 12, 16, 0.58)'
+      : '#070A12'
+    : theme.backgroundElement;
+  const cockpitBorder = isDark
+    ? isGlass
+      ? 'rgba(255, 255, 255, 0.16)'
+      : '#1B2336'
+    : theme.border;
+  const glassCard = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'card') : null;
+  const glassPill = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'pill') : null;
+  const glassModal = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'modal') : null;
+  const accent = isDark ? '#FFFFFF' : theme.text;
+  const accentMuted = isDark ? 'rgba(255, 255, 255, 0.62)' : theme.textSecondary;
+  const pathAccent = arrived ? (isDark ? '#4ADE80' : theme.success) : spec.accentColor;
 
   const solarViewportNode = (
     <View style={[styles.solarArea, isWide && styles.solarAreaWide]}>
@@ -490,20 +507,20 @@ export function SpaceTimerModal({
       {/* 상단 오버레이: 미션 코드 / 과목 + 현재 단계 */}
       <View pointerEvents="none" style={styles.topOverlay}>
         <View style={styles.overlayPill}>
-          <Rocket size={12} color={pathAccent} strokeWidth={2.2} />
-          <ThemedText type="smallBold" style={{ color: accent, fontSize: 12 }}>
+          <Rocket size={12} color={arrived ? '#4ADE80' : spec.accentColor} strokeWidth={2.2} />
+          <ThemedText type="smallBold" style={{ color: '#FFFFFF', fontSize: 12 }}>
             {spec.missionCode}
           </ThemedText>
           {subjectName ? (
             <>
-              <ThemedText type="small" style={{ color: accentMuted, fontSize: 12 }}>
+              <ThemedText type="small" style={{ color: 'rgba(255, 255, 255, 0.65)', fontSize: 12 }}>
                 ·
               </ThemedText>
               <View style={[styles.subjectDot, { backgroundColor: subjectColor }]} />
               <ThemedText
                 type="small"
                 numberOfLines={1}
-                style={{ color: accent, fontSize: 12 }}>
+                style={{ color: '#FFFFFF', fontSize: 12 }}>
                 {subjectName}
               </ThemedText>
             </>
@@ -530,7 +547,7 @@ export function SpaceTimerModal({
           <ThemedText
             type="smallBold"
             style={{
-              color: arrived ? '#4ADE80' : running ? '#7DD3FC' : accentMuted,
+              color: arrived ? '#4ADE80' : running ? '#7DD3FC' : 'rgba(255, 255, 255, 0.78)',
               fontSize: 11,
             }}>
             {livePhaseLabel}
@@ -572,6 +589,7 @@ export function SpaceTimerModal({
     <View
       style={[
         styles.telemetryFooter,
+        isWide && glassCard,
         isWide
           ? {
               backgroundColor: cockpitBg,
@@ -613,9 +631,18 @@ export function SpaceTimerModal({
         </View>
       </View>
 
-      <View style={styles.achievementBanner}>
+      <View
+        style={[
+          styles.achievementBanner,
+          !isDark && {
+            backgroundColor: isGlass ? 'rgba(17, 19, 24, 0.045)' : '#F4F6FA',
+            borderColor: theme.border,
+          },
+        ]}>
         <Sparkles size={14} color={pathAccent} strokeWidth={2} />
-        <ThemedText type="small" style={{ color: '#E2E8F0', flex: 1, fontSize: 12 }}>
+        <ThemedText
+          type="small"
+          style={{ color: isDark ? '#E2E8F0' : theme.text, flex: 1, fontSize: 12 }}>
           {totalMissionSeconds > 0
             ? `지금까지 ${saved.sessionsCount + (running ? 1 : 0)}번의 공부(${formatDuration(totalMissionSeconds)})로 ${flownKm.toLocaleString('ko-KR')} km까지 왔어요!`
             : `${spec.originBody.name} → ${spec.destBody.name} ${spec.distanceKm.toLocaleString('ko-KR')} km · 누적 ${formatDuration(spec.targetSeconds)} (${targetDaysLabel}) 공부로 완주해요.`}
@@ -738,9 +765,10 @@ export function SpaceTimerModal({
                 onPress={handleResetVoyage}
                 style={({ pressed }) => [
                   styles.secondaryBtn,
+                  glassPill,
                   {
-                    backgroundColor: theme.backgroundElement,
-                    borderColor: theme.border,
+                    backgroundColor: glassPill?.backgroundColor ?? theme.backgroundElement,
+                    borderColor: glassPill?.borderColor ?? theme.border,
                     opacity: pressed ? 0.72 : 1,
                   },
                 ]}>
@@ -758,7 +786,8 @@ export function SpaceTimerModal({
       <View
         style={[
           styles.sectionCard,
-          { backgroundColor: theme.backgroundElement, borderColor: theme.border },
+          glassCard,
+          !isGlass && { backgroundColor: theme.backgroundElement, borderColor: theme.border },
         ]}>
         <View style={styles.sectionHeader}>
           <ThemedText type="smallBold">
@@ -788,6 +817,53 @@ export function SpaceTimerModal({
                   )
                 : 0;
 
+            const glassPlanetStyle = isGlass
+              ? isSelected
+                ? {
+                    backgroundColor: isDark
+                      ? 'rgba(255, 255, 255, 0.17)'
+                      : 'rgba(255, 255, 255, 0.94)',
+                    borderColor: isDark
+                      ? 'rgba(255, 255, 255, 0.46)'
+                      : 'rgba(17, 19, 24, 0.36)',
+                    borderWidth: 1.5,
+                  }
+                : isCurrentOrigin
+                  ? {
+                      backgroundColor: isDark
+                        ? 'rgba(255, 255, 255, 0.10)'
+                        : 'rgba(17, 19, 24, 0.06)',
+                      borderColor: isDark
+                        ? 'rgba(255, 255, 255, 0.28)'
+                        : 'rgba(17, 19, 24, 0.18)',
+                    }
+                  : {
+                      backgroundColor: isDark
+                        ? 'rgba(255, 255, 255, 0.045)'
+                        : 'rgba(255, 255, 255, 0.56)',
+                      borderColor: isDark
+                        ? 'rgba(255, 255, 255, 0.12)'
+                        : 'rgba(17, 19, 24, 0.10)',
+                    }
+              : null;
+            const planetTitleColor = isGlass
+              ? theme.text
+              : isSelected
+                ? theme.onTint
+                : theme.text;
+            const planetSubColor = isGlass
+              ? isSelected
+                ? theme.text
+                : theme.textSecondary
+              : isSelected
+                ? theme.onTint
+                : theme.textSecondary;
+            const planetMetaColor = isGlass
+              ? theme.tint
+              : isSelected
+                ? theme.onTint
+                : theme.tint;
+
             return (
               <Pressable
                 key={body.id}
@@ -807,23 +883,35 @@ export function SpaceTimerModal({
                 }}
                 style={({ pressed }) => [
                   styles.planetChip,
-                  {
+                  isGlass && glassPill,
+                  glassPlanetStyle ?? {
                     backgroundColor: isSelected
                       ? theme.tint
                       : isCurrentOrigin
                         ? theme.tintSoft
                         : theme.background,
                     borderColor: isSelected || isCurrentOrigin ? theme.tint : theme.border,
-                    opacity: pressed ? 0.78 : 1,
                   },
+                  { opacity: pressed ? 0.78 : 1 },
                 ]}>
                 <View style={styles.planetChipTop}>
-                  <View style={[styles.planetDot, { backgroundColor: body.accentColor }]} />
+                  <View
+                    style={[
+                      styles.planetDot,
+                      {
+                        backgroundColor: body.accentColor,
+                        borderWidth: isGlass && isSelected ? 1.5 : 0,
+                        borderColor: isDark
+                          ? 'rgba(255, 255, 255, 0.85)'
+                          : 'rgba(17, 17, 20, 0.35)',
+                      },
+                    ]}
+                  />
                   <ThemedText
                     type="smallBold"
                     numberOfLines={1}
                     style={{
-                      color: isSelected ? theme.onTint : theme.text,
+                      color: planetTitleColor,
                       flex: 1,
                     }}>
                     {body.name}
@@ -837,7 +925,7 @@ export function SpaceTimerModal({
                       type="smallBold"
                       style={{
                         fontSize: 11,
-                        color: isSelected ? theme.onTint : theme.tint,
+                        color: planetMetaColor,
                       }}>
                       {legPct}%
                     </ThemedText>
@@ -846,7 +934,7 @@ export function SpaceTimerModal({
                       type="smallBold"
                       style={{
                         fontSize: 10,
-                        color: isSelected ? theme.onTint : theme.success,
+                        color: isGlass ? theme.success : isSelected ? theme.onTint : theme.success,
                       }}>
                       ✓{visited}
                     </ThemedText>
@@ -857,7 +945,7 @@ export function SpaceTimerModal({
                   numberOfLines={1}
                   style={{
                     fontSize: 10,
-                    color: isSelected ? theme.onTint : theme.textSecondary,
+                    color: planetSubColor,
                     opacity: isSelected ? 0.85 : 1,
                   }}>
                   {isCurrentOrigin
@@ -878,13 +966,19 @@ export function SpaceTimerModal({
             style={({ pressed }) => [
               styles.secondaryBtn,
               {
-                backgroundColor: theme.background,
-                borderColor: theme.border,
-                opacity: pressed ? 0.72 : 1,
+                backgroundColor: isDark ? '#FFFFFF' : '#111318',
+                borderColor: isDark ? '#FFFFFF' : '#111318',
+                opacity: pressed ? 0.78 : 1,
               },
             ]}>
-            <Globe2 size={14} color={theme.textSecondary} strokeWidth={2} />
-            <ThemedText type="smallBold" themeColor="textSecondary">
+            <Globe2
+              size={14}
+              color={isDark ? '#111318' : '#FFFFFF'}
+              strokeWidth={2}
+            />
+            <ThemedText
+              type="smallBold"
+              style={{ color: isDark ? '#111318' : '#FFFFFF' }}>
               지구 본부 기지로 즉시 복귀
             </ThemedText>
           </Pressable>
@@ -902,12 +996,13 @@ export function SpaceTimerModal({
         <View
           style={[
             styles.sectionCard,
+            glassCard,
             { backgroundColor: cockpitBg, borderColor: cockpitBorder },
           ]}>
           <View style={styles.sectionHeader}>
             <View style={styles.topTitleRow}>
               <Radio size={14} color={pathAccent} strokeWidth={2} />
-              <ThemedText type="smallBold" style={{ color: '#FFFFFF' }}>
+              <ThemedText type="smallBold" style={{ color: accent }}>
                 미션 관제 교신 ({spec.missionCode})
               </ThemedText>
             </View>
@@ -928,7 +1023,9 @@ export function SpaceTimerModal({
                       {m.phase} · {m.tag}
                     </ThemedText>
                   </View>
-                  <ThemedText type="small" style={{ color: '#E2E8F0', fontSize: 12 }}>
+                  <ThemedText
+                    type="small"
+                    style={{ color: isDark ? '#E2E8F0' : theme.text, fontSize: 12 }}>
                     {m.message}
                   </ThemedText>
                 </View>
@@ -961,9 +1058,14 @@ export function SpaceTimerModal({
             }}
             style={({ pressed }) => [
               styles.topPillBtn,
+              !active && glassPill,
               {
-                backgroundColor: active ? theme.tint : theme.backgroundElement,
-                borderColor: active ? theme.tint : theme.border,
+                backgroundColor: active
+                  ? theme.tint
+                  : (glassPill?.backgroundColor ?? theme.backgroundElement),
+                borderColor: active
+                  ? theme.tint
+                  : (glassPill?.borderColor ?? theme.border),
                 opacity: pressed ? 0.75 : 1,
               },
             ]}>
@@ -987,9 +1089,14 @@ export function SpaceTimerModal({
         onPress={() => updateAudioSettings({ enabled: !audioSettings.enabled })}
         style={({ pressed }) => [
           styles.topPillBtn,
+          !audioSettings.enabled && glassPill,
           {
-            backgroundColor: audioSettings.enabled ? theme.tint : theme.backgroundElement,
-            borderColor: audioSettings.enabled ? theme.tint : theme.border,
+            backgroundColor: audioSettings.enabled
+              ? theme.tint
+              : (glassPill?.backgroundColor ?? theme.backgroundElement),
+            borderColor: audioSettings.enabled
+              ? theme.tint
+              : (glassPill?.borderColor ?? theme.border),
             opacity: pressed ? 0.75 : 1,
           },
         ]}>
@@ -1010,9 +1117,14 @@ export function SpaceTimerModal({
         onPress={() => setShowComms((prev) => !prev)}
         style={({ pressed }) => [
           styles.topPillBtn,
+          !showComms && glassPill,
           {
-            backgroundColor: showComms ? theme.tint : theme.backgroundElement,
-            borderColor: showComms ? theme.tint : theme.border,
+            backgroundColor: showComms
+              ? theme.tint
+              : (glassPill?.backgroundColor ?? theme.backgroundElement),
+            borderColor: showComms
+              ? theme.tint
+              : (glassPill?.borderColor ?? theme.border),
             opacity: pressed ? 0.75 : 1,
           },
         ]}>
@@ -1039,7 +1151,7 @@ export function SpaceTimerModal({
       wide={isWide}
       scrollEnabled={!mapInteracting}
       leftPane={solarViewportNode}
-      leftPaneCardStyle={{ backgroundColor: cockpitBg, borderColor: cockpitBorder }}
+      leftPaneCardStyle={{ backgroundColor: '#070A12', borderColor: cockpitBorder }}
       rightPane={
         <>
           {telemetryNode}
@@ -1051,6 +1163,7 @@ export function SpaceTimerModal({
           <View
             style={[
               styles.cockpitCard,
+              glassCard,
               { backgroundColor: cockpitBg, borderColor: cockpitBorder },
             ]}>
             {solarViewportNode}
@@ -1066,7 +1179,9 @@ export function SpaceTimerModal({
         <>
           {countdown !== null ? (
             <View style={styles.countdownOverlay}>
-              <View style={styles.countdownCard}>
+              <GlassModalBackdrop />
+              <View style={[styles.countdownCard, glassModal]}>
+                <GlassEffectLayer borderRadius={Radius.large} variant="modal" />
                 <Rocket size={36} color="#38BDF8" strokeWidth={1.8} />
                 <ThemedText
                   type="smallBold"
@@ -1111,7 +1226,12 @@ export function SpaceTimerModal({
           />
 
           {exitGuardOpen ? (
-            <View style={styles.exitGuardBackdrop}>
+            <View
+              style={[
+                styles.exitGuardBackdrop,
+                { backgroundColor: getModalBackdropColor(resolvedScheme, isGlass, 0.62) },
+              ]}>
+              <GlassModalBackdrop />
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="계속 비행하기"
@@ -1121,8 +1241,21 @@ export function SpaceTimerModal({
               <View
                 style={[
                   styles.exitGuardCard,
-                  { backgroundColor: theme.backgroundElement, borderColor: theme.border },
+                  glassModal,
+                  !isGlass && {
+                    backgroundColor: theme.backgroundElement,
+                    borderColor: theme.border,
+                  },
+                  !isGlass &&
+                    !isDark && {
+                      shadowColor: '#0F172A',
+                      shadowOpacity: 0.14,
+                      shadowRadius: 24,
+                      shadowOffset: { width: 0, height: 10 },
+                      elevation: 10,
+                    },
                 ]}>
+                <GlassEffectLayer borderRadius={Radius.large} variant="modal" />
                 <View style={[styles.exitGuardIconWrap, { backgroundColor: theme.tintSoft }]}>
                   <Rocket size={22} color={theme.tint} strokeWidth={2} />
                 </View>

@@ -2,8 +2,10 @@ import type { LucideIcon } from "lucide-react-native";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
+import { getGlassSurfaceStyle } from "@/components/ui/glass-surface";
 import { Radius, Spacing } from "@/constants/theme";
-import { useTheme } from "@/hooks/use-theme";
+import { useTheme, useThemeMode } from "@/hooks/use-theme";
+import { contrastTextColor, dotBorderColor } from "@/lib/tags";
 
 type Option<T> = {
   value: T;
@@ -31,6 +33,8 @@ export function Segmented<T extends string | number>({
   singleLine = false,
 }: Props<T>) {
   const theme = useTheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
+  const glassPill = isGlass ? getGlassSurfaceStyle(resolvedScheme, "pill") : null;
 
   return (
     <View style={styles.wrapper}>
@@ -54,8 +58,8 @@ export function Segmented<T extends string | number>({
             ? (option.dotColor ?? theme.tint)
             : theme.border;
           const fg = selected
-            ? hasDot
-              ? "#FFFFFF"
+            ? hasDot && option.dotColor
+              ? contrastTextColor(option.dotColor)
               : theme.onTint
             : theme.text;
           return (
@@ -67,9 +71,14 @@ export function Segmented<T extends string | number>({
               style={({ pressed }) => [
                 styles.chip,
                 singleLine && styles.chipSingleLine,
+                !selected && glassPill,
                 {
-                  backgroundColor: bg,
-                  borderColor: border,
+                  backgroundColor: selected
+                    ? bg
+                    : (glassPill?.backgroundColor ?? bg),
+                  borderColor: selected
+                    ? border
+                    : (glassPill?.borderColor ?? border),
                   borderWidth: 1,
                   opacity: pressed ? 0.75 : 1,
                 },
@@ -77,7 +86,13 @@ export function Segmented<T extends string | number>({
             >
               {option.dotColor && !selected ? (
                 <View
-                  style={[styles.dot, { backgroundColor: option.dotColor }]}
+                  style={[
+                    styles.dot,
+                    {
+                      backgroundColor: option.dotColor,
+                      borderColor: dotBorderColor(resolvedScheme),
+                    },
+                  ]}
                 />
               ) : null}
               {Icon ? <Icon size={14} color={fg} strokeWidth={1.9} /> : null}
@@ -135,5 +150,6 @@ const styles = StyleSheet.create({
     width: 9,
     height: 9,
     borderRadius: 4.5,
+    borderWidth: 0.75,
   },
 });

@@ -728,7 +728,7 @@ export function buildSpaceSolarHtml(initial: SpaceSolarState): string {
 
   // ── 태양계 행성 정의 (고정 배치 + 실시간 자전) ──
   var PLANETS = [
-    { id: 'mercury', name: '수성',   type: 1, orbit: 13.5, radius: 0.72, angle: 2.30, tilt: 0.03, spin: 0.03,  pos: [0, 0, 0] },
+    { id: 'mercury', name: '수성',   type: 1, orbit: 14.5, radius: 0.72, angle: 2.30, tilt: 0.03, spin: 0.03,  pos: [0, 0, 0] },
     { id: 'venus',   name: '금성',   type: 2, orbit: 19.5, radius: 1.12, angle: 4.10, tilt: 0.05, spin: -0.015, pos: [0, 0, 0] },
     { id: 'earth',   name: '지구',   type: 3, orbit: 28.0, radius: 1.48, angle: 0.35, tilt: 0.41, spin: 0.06,  pos: [0, 0, 0] },
     { id: 'mars',    name: '화성',   type: 5, orbit: 42.0, radius: 1.08, angle: 1.55, tilt: 0.44, spin: 0.055, pos: [0, 0, 0] },
@@ -754,8 +754,9 @@ export function buildSpaceSolarHtml(initial: SpaceSolarState): string {
   var moonPos = [earthPos[0] + Math.cos(0.95) * moonOrbitR, 0.35, earthPos[2] + Math.sin(0.95) * moonOrbitR];
 
   // 모든 천체(태양 + 8개 행성 + 달)의 중심 좌표와 화질 유지·관통 방지 안전 반경(중심 기준)
+  // 태양 안전 반경(7.54)은 수성 궤도(14.5) 안쪽으로 충분한 여유를 두어 수성 정면(태양 방향) 관람을 막지 않는다.
   var ALL_BODIES = [
-    { pos: [0, 0, 0], safeR: 5.2 * 2.6 },
+    { pos: [0, 0, 0], safeR: 5.2 * 1.45 },
     { pos: moonPos, safeR: 0.48 * 2.4 }
   ];
   for (var bi = 0; bi < PLANETS.length; bi++) {
@@ -1157,9 +1158,15 @@ export function buildSpaceSolarHtml(initial: SpaceSolarState): string {
   }
 
   function syncSize() {
-    width = window.innerWidth || 360;
-    height = window.innerHeight || 300;
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var nextW = Math.round(canvas.clientWidth || window.innerWidth || 360);
+    var nextH = Math.round(canvas.clientHeight || window.innerHeight || 300);
+    var nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (nextW === width && nextH === height && nextDpr === dpr && canvas.width > 0 && canvas.height > 0) {
+      return;
+    }
+    width = nextW;
+    height = nextH;
+    dpr = nextDpr;
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -1169,6 +1176,7 @@ export function buildSpaceSolarHtml(initial: SpaceSolarState): string {
   var lastFrameMs = 0;
   function render(nowMs) {
     animId = window.requestAnimationFrame(render);
+    syncSize();
     var dt = 0.016;
     if (typeof nowMs === 'number') {
       if (lastFrameMs > 0) {
@@ -1232,8 +1240,8 @@ export function buildSpaceSolarHtml(initial: SpaceSolarState): string {
 
     // 5. 태양 볼류메트릭 코로나 글로우 (Additive)
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-    drawGlow(vp, [0, 0, 0], camRight, camUp, 19.5, [1.0, 0.62, 0.18], 0.82);
-    drawGlow(vp, [0, 0, 0], camRight, camUp, 9.2, [1.0, 0.92, 0.68], 0.75);
+    drawGlow(vp, [0, 0, 0], camRight, camUp, 15.5, [1.0, 0.62, 0.18], 0.78);
+    drawGlow(vp, [0, 0, 0], camRight, camUp, 8.8, [1.0, 0.92, 0.68], 0.72);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(true);
 
@@ -1383,8 +1391,14 @@ export function buildSpaceSolarHtml(initial: SpaceSolarState): string {
   window.addEventListener('message', handleMessage);
   document.addEventListener('message', handleMessage);
   window.addEventListener('resize', syncSize);
+  var resizeObs = null;
+  if (typeof window.ResizeObserver === 'function') {
+    resizeObs = new window.ResizeObserver(syncSize);
+    resizeObs.observe(canvas);
+  }
   window.addEventListener('pagehide', function () {
     if (animId) window.cancelAnimationFrame(animId);
+    if (resizeObs) resizeObs.disconnect();
   });
 
   syncSize();

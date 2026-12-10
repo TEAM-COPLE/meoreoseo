@@ -2,8 +2,14 @@ import { Award, Plane, X } from 'lucide-react-native';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import {
+  GlassEffectLayer,
+  GlassModalBackdrop,
+  getGlassSurfaceStyle,
+  getModalBackdropColor,
+} from '@/components/ui/glass-surface';
 import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import type { FlightPassportData } from '@/lib/flight-passport';
 import { formatDuration } from '@/lib/study';
 
@@ -18,9 +24,16 @@ type Props = {
  */
 export function FlightPassportModal({ visible, passport, onClose }: Props) {
   const theme = useTheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
   const stamps = Object.values(passport.stamps).sort((a, b) =>
     b.lastArrivedAt.localeCompare(a.lastArrivedAt),
   );
+  const glassSheet = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'modal') : null;
+  const subCardBg = isGlass
+    ? resolvedScheme === 'light'
+      ? 'rgba(17, 19, 24, 0.04)'
+      : theme.backgroundElement
+    : theme.background;
 
   return (
     <Modal
@@ -28,13 +41,28 @@ export function FlightPassportModal({ visible, passport, onClose }: Props) {
       transparent
       animationType="fade"
       onRequestClose={onClose}>
-      <View style={styles.backdrop}>
+      <View
+        style={[
+          styles.backdrop,
+          { backgroundColor: getModalBackdropColor(resolvedScheme, isGlass, 0.6) },
+        ]}>
+        <GlassModalBackdrop />
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <View
           style={[
             styles.sheet,
-            { backgroundColor: theme.backgroundElement, borderColor: theme.border },
+            glassSheet,
+            !isGlass && { backgroundColor: theme.backgroundElement, borderColor: theme.border },
+            !isGlass &&
+              resolvedScheme === 'light' && {
+                shadowColor: '#0F172A',
+                shadowOpacity: 0.14,
+                shadowRadius: 24,
+                shadowOffset: { width: 0, height: 10 },
+                elevation: 10,
+              },
           ]}>
+          <GlassEffectLayer borderRadius={Radius.large} variant="modal" />
           <View style={styles.header}>
             <View style={styles.titleRow}>
               <Award size={18} color={theme.tint} strokeWidth={2} />
@@ -59,7 +87,7 @@ export function FlightPassportModal({ visible, passport, onClose }: Props) {
             <View
               style={[
                 styles.statCard,
-                { backgroundColor: theme.background, borderColor: theme.border },
+                { backgroundColor: subCardBg, borderColor: theme.border },
               ]}>
               <ThemedText type="small" themeColor="textSecondary">
                 완주 비행
@@ -71,7 +99,7 @@ export function FlightPassportModal({ visible, passport, onClose }: Props) {
             <View
               style={[
                 styles.statCard,
-                { backgroundColor: theme.background, borderColor: theme.border },
+                { backgroundColor: subCardBg, borderColor: theme.border },
               ]}>
               <ThemedText type="small" themeColor="textSecondary">
                 누적 거리
@@ -83,7 +111,7 @@ export function FlightPassportModal({ visible, passport, onClose }: Props) {
             <View
               style={[
                 styles.statCard,
-                { backgroundColor: theme.background, borderColor: theme.border },
+                { backgroundColor: subCardBg, borderColor: theme.border },
               ]}>
               <ThemedText type="small" themeColor="textSecondary">
                 비행 공부
@@ -117,7 +145,7 @@ export function FlightPassportModal({ visible, passport, onClose }: Props) {
                     key={stamp.routeId}
                     style={[
                       styles.stampCard,
-                      { backgroundColor: theme.background, borderColor: theme.border },
+                      { backgroundColor: subCardBg, borderColor: theme.border },
                     ]}>
                     <View style={styles.stampTop}>
                       <ThemedText type="smallBold" style={{ color: theme.tint, letterSpacing: 1 }}>

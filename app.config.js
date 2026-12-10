@@ -1,5 +1,6 @@
 /* global __dirname */
 const { execSync } = require('child_process');
+const versionConfig = require('./version.json');
 
 /**
  * 앱 설정의 대부분은 app.json 에 있다. 이 파일은 거기에 "지금 어떤 코드로 만들었는지"만 덧붙인다.
@@ -33,8 +34,10 @@ function buildInfo() {
 
 module.exports = ({ config }) => ({
   ...config,
+  version: versionConfig.version,
   extra: {
     ...config.extra,
+    appVersionCodename: versionConfig.codename,
     buildInfo: buildInfo(),
   },
 });

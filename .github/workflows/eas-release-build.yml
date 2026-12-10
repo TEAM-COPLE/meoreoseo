@@ -1,0 +1,111 @@
+name: EAS Release Build (Android)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: 'EAS 빌드 프로필 (production-apk: 설치용 APK / production: Play Store용 AAB)'
+        type: choice
+        default: 'production-apk'
+        options:
+          - production-apk
+          - production
+      create_github_release:
+        description: '빌드 완료 후 GitHub Release에 파일 자동 업로드'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Read version metadata
+        id: meta
+        run: |
+          node -e "
+            const fs = require('fs');
+            const v = JSON.parse(fs.readFileSync('version.json', 'utf8'));
+            const version = String(v.version || '1.0.0').trim();
+            const codename = String(v.codename || '').trim();
+            const display = codename ? 'v' + version + ' ' + codename : 'v' + version;
+            const slug = codename ? ('v' + version + '-' + codename).replace(/[^a-zA-Z0-9._-]/g, '-') : 'v' + version;
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'version=' + version + '\n');
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'display=' + display + '\n');
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'slug=' + slug + '\n');
+          "
+
+      - name: Run EAS Release Build (Android)
+        id: eas
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          BUILD_PROFILE: ${{ inputs.profile || 'production-apk' }}
+        run: |
+          npx eas-cli@latest build \
+            --platform android \
+            --profile "$BUILD_PROFILE" \
+            --non-interactive \
+            --wait \
+            --json > eas-build.json
+
+          node -e "
+            const fs = require('fs');
+            const parsed = JSON.parse(fs.readFileSync('eas-build.json', 'utf8'));
+            const entry = Array.isArray(parsed) ? parsed[0] : parsed;
+            const url = entry?.artifacts?.buildUrl || '';
+            if (!url) {
+              console.error('EAS buildUrl not found:', JSON.stringify(entry, null, 2));
+              process.exit(1);
+            }
+            const ext = url.toLowerCase().includes('.aab') ? 'aab' : 'apk';
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'build_url=' + url + '\n');
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'ext=' + ext + '\n');
+          "
+
+      - name: Download release artifact
+        env:
+          BUILD_URL: ${{ steps.eas.outputs.build_url }}
+          FILE_NAME: meoreoseo-${{ steps.meta.outputs.slug }}.${{ steps.eas.outputs.ext }}
+        run: |
+          curl -fSL "$BUILD_URL" -o "$FILE_NAME"
+          ls -lh "$FILE_NAME"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: meoreoseo-${{ steps.meta.outputs.slug }}-${{ steps.eas.outputs.ext }}
+          path: meoreoseo-${{ steps.meta.outputs.slug }}.${{ steps.eas.outputs.ext }}
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: ${{ github.event_name == 'push' || inputs.create_github_release == true }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', steps.meta.outputs.version) }}
+          RELEASE_TITLE: ${{ steps.meta.outputs.display }}
+          FILE_NAME: meoreoseo-${{ steps.meta.outputs.slug }}.${{ steps.eas.outputs.ext }}
+        run: |
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" "$FILE_NAME" --clobber
+          else
+            gh release create "$TAG_NAME" "$FILE_NAME" \
+              --title "$RELEASE_TITLE" \
+              --generate-notes
+          fi

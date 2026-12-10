@@ -3,8 +3,14 @@ import { Keyboard, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
+import {
+  GlassEffectLayer,
+  GlassModalBackdrop,
+  getGlassSurfaceStyle,
+  getModalBackdropColor,
+} from '@/components/ui/glass-surface';
 import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import { formatDate, todayISO, yearMonthOf } from '@/lib/dates';
 
 import { Button } from './button';
@@ -147,18 +153,22 @@ export function DatePickerOverlaySlot() {
 
 function DatePickerBackdrop({ picker }: { picker: ActiveDatePicker }) {
   const theme = useTheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
   const insets = useSafeAreaInsets();
   const [month, setMonth] = useState(() => yearMonthOf(picker.initialDate ?? todayISO()));
+  const glassDialog = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'modal') : null;
 
   return (
     <View
       style={[
         styles.backdrop,
         {
+          backgroundColor: getModalBackdropColor(resolvedScheme, isGlass, 0.64),
           paddingTop: insets.top + Spacing.three,
           paddingBottom: insets.bottom + Spacing.three,
         },
       ]}>
+      <GlassModalBackdrop />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="날짜 선택 창 닫기"
@@ -170,11 +180,20 @@ function DatePickerBackdrop({ picker }: { picker: ActiveDatePicker }) {
         accessibilityViewIsModal
         style={[
           styles.dialog,
-          {
+          glassDialog,
+          !isGlass && {
             backgroundColor: theme.backgroundElement,
             borderColor: theme.border,
           },
+          !isGlass &&
+            resolvedScheme === 'light' && {
+              shadowColor: '#0F172A',
+              shadowOpacity: 0.14,
+              shadowRadius: 24,
+              shadowOffset: { width: 0, height: 10 },
+            },
         ]}>
+        <GlassEffectLayer borderRadius={22} variant="modal" />
         <View style={styles.dialogHeader}>
           <ThemedText accessibilityRole="header" style={styles.dialogTitle} numberOfLines={1}>
             {picker.title}
