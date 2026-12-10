@@ -13,16 +13,19 @@
     },
     "preview": {
       "channel": "preview",
+      "environment": "preview",
       "distribution": "internal",
       "android": {
         "buildType": "apk"
       }
     },
     "production": {
-      "channel": "production"
+      "channel": "production",
+      "environment": "production"
     },
     "production-apk": {
       "channel": "production",
+      "environment": "production",
       "android": {
         "buildType": "apk"
       }
