@@ -2,8 +2,9 @@ import { Calendar, X } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { getGlassSurfaceStyle } from '@/components/ui/glass-surface';
 import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import { formatDate } from '@/lib/dates';
 
 import { openDatePicker } from './date-picker-modal';
@@ -19,6 +20,8 @@ type Props = {
 /** 날짜를 고르는 입력 칸. 누르면 달력 팝업이 열린다. */
 export function DateField({ label, value, onChange, clearable = false }: Props) {
   const theme = useTheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
+  const glassInput = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'input') : null;
 
   async function handleOpen() {
     const res = await openDatePicker({
@@ -47,9 +50,10 @@ export function DateField({ label, value, onChange, clearable = false }: Props) 
           onPress={handleOpen}
           style={({ pressed }) => [
             styles.field,
+            glassInput,
             {
-              backgroundColor: theme.backgroundElement,
-              borderColor: theme.border,
+              backgroundColor: glassInput?.backgroundColor ?? theme.backgroundElement,
+              borderColor: glassInput?.borderColor ?? theme.border,
               opacity: pressed ? 0.78 : 1,
             },
           ]}>
@@ -91,7 +95,7 @@ const styles = StyleSheet.create({
     minHeight: 46,
     paddingHorizontal: Spacing.three - 4,
     borderRadius: Radius.medium,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,

@@ -3,8 +3,14 @@ import { useRef, type ComponentRef } from 'react';
 import { Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import {
+  GlassEffectLayer,
+  GlassModalBackdrop,
+  getGlassSurfaceStyle,
+  getModalBackdropColor,
+} from '@/components/ui/glass-surface';
 import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useTheme, useThemeMode } from '@/hooks/use-theme';
 
 import type { FlightAudioSettings } from './use-flight-audio';
 
@@ -149,14 +155,21 @@ export function FlightAudioPopup({
   onClose,
 }: Props) {
   const theme = useTheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
   if (!visible) return null;
 
   const anyActive = settings.enabled && (settings.signEnabled || settings.flyEnabled);
   const signPercent = Math.round(settings.signVolume * 100);
   const flyPercent = Math.round(settings.flyVolume * 100);
+  const glassDialog = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'modal') : null;
 
   return (
-    <View style={styles.backdrop}>
+    <View
+      style={[
+        styles.backdrop,
+        { backgroundColor: getModalBackdropColor(resolvedScheme, isGlass, 0.56) },
+      ]}>
+      <GlassModalBackdrop />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="오디오 설정 팝업 닫기"
@@ -167,11 +180,21 @@ export function FlightAudioPopup({
       <View
         style={[
           styles.dialog,
-          {
+          glassDialog,
+          !isGlass && {
             backgroundColor: theme.backgroundElement,
             borderColor: theme.border,
           },
+          !isGlass &&
+            resolvedScheme === 'light' && {
+              shadowColor: '#0F172A',
+              shadowOpacity: 0.14,
+              shadowRadius: 24,
+              shadowOffset: { width: 0, height: 10 },
+              elevation: 10,
+            },
         ]}>
+        <GlassEffectLayer borderRadius={Radius.large} variant="modal" />
         {/* 헤더 */}
         <View style={styles.headerRow}>
           <View style={styles.headerLeft}>

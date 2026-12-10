@@ -9,8 +9,14 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
+import {
+  GlassEffectLayer,
+  GlassModalBackdrop,
+  getGlassSurfaceStyle,
+  getModalBackdropColor,
+} from '@/components/ui/glass-surface';
 import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useTheme, useThemeMode } from '@/hooks/use-theme';
 
 export type ConfirmOptions = {
   /** 제목 (예: '할 일 3개를 삭제할까요?') */
@@ -162,21 +168,25 @@ export function ConfirmOverlaySlot() {
 
 function ConfirmBackdrop({ confirm }: { confirm: ActiveConfirm }) {
   const theme = useTheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
   const insets = useSafeAreaInsets();
   const accentColor = confirm.destructive ? theme.danger : theme.tint;
   const softBg = confirm.destructive ? theme.dangerSoft : theme.tintSoft;
   const confirmBg = confirm.destructive ? theme.dangerSolid : theme.tint;
   const confirmText = confirm.destructive ? theme.onDanger : theme.onTint;
+  const glassDialog = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'modal') : null;
 
   return (
     <View
       style={[
         styles.backdrop,
         {
+          backgroundColor: getModalBackdropColor(resolvedScheme, isGlass, 0.56),
           paddingTop: insets.top + Spacing.three,
           paddingBottom: insets.bottom + Spacing.three,
         },
       ]}>
+      <GlassModalBackdrop />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="확인 창 닫기"
@@ -188,11 +198,18 @@ function ConfirmBackdrop({ confirm }: { confirm: ActiveConfirm }) {
         accessibilityViewIsModal
         style={[
           styles.dialog,
-          {
-            backgroundColor: theme.background,
+          glassDialog,
+          !isGlass && {
+            backgroundColor:
+              resolvedScheme === 'light' ? theme.backgroundElement : theme.background,
             borderColor: theme.border,
           },
+          resolvedScheme === 'light' && {
+            shadowColor: '#0F172A',
+            shadowOpacity: 0.14,
+          },
         ]}>
+        <GlassEffectLayer borderRadius={22} variant="modal" />
         <View style={[styles.iconBadge, { backgroundColor: softBg }]}>
           {confirm.destructive ? (
             <TrashGlyph color={accentColor} surfaceColor={softBg} />
@@ -217,7 +234,8 @@ function ConfirmBackdrop({ confirm }: { confirm: ActiveConfirm }) {
             style={({ pressed }) => [
               styles.actionButton,
               {
-                backgroundColor: theme.backgroundElement,
+                backgroundColor:
+                  resolvedScheme === 'light' ? theme.backgroundSelected : theme.backgroundElement,
                 opacity: pressed ? 0.72 : 1,
               },
             ]}>

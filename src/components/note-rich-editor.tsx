@@ -33,9 +33,15 @@ import { WebView, type WebViewMessageEvent, type WebViewProps } from 'react-nati
 
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
+import {
+  GlassEffectLayer,
+  GlassModalBackdrop,
+  getGlassSurfaceStyle,
+  getModalBackdropColor,
+} from '@/components/ui/glass-surface';
 import { TextField } from '@/components/ui/text-field';
 import { Radius, Spacing } from '@/constants/theme';
-import { useColorScheme, useTheme } from '@/hooks/use-theme';
+import { useColorScheme, useTheme, useThemeMode } from '@/hooks/use-theme';
 import {
   fromEditorHtml,
   normalizeSafeUrl,
@@ -649,6 +655,10 @@ export function NoteRichEditor({
 }) {
   const theme = useTheme();
   const scheme = useColorScheme();
+  const { isGlass } = useThemeMode();
+  const glassCard = isGlass ? getGlassSurfaceStyle(scheme, 'card') : null;
+  const glassModal = isGlass ? getGlassSurfaceStyle(scheme, 'modal') : null;
+  const editorBg = isGlass ? 'transparent' : theme.background;
   const linkColors = linkPalette(scheme);
   const [format, setFormat] = useState<FormatState>(DEFAULT_FORMAT_STATE);
   const [linkModalOpen, setLinkModalOpen] = useState(false);
@@ -672,7 +682,7 @@ export function NoteRichEditor({
     buildWebViewHtml({
       initialHtml,
       placeholder,
-      bg: theme.background,
+      bg: editorBg,
       fg: theme.text,
       muted: theme.textSecondary,
       tint: theme.tint,
@@ -687,7 +697,7 @@ export function NoteRichEditor({
   useEffect(() => {
     if (Platform.OS === 'web') return;
     const payload = JSON.stringify({
-      bg: theme.background,
+      bg: editorBg,
       fg: theme.text,
       muted: theme.textSecondary,
       tint: theme.tint,
@@ -699,10 +709,10 @@ export function NoteRichEditor({
       `window.__mrSetTheme && window.__mrSetTheme(${payload}); true;`,
     );
   }, [
+    editorBg,
     linkColors.bg,
     linkColors.border,
     linkColors.color,
-    theme.background,
     theme.text,
     theme.textSecondary,
     theme.tint,
@@ -974,8 +984,14 @@ export function NoteRichEditor({
       <View
         style={[
           styles.toolbarWrap,
-          { backgroundColor: theme.backgroundElement, borderColor: theme.border },
+          isGlass && styles.toolbarWrapGlass,
+          glassCard,
+          {
+            backgroundColor: glassCard?.backgroundColor ?? theme.backgroundElement,
+            borderColor: glassCard?.borderColor ?? theme.border,
+          },
         ]}>
+        <GlassEffectLayer borderRadius={isGlass ? 18 : Radius.medium} variant="card" />
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -1088,7 +1104,17 @@ export function NoteRichEditor({
       </View>
 
       {/* 본문 편집 영역 */}
-      <View style={styles.editorWrap}>
+      <View
+        style={[
+          styles.editorWrap,
+          isGlass && styles.editorWrapGlass,
+          glassCard,
+          isGlass && {
+            backgroundColor: glassCard?.backgroundColor ?? theme.backgroundElement,
+            borderColor: glassCard?.borderColor ?? theme.border,
+          },
+        ]}>
+        <GlassEffectLayer borderRadius={22} variant="card" />
         {Platform.OS === 'web' ? (
           <WebDiv
             ref={attachWebDiv}
@@ -1212,7 +1238,7 @@ export function NoteRichEditor({
             showsVerticalScrollIndicator={false}
             showsHorizontalScrollIndicator={false}
             bounces={false}
-            style={[styles.webView, { backgroundColor: theme.background }]}
+            style={[styles.webView, { backgroundColor: editorBg }]}
           />
         )}
       </View>
@@ -1225,7 +1251,11 @@ export function NoteRichEditor({
         onRequestClose={() => setLinkModalOpen(false)}>
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalBackdrop}>
+          style={[
+            styles.modalBackdrop,
+            { backgroundColor: getModalBackdropColor(scheme, isGlass, 0.64) },
+          ]}>
+          <GlassModalBackdrop />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="링크 추가 창 닫기"
@@ -1236,7 +1266,11 @@ export function NoteRichEditor({
             accessibilityViewIsModal
             style={[
               styles.modalCard,
-              { backgroundColor: theme.backgroundElement, borderColor: theme.border },
+              glassModal,
+              {
+                backgroundColor: glassModal?.backgroundColor ?? theme.backgroundElement,
+                borderColor: glassModal?.borderColor ?? theme.border,
+              },
             ]}>
             <ThemedText accessibilityRole="header" style={styles.modalTitle}>
               링크 추가
@@ -1331,6 +1365,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingVertical: 5,
   },
+  toolbarWrapGlass: {
+    borderRadius: 18,
+  },
   toolbarContent: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1357,6 +1394,13 @@ const styles = StyleSheet.create({
   },
   editorWrap: {
     flex: 1,
+  },
+  editorWrapGlass: {
+    borderRadius: 22,
+    borderWidth: 1,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two + 2,
+    overflow: 'hidden',
   },
   webView: {
     flex: 1,

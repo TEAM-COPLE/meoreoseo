@@ -29,6 +29,7 @@ import {
 } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { getGlassSurfaceStyle } from '@/components/ui/glass-surface';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import { formatClock } from '@/lib/study';
@@ -95,7 +96,7 @@ export function FlightTimerModal({
   onClose,
 }: Props) {
   const theme = useTheme();
-  const { resolvedScheme } = useThemeMode();
+  const { resolvedScheme, isGlass } = useThemeMode();
   const { width, height } = useWindowDimensions();
   const globeRef = useRef<FlightGlobeHandle>(null);
 
@@ -228,11 +229,22 @@ export function FlightTimerModal({
   }, [atcTimeline, running, progress]);
 
   const isDark = resolvedScheme === 'dark';
-  const cockpitBg = isDark ? '#090B10' : '#11131A';
-  const cockpitBorder = isDark ? '#1F2430' : '#232734';
-  const accent = '#FFFFFF';
-  const accentMuted = 'rgba(255, 255, 255, 0.58)';
-  const pathAccent = arrived ? theme.success : '#60A5FA';
+  const cockpitBg = isDark
+    ? isGlass
+      ? 'rgba(14, 14, 18, 0.60)'
+      : '#090B10'
+    : theme.backgroundElement;
+  const cockpitBorder = isDark
+    ? isGlass
+      ? 'rgba(255, 255, 255, 0.16)'
+      : '#1F2430'
+    : theme.border;
+  const glassCard = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'card') : null;
+  const glassPill = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'pill') : null;
+  const glassInput = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'input') : null;
+  const accent = isDark ? '#FFFFFF' : theme.text;
+  const accentMuted = isDark ? 'rgba(255, 255, 255, 0.58)' : theme.textSecondary;
+  const pathAccent = arrived ? theme.success : isDark ? '#60A5FA' : '#2563EB';
 
   const statusText = arrived
     ? '목적지 도착'
@@ -256,20 +268,20 @@ export function FlightTimerModal({
       {/* 상단 오버레이: 편명/과목 + 비행 상태 */}
       <View pointerEvents="none" style={styles.globeTopOverlay}>
         <View style={styles.overlayPill}>
-          <Plane size={12} color={pathAccent} strokeWidth={2.2} />
-          <ThemedText type="smallBold" numberOfLines={1} style={{ color: accent, fontSize: 12 }}>
+          <Plane size={12} color={arrived ? '#4ADE80' : '#60A5FA'} strokeWidth={2.2} />
+          <ThemedText type="smallBold" numberOfLines={1} style={{ color: '#FFFFFF', fontSize: 12 }}>
             {route.flightNo} · {selectedSeat}
           </ThemedText>
           {subjectName ? (
             <>
-              <ThemedText type="small" style={{ color: accentMuted, fontSize: 12 }}>
+              <ThemedText type="small" style={{ color: 'rgba(255, 255, 255, 0.65)', fontSize: 12 }}>
                 ·
               </ThemedText>
               <View style={[styles.subjectDot, { backgroundColor: subjectColor }]} />
               <ThemedText
                 type="small"
                 numberOfLines={1}
-                style={{ color: accent, fontSize: 12, flexShrink: 1 }}>
+                style={{ color: '#FFFFFF', fontSize: 12, flexShrink: 1 }}>
                 {subjectName}
               </ThemedText>
             </>
@@ -293,13 +305,13 @@ export function FlightTimerModal({
             },
           ]}>
           {arrived ? (
-            <CheckCircle2 size={12} color={theme.success} strokeWidth={2.2} />
+            <CheckCircle2 size={12} color="#4ADE80" strokeWidth={2.2} />
           ) : null}
           <ThemedText
             type="smallBold"
             numberOfLines={1}
             style={{
-              color: arrived ? theme.success : running ? '#93C5FD' : accentMuted,
+              color: arrived ? '#4ADE80' : running ? '#93C5FD' : 'rgba(255, 255, 255, 0.78)',
               fontSize: 12,
             }}>
             {statusText}
@@ -375,7 +387,13 @@ export function FlightTimerModal({
             <View
               style={[
                 styles.solidLine,
-                { backgroundColor: arrived ? theme.success : 'rgba(255,255,255,0.28)' },
+                {
+                  backgroundColor: arrived
+                    ? theme.success
+                    : isDark
+                      ? 'rgba(255,255,255,0.28)'
+                      : 'rgba(17,19,24,0.16)',
+                },
               ]}
             />
           </View>
@@ -450,6 +468,7 @@ export function FlightTimerModal({
     <View
       style={[
         styles.atcCard,
+        glassCard,
         { backgroundColor: cockpitBg, borderColor: cockpitBorder },
       ]}>
       <View style={styles.atcHeader}>
@@ -479,18 +498,28 @@ export function FlightTimerModal({
                   styles.atcItem,
                   {
                     backgroundColor: isLatest
-                      ? 'rgba(96, 165, 250, 0.11)'
-                      : 'rgba(255, 255, 255, 0.03)',
+                      ? isDark
+                        ? 'rgba(96, 165, 250, 0.11)'
+                        : 'rgba(37, 99, 235, 0.08)'
+                      : isDark
+                        ? 'rgba(255, 255, 255, 0.03)'
+                        : isGlass
+                          ? 'rgba(17, 19, 24, 0.035)'
+                          : '#F6F7FA',
                     borderColor: isLatest
-                      ? 'rgba(96, 165, 250, 0.35)'
-                      : 'rgba(255, 255, 255, 0.08)',
+                      ? isDark
+                        ? 'rgba(96, 165, 250, 0.35)'
+                        : 'rgba(37, 99, 235, 0.24)'
+                      : isDark
+                        ? 'rgba(255, 255, 255, 0.08)'
+                        : theme.border,
                   },
                 ]}>
                 <View style={styles.atcMetaRow}>
                   <ThemedText
                     type="smallBold"
                     style={{
-                      color: isLatest ? '#93C5FD' : accentMuted,
+                      color: isLatest ? (isDark ? '#93C5FD' : '#2563EB') : accentMuted,
                       fontSize: 11,
                     }}>
                     {msg.stage}
@@ -509,7 +538,11 @@ export function FlightTimerModal({
                 <ThemedText
                   type="smallBold"
                   style={{
-                    color: msg.highlight && isLatest ? '#FFFFFF' : '#E2E8F0',
+                    color: isDark
+                      ? msg.highlight && isLatest
+                        ? '#FFFFFF'
+                        : '#E2E8F0'
+                      : theme.text,
                     lineHeight: 19,
                   }}>
                   &ldquo;{msg.en}&rdquo;
@@ -544,7 +577,8 @@ export function FlightTimerModal({
         <View
           style={[
             styles.routeSearchRow,
-            { backgroundColor: theme.backgroundElement, borderColor: theme.border },
+            glassInput,
+            !isGlass && { backgroundColor: theme.backgroundElement, borderColor: theme.border },
           ]}>
           <Search size={15} color={theme.textSecondary} strokeWidth={1.9} />
           <TextInput
@@ -581,9 +615,14 @@ export function FlightTimerModal({
                 onPress={() => setRegionFilter(region)}
                 style={({ pressed }) => [
                   styles.regionChip,
+                  !active && glassPill,
                   {
-                    backgroundColor: active ? theme.tint : theme.backgroundElement,
-                    borderColor: active ? theme.tint : theme.border,
+                    backgroundColor: active
+                      ? theme.tint
+                      : (glassPill?.backgroundColor ?? theme.backgroundElement),
+                    borderColor: active
+                      ? theme.tint
+                      : (glassPill?.borderColor ?? theme.border),
                     opacity: pressed ? 0.75 : 1,
                   },
                 ]}>
@@ -622,11 +661,14 @@ export function FlightTimerModal({
                   onPress={() => setRouteId(item.id)}
                   style={({ pressed }) => [
                     styles.routeChip,
+                    !selected && glassCard,
                     {
                       backgroundColor: selected
                         ? theme.tint
-                        : theme.backgroundElement,
-                      borderColor: selected ? theme.tint : theme.border,
+                        : (glassCard?.backgroundColor ?? theme.backgroundElement),
+                      borderColor: selected
+                        ? theme.tint
+                        : (glassCard?.borderColor ?? theme.border),
                       opacity: pressed ? 0.78 : 1,
                     },
                   ]}>
@@ -665,9 +707,12 @@ export function FlightTimerModal({
             onPress={() => setSeatPickerOpen((prev) => !prev)}
             style={({ pressed }) => [
               styles.seatToggleRow,
+              glassCard,
               {
-                backgroundColor: theme.backgroundElement,
-                borderColor: seatPickerOpen ? theme.tint : theme.border,
+                backgroundColor: glassCard?.backgroundColor ?? theme.backgroundElement,
+                borderColor: seatPickerOpen
+                  ? theme.tint
+                  : (glassCard?.borderColor ?? theme.border),
                 opacity: pressed ? 0.78 : 1,
               },
             ]}>
@@ -774,6 +819,10 @@ export function FlightTimerModal({
       selectedSeat,
       totalWithTaxiSeconds,
       theme,
+      isGlass,
+      glassCard,
+      glassPill,
+      glassInput,
       handleStop,
     ],
   );
@@ -787,9 +836,10 @@ export function FlightTimerModal({
         onPress={() => setPassportOpen(true)}
         style={({ pressed }) => [
           styles.topPillBtn,
+          glassPill,
           {
-            backgroundColor: theme.backgroundElement,
-            borderColor: theme.border,
+            backgroundColor: glassPill?.backgroundColor ?? theme.backgroundElement,
+            borderColor: glassPill?.borderColor ?? theme.border,
             opacity: pressed ? 0.75 : 1,
           },
         ]}>
@@ -807,9 +857,14 @@ export function FlightTimerModal({
         onPress={() => setAudioPanelOpen((prev) => !prev)}
         style={({ pressed }) => [
           styles.topPillBtn,
+          !anyAudioActive && glassPill,
           {
-            backgroundColor: anyAudioActive ? theme.tint : theme.backgroundElement,
-            borderColor: anyAudioActive ? theme.tint : theme.border,
+            backgroundColor: anyAudioActive
+              ? theme.tint
+              : (glassPill?.backgroundColor ?? theme.backgroundElement),
+            borderColor: anyAudioActive
+              ? theme.tint
+              : (glassPill?.borderColor ?? theme.border),
             opacity: pressed ? 0.75 : 1,
           },
         ]}>
@@ -838,9 +893,14 @@ export function FlightTimerModal({
         style={({ pressed }) => [
           styles.topPillBtn,
           styles.atcToggleBtn,
+          !showAtc && glassPill,
           {
-            backgroundColor: showAtc ? theme.tint : theme.backgroundElement,
-            borderColor: showAtc ? theme.tint : theme.border,
+            backgroundColor: showAtc
+              ? theme.tint
+              : (glassPill?.backgroundColor ?? theme.backgroundElement),
+            borderColor: showAtc
+              ? theme.tint
+              : (glassPill?.borderColor ?? theme.border),
             opacity: pressed ? 0.75 : 1,
           },
         ]}>
@@ -871,12 +931,13 @@ export function FlightTimerModal({
       wide={isLandscape}
       scrollEnabled={!mapInteracting}
       leftPane={globeNode}
-      leftPaneCardStyle={{ backgroundColor: cockpitBg, borderColor: cockpitBorder }}
+      leftPaneCardStyle={{ backgroundColor: '#090B10', borderColor: cockpitBorder }}
       rightPane={
         <>
           <View
             style={[
               styles.flightCard,
+              glassCard,
               { backgroundColor: cockpitBg, borderColor: cockpitBorder },
             ]}>
             {telemetryBlock}
@@ -890,6 +951,7 @@ export function FlightTimerModal({
           <View
             style={[
               styles.flightCard,
+              glassCard,
               { backgroundColor: cockpitBg, borderColor: cockpitBorder },
             ]}>
             {globeNode}

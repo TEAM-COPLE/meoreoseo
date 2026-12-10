@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, usePathname } from "expo-router";
 import { ChevronLeft, Settings } from "lucide-react-native";
 import {
     useEffect,
@@ -36,9 +36,33 @@ import {
 } from "@/constants/theme";
 import { useTheme, useThemeMode } from "@/hooks/use-theme";
 import { setSwipeLocked } from "@/lib/swipe-navigation";
+import { setTabBarVisible } from "@/lib/tab-bar-visibility";
 
 import { Button } from "./button";
+import {
+    GlassBackdrop,
+    GlassEffectLayer,
+    getGlassSurfaceStyle,
+    useHasSharedGlassBackdrop,
+} from "./glass-surface";
 import { SkeletonList } from "./loading-animation";
+
+const TAB_BAR_HIDE_THRESHOLD = 12;
+const TAB_BAR_SHOW_THRESHOLD = 8;
+const TAB_BAR_TOP_SAFE_OFFSET = 16;
+/** 데스크톱 웹 사이드바에서 직접 진입하는 최상위 화면 목록 */
+const SIDEBAR_TOP_LEVEL_PATHS = new Set([
+  "/",
+  "/todos",
+  "/calendar",
+  "/study",
+  "/notes",
+  "/habits",
+  "/routines",
+  "/report",
+  "/settings",
+  "/account",
+]);
 
 type Props = PropsWithChildren<{
   title: string;
@@ -84,12 +108,19 @@ export function Screen({
   children,
 }: Props) {
   const theme = useTheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
+  const hasSharedGlassBackdrop = useHasSharedGlassBackdrop();
+  const useTransparentGlassRoot = isGlass && hasSharedGlassBackdrop;
   const [refreshing, setRefreshing] = useState(false);
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const bottomInset = onBack ? Spacing.four : BottomTabInset + Spacing.four;
-  const maxWidth =
-    wide && Platform.OS === "web" && width >= 960 ? 1080 : MaxContentWidth;
+  const pathname = usePathname();
+  const isDesktopWeb = Platform.OS === "web" && width >= 960;
+  const isSidebarTopLevel = isDesktopWeb && SIDEBAR_TOP_LEVEL_PATHS.has(pathname);
+  const maxWidth = wide && isDesktopWeb ? 1160 : MaxContentWidth;
+  const showBackButton = Boolean(onBack) && !isSidebarTopLevel;
+  const showSettingsButton = !hideSettings && !isDesktopWeb;
   const isNative = Platform.OS !== "web";
 
   // 모바일 전용 커스텀 플로팅 스크롤바 상태
@@ -98,6 +129,9 @@ export function Screen({
   const [thumbTranslateY] = useState(() => new Animated.Value(0));
   const [scrollbarOpacity] = useState(() => new Animated.Value(0));
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastScrollYRef = useRef(0);
+  const scrollDirectionDeltaRef = useRef(0);
+  const managesTabBar = isNative && !onBack;
 
   const trackTop = insets.top + Spacing.two;
   const trackBottom = insets.bottom + bottomInset + (overlay ? 76 : 0);
@@ -140,8 +174,44 @@ export function Screen({
     event: NativeSyntheticEvent<NativeScrollEvent>,
   ) {
     onScroll?.(event);
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    const y = contentOffset.y;
+
+    if (managesTabBar && scrollEnabled) {
+      const maxScrollY = Math.max(
+        0,
+        contentSize.height - layoutMeasurement.height,
+      );
+      if (maxScrollY <= 24 || y <= TAB_BAR_TOP_SAFE_OFFSET) {
+        lastScrollYRef.current = Math.max(0, y);
+        scrollDirectionDeltaRef.current = 0;
+        setTabBarVisible(true);
+      } else {
+        const clampedY = Math.min(Math.max(y, 0), maxScrollY);
+        const dy = clampedY - lastScrollYRef.current;
+        lastScrollYRef.current = clampedY;
+
+        if (dy > 0) {
+          scrollDirectionDeltaRef.current =
+            scrollDirectionDeltaRef.current > 0
+              ? scrollDirectionDeltaRef.current + dy
+              : dy;
+          if (scrollDirectionDeltaRef.current >= TAB_BAR_HIDE_THRESHOLD) {
+            setTabBarVisible(false);
+          }
+        } else if (dy < 0) {
+          scrollDirectionDeltaRef.current =
+            scrollDirectionDeltaRef.current < 0
+              ? scrollDirectionDeltaRef.current + dy
+              : dy;
+          if (scrollDirectionDeltaRef.current <= -TAB_BAR_SHOW_THRESHOLD) {
+            setTabBarVisible(true);
+          }
+        }
+      }
+    }
+
     if (!showCustomScrollbar) return;
-    const y = event.nativeEvent.contentOffset.y;
     const ratio =
       scrollableDistance > 0
         ? Math.min(1, Math.max(0, y / scrollableDistance))
@@ -177,7 +247,17 @@ export function Screen({
   }
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.background }]}>
+    <View
+      style={[
+        styles.root,
+        {
+          backgroundColor: useTransparentGlassRoot
+            ? "transparent"
+            : theme.background,
+        },
+      ]}
+    >
+      {!useTransparentGlassRoot ? <GlassBackdrop /> : null}
       <ScrollView
         ref={scrollRef}
         scrollEnabled={scrollEnabled}
@@ -202,13 +282,14 @@ export function Screen({
           styles.content,
           {
             maxWidth,
-            paddingTop: insets.top + Spacing.three,
+            paddingHorizontal: isDesktopWeb ? Spacing.four : Spacing.three,
+            paddingTop: insets.top + (isDesktopWeb ? Spacing.four : Spacing.three),
             paddingBottom: insets.bottom + bottomInset + (overlay ? 76 : 0),
           },
         ]}
       >
         <View style={styles.header}>
-          {onBack ? (
+          {showBackButton && onBack ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="뒤로"
@@ -218,8 +299,14 @@ export function Screen({
                 styles.back,
                 {
                   backgroundColor: theme.backgroundElement,
+                  borderColor:
+                    isGlass || resolvedScheme === "light"
+                      ? theme.border
+                      : "transparent",
+                  borderWidth: isGlass || resolvedScheme === "light" ? 1 : 0,
                   opacity: pressed ? 0.7 : 1,
                 },
+                isGlass && getGlassSurfaceStyle(resolvedScheme, "pill"),
               ]}
             >
               <ChevronLeft size={18} color={theme.text} strokeWidth={2} />
@@ -229,7 +316,7 @@ export function Screen({
             {title}
           </ThemedText>
           {action}
-          {!hideSettings ? (
+          {showSettingsButton ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="설정"
@@ -237,9 +324,15 @@ export function Screen({
               onPress={() => router.push("/settings")}
               style={({ pressed }) => [
                 styles.account,
+                isGlass && getGlassSurfaceStyle(resolvedScheme, "pill"),
                 {
-                  backgroundColor: theme.background,
-                  borderColor: theme.border,
+                  backgroundColor: isGlass
+                    ? getGlassSurfaceStyle(resolvedScheme, "pill")
+                        .backgroundColor
+                    : theme.backgroundElement,
+                  borderColor: isGlass
+                    ? getGlassSurfaceStyle(resolvedScheme, "pill").borderColor
+                    : theme.border,
                   opacity: pressed ? 0.7 : 1,
                 },
               ]}
@@ -290,7 +383,17 @@ export function Screen({
             },
           ]}
         >
-          <View style={styles.overlayInner}>{overlay}</View>
+          <View
+            style={[
+              styles.overlayInner,
+              {
+                maxWidth,
+                paddingHorizontal: isDesktopWeb ? Spacing.four : Spacing.three,
+              },
+            ]}
+          >
+            {overlay}
+          </View>
         </View>
       ) : null}
     </View>
@@ -367,32 +470,45 @@ export function Card({
   style?: StyleProp<ViewStyle>;
 }>) {
   const theme = useTheme();
-  const { resolvedScheme } = useThemeMode();
+  const { resolvedScheme, isGlass } = useThemeMode();
   const isLight = resolvedScheme === "light";
+  const glassStyle = isGlass
+    ? getGlassSurfaceStyle(resolvedScheme, "card")
+    : null;
+  const cardRadius = isGlass ? 22 : 16;
   const baseStyle = [
     styles.card,
+    isGlass && styles.cardGlass,
+    glassStyle,
     {
       backgroundColor:
-        selected || highlight ? theme.tintSoft : theme.backgroundElement,
+        selected || highlight
+          ? theme.tintSoft
+          : glassStyle?.backgroundColor ?? theme.backgroundElement,
       borderColor: selected
         ? theme.tint
         : highlight
           ? theme.tint
-          : theme.border,
+          : glassStyle?.borderColor ?? theme.border,
       borderWidth: selected ? (Platform.OS === "web" ? 1 : 1.5) : 1,
     },
     Platform.OS === "web" && ({ backgroundClip: "padding-box" } as ViewStyle),
-    isLight && styles.cardShadowLight,
+    !isGlass && isLight && styles.cardShadowLight,
     selecting && Platform.OS === "web" && styles.noSelect,
     style,
   ];
 
   if (!onPress && !onLongPress) {
-    return <View style={baseStyle}>{children}</View>;
+    return (
+      <View style={baseStyle}>
+        <GlassEffectLayer borderRadius={cardRadius} variant="card" />
+        {children}
+      </View>
+    );
   }
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole={Platform.OS === "web" ? undefined : "button"}
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
       accessibilityState={selected ? { selected: true } : undefined}
@@ -407,6 +523,7 @@ export function Card({
         },
       ]}
     >
+      <GlassEffectLayer borderRadius={cardRadius} variant="card" />
       {children}
     </Pressable>
   );
@@ -477,11 +594,14 @@ const styles = StyleSheet.create({
     padding: Spacing.three,
     gap: Spacing.two + 2,
   },
+  cardGlass: {
+    borderRadius: 22,
+  },
   cardShadowLight: {
-    shadowColor: "#111114",
+    shadowColor: "#0F172A",
     shadowOpacity: 0.045,
     shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
+    shadowOffset: { width: 0, height: 3 },
     elevation: 2,
   },
   // userSelect 는 웹 전용이라 RN ViewStyle 타입에 없어 캐스팅한다.

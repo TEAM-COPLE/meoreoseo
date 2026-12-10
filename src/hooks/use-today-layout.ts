@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
+import { Platform } from 'react-native';
 
 import { useAuth } from '@/lib/auth';
 
@@ -21,6 +22,19 @@ export const DEFAULT_TODAY_ORDER: readonly TodaySectionId[] = [
   'habits',
 ];
 
+/** 웹 데스크톱 기본 순서: 좌측(할 일·일정·하루 루틴 4×1) + 우측(날씨 2×3) · 하단(공부 타이머 3×1 + 습관 3×1) */
+export const DEFAULT_WEB_TODAY_ORDER: readonly TodaySectionId[] = [
+  'todos',
+  'weather',
+  'events',
+  'routines',
+  'study',
+  'habits',
+];
+
+const INITIAL_ORDER: readonly TodaySectionId[] =
+  Platform.OS === 'web' ? DEFAULT_WEB_TODAY_ORDER : DEFAULT_TODAY_ORDER;
+
 export const TODAY_SECTION_LABELS: Record<TodaySectionId, string> = {
   weather: '날씨',
   routines: '하루 루틴',
@@ -30,16 +44,43 @@ export const TODAY_SECTION_LABELS: Record<TodaySectionId, string> = {
   habits: '습관',
 };
 
+export type TodayGridSize = {
+  /** 6열 그리드 기준 가로 칸 수 (2~6) */
+  colSpan: number;
+  /** 세로 행 수 (1~4) */
+  rowSpan: number;
+};
+
+export const WEB_GRID_COLS = 6;
+export const MIN_COL_SPAN = 2;
+export const MAX_COL_SPAN = WEB_GRID_COLS;
+export const MIN_ROW_SPAN = 1;
+export const MAX_ROW_SPAN = 4;
+const WEB_GRID_VERSION = 6;
+
+export const DEFAULT_WEB_GRID: Record<TodaySectionId, TodayGridSize> = {
+  todos: { colSpan: 4, rowSpan: 1 },
+  weather: { colSpan: 2, rowSpan: 3 },
+  events: { colSpan: 4, rowSpan: 1 },
+  routines: { colSpan: 4, rowSpan: 1 },
+  study: { colSpan: 3, rowSpan: 1 },
+  habits: { colSpan: 3, rowSpan: 1 },
+};
+
 type TodayLayoutState = {
   order: TodaySectionId[];
   hidden: TodaySectionId[];
   collapsed: TodaySectionId[];
+  webGrid: Record<TodaySectionId, TodayGridSize>;
+  gridVersion: number;
 };
 
 const DEFAULT_STATE: TodayLayoutState = {
-  order: [...DEFAULT_TODAY_ORDER],
+  order: [...INITIAL_ORDER],
   hidden: [],
   collapsed: [],
+  webGrid: { ...DEFAULT_WEB_GRID },
+  gridVersion: WEB_GRID_VERSION,
 };
 
 const KEY_PREFIX = 'meoreoseo:today-layout:';
@@ -60,20 +101,43 @@ function isSectionId(value: unknown): value is TodaySectionId {
   );
 }
 
+function clampSpan(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+function normalizeWebGrid(raw: unknown): Record<TodaySectionId, TodayGridSize> {
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, Partial<TodayGridSize>>) : {};
+  const result = {} as Record<TodaySectionId, TodayGridSize>;
+  for (const id of DEFAULT_TODAY_ORDER) {
+    const def = DEFAULT_WEB_GRID[id];
+    const entry = src[id];
+    result[id] = {
+      colSpan: clampSpan(entry?.colSpan, MIN_COL_SPAN, MAX_COL_SPAN, def.colSpan),
+      rowSpan: clampSpan(entry?.rowSpan, MIN_ROW_SPAN, MAX_ROW_SPAN, def.rowSpan),
+    };
+  }
+  return result;
+}
+
 function normalizeState(raw: unknown): TodayLayoutState {
   if (!raw || typeof raw !== 'object') return DEFAULT_STATE;
   const obj = raw as Partial<TodayLayoutState>;
   const validOrder = Array.isArray(obj.order) ? obj.order.filter(isSectionId) : [];
   // 새로 생긴 상자(예: 하루 루틴)는 저장된 순서에 없으므로, 기본 순서에서의 자리에 끼워 넣는다.
   const mergedOrder = [...validOrder];
-  DEFAULT_TODAY_ORDER.forEach((id, defaultIndex) => {
+  INITIAL_ORDER.forEach((id, defaultIndex) => {
     if (!mergedOrder.includes(id)) {
       mergedOrder.splice(Math.min(defaultIndex, mergedOrder.length), 0, id);
     }
   });
   const hidden = Array.isArray(obj.hidden) ? obj.hidden.filter(isSectionId) : [];
   const collapsed = Array.isArray(obj.collapsed) ? obj.collapsed.filter(isSectionId) : [];
-  return { order: mergedOrder, hidden, collapsed };
+  const isCurrentGrid = obj.gridVersion === WEB_GRID_VERSION;
+  const webGrid = isCurrentGrid ? normalizeWebGrid(obj.webGrid) : { ...DEFAULT_WEB_GRID };
+  const order =
+    Platform.OS === 'web' && !isCurrentGrid ? [...DEFAULT_WEB_TODAY_ORDER] : mergedOrder;
+  return { order, hidden, collapsed, webGrid, gridVersion: WEB_GRID_VERSION };
 }
 
 /**
@@ -158,6 +222,35 @@ export function useTodayLayout() {
     [update],
   );
 
+  const setGridSize = useCallback(
+    (id: TodaySectionId, patch: Partial<TodayGridSize>) => {
+      update((prev) => {
+        const cur = prev.webGrid[id] ?? DEFAULT_WEB_GRID[id];
+        return {
+          ...prev,
+          webGrid: {
+            ...prev.webGrid,
+            [id]: {
+              colSpan: clampSpan(
+                patch.colSpan ?? cur.colSpan,
+                MIN_COL_SPAN,
+                MAX_COL_SPAN,
+                cur.colSpan,
+              ),
+              rowSpan: clampSpan(
+                patch.rowSpan ?? cur.rowSpan,
+                MIN_ROW_SPAN,
+                MAX_ROW_SPAN,
+                cur.rowSpan,
+              ),
+            },
+          },
+        };
+      });
+    },
+    [update],
+  );
+
   const resetLayout = useCallback(() => {
     update(() => DEFAULT_STATE);
   }, [update]);
@@ -166,10 +259,12 @@ export function useTodayLayout() {
     order: layout.order,
     hidden: layout.hidden,
     collapsed: layout.collapsed,
+    webGrid: layout.webGrid,
     moveSection,
     setOrder,
     toggleHidden,
     toggleCollapsed,
+    setGridSize,
     resetLayout,
   };
 }

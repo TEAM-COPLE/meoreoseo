@@ -1,5 +1,5 @@
 import { X, type LucideIcon } from 'lucide-react-native';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ComponentRef, type ReactNode } from 'react';
 import {
   BackHandler,
   Platform,
@@ -13,8 +13,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ConfirmOverlaySlot, dismissActiveConfirm } from '@/components/ui/confirm-modal';
+import {
+  BlurTargetProvider,
+  GlassBackdrop,
+  SafeBlurTargetView,
+  getGlassSurfaceStyle,
+} from '@/components/ui/glass-surface';
 import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useTheme, useThemeMode } from '@/hooks/use-theme';
 
 type Props = {
   visible: boolean;
@@ -62,6 +68,8 @@ export function ThemeModalShell({
   onClose,
 }: Props) {
   const theme = useTheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
+  const blurTargetRef = useRef<ComponentRef<typeof View>>(null);
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
@@ -81,115 +89,135 @@ export function ThemeModalShell({
   if (!visible) return null;
 
   return (
-    <View
-      accessibilityViewIsModal
-      style={[
-        StyleSheet.absoluteFill,
-        styles.root,
-        {
-          backgroundColor: theme.background,
-          paddingTop: insets.top + (isLandscape ? Spacing.one : Platform.OS === 'web' ? 12 : Spacing.two),
-          paddingBottom: insets.bottom + (isLandscape ? Spacing.one : Spacing.two),
-          paddingLeft: insets.left,
-          paddingRight: insets.right,
-        },
-      ]}>
-      {/* 통일된 상단 바 */}
+    <BlurTargetProvider targetRef={blurTargetRef}>
       <View
+        accessibilityViewIsModal
         style={[
-          styles.topBarWrap,
-          isSingleRowHeader && {
-            borderBottomWidth: StyleSheet.hairlineWidth,
-            borderBottomColor: theme.border,
-            marginBottom: isLandscape ? Spacing.one : Spacing.two,
-            paddingBottom: isLandscape ? Spacing.one : Spacing.two,
+          StyleSheet.absoluteFill,
+          styles.root,
+          {
+            backgroundColor: theme.background,
           },
         ]}>
-        <View style={[styles.topBarInner, isSingleRowHeader && styles.topBarWide]}>
-          <View style={styles.topHeaderRow}>
-            <View style={styles.topTitleRow}>
-              <Icon size={18} color={theme.text} strokeWidth={2} />
-              <ThemedText type="default" style={styles.topTitle} numberOfLines={1}>
-                {title}
-              </ThemedText>
-            </View>
-
-            {isSingleRowHeader ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                showsVerticalScrollIndicator={false}
-                style={styles.wideToolsScroll}
-                contentContainerStyle={styles.wideToolsRow}>
-                {toolbar}
-              </ScrollView>
-            ) : null}
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`${title} 닫기`}
-              hitSlop={10}
-              onPress={onClose}
-              style={({ pressed }) => [
-                styles.closeBtn,
-                { backgroundColor: theme.backgroundSelected, opacity: pressed ? 0.7 : 1 },
-              ]}>
-              <X size={18} color={theme.text} strokeWidth={2} />
-            </Pressable>
-          </View>
-
-          {!isSingleRowHeader ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.narrowToolsRow}>
-              {toolbar}
-            </ScrollView>
-          ) : null}
-        </View>
-      </View>
-
-      {/* 본문: 넓은 화면(웹/가로) 2단 콕핏 vs 모바일 세로 */}
-      {isWide ? (
-        <View style={styles.wideBody}>
+        <SafeBlurTargetView
+          ref={blurTargetRef}
+          style={[
+            styles.blurTarget,
+            {
+              paddingTop:
+                insets.top + (isLandscape ? Spacing.one : Platform.OS === 'web' ? 12 : Spacing.two),
+              paddingBottom: insets.bottom + (isLandscape ? Spacing.one : Spacing.two),
+              paddingLeft: insets.left,
+              paddingRight: insets.right,
+            },
+          ]}>
+          <GlassBackdrop />
+          {/* 통일된 상단 바 */}
           <View
             style={[
-              styles.wideLeftPane,
-              leftPaneCardStyle && [
-                styles.wideLeftCard,
-                {
-                  backgroundColor: leftPaneCardStyle.backgroundColor,
-                  borderColor: leftPaneCardStyle.borderColor,
-                },
-              ],
+              styles.topBarWrap,
+              isSingleRowHeader && {
+                borderBottomWidth: StyleSheet.hairlineWidth,
+                borderBottomColor: theme.border,
+                marginBottom: isLandscape ? Spacing.one : Spacing.two,
+                paddingBottom: isLandscape ? Spacing.one : Spacing.two,
+              },
             ]}>
-            {leftPane}
+            <View style={[styles.topBarInner, isSingleRowHeader && styles.topBarWide]}>
+              <View style={styles.topHeaderRow}>
+                <View style={styles.topTitleRow}>
+                  <Icon size={18} color={theme.text} strokeWidth={2} />
+                  <ThemedText type="default" style={styles.topTitle} numberOfLines={1}>
+                    {title}
+                  </ThemedText>
+                </View>
+
+                {isSingleRowHeader ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    showsVerticalScrollIndicator={false}
+                    style={styles.wideToolsScroll}
+                    contentContainerStyle={styles.wideToolsRow}>
+                    {toolbar}
+                  </ScrollView>
+                ) : null}
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${title} 닫기`}
+                  hitSlop={10}
+                  onPress={onClose}
+                  style={({ pressed }) => [
+                    styles.closeBtn,
+                    isGlass && getGlassSurfaceStyle(resolvedScheme, 'pill'),
+                    {
+                      backgroundColor: isGlass
+                        ? theme.backgroundElement
+                        : theme.backgroundSelected,
+                      borderColor: isGlass ? theme.border : 'transparent',
+                      borderWidth: isGlass ? 1 : 0,
+                      opacity: pressed ? 0.7 : 1,
+                    },
+                  ]}>
+                  <X size={18} color={theme.text} strokeWidth={2} />
+                </Pressable>
+              </View>
+
+              {!isSingleRowHeader ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={styles.narrowToolsRow}>
+                  {toolbar}
+                </ScrollView>
+              ) : null}
+            </View>
           </View>
 
-          <ScrollView
-            style={styles.wideRightPane}
-            contentContainerStyle={styles.wideRightContent}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-            showsHorizontalScrollIndicator={false}>
-            {rightPane}
-          </ScrollView>
-        </View>
-      ) : (
-        <ScrollView
-          scrollEnabled={scrollEnabled}
-          contentContainerStyle={styles.portraitContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-          showsHorizontalScrollIndicator={false}>
-          {portraitBody}
-        </ScrollView>
-      )}
+          {/* 본문: 넓은 화면(웹/가로) 2단 콕핏 vs 모바일 세로 */}
+          {isWide ? (
+            <View style={styles.wideBody}>
+              <View
+                style={[
+                  styles.wideLeftPane,
+                  leftPaneCardStyle && [
+                    styles.wideLeftCard,
+                    {
+                      backgroundColor: leftPaneCardStyle.backgroundColor,
+                      borderColor: leftPaneCardStyle.borderColor,
+                    },
+                  ],
+                ]}>
+                {leftPane}
+              </View>
 
-      {overlays}
-      <ConfirmOverlaySlot />
-    </View>
+              <ScrollView
+                style={styles.wideRightPane}
+                contentContainerStyle={styles.wideRightContent}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                showsHorizontalScrollIndicator={false}>
+                {rightPane}
+              </ScrollView>
+            </View>
+          ) : (
+            <ScrollView
+              scrollEnabled={scrollEnabled}
+              contentContainerStyle={styles.portraitContent}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              showsHorizontalScrollIndicator={false}>
+              {portraitBody}
+            </ScrollView>
+          )}
+        </SafeBlurTargetView>
+
+        {overlays}
+        <ConfirmOverlaySlot />
+      </View>
+    </BlurTargetProvider>
   );
 }
 
@@ -198,6 +226,9 @@ const styles = StyleSheet.create({
     flex: 1,
     zIndex: 40,
     elevation: 12,
+  },
+  blurTarget: {
+    flex: 1,
   },
   topBarWrap: {
     width: '100%',

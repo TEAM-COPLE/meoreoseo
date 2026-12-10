@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import { Radius, Spacing } from "@/constants/theme";
-import { useTheme } from "@/hooks/use-theme";
+import { useColorScheme, useTheme } from "@/hooks/use-theme";
 import {
     WEEKDAY_LABELS,
     dayOf,
@@ -10,6 +10,7 @@ import {
     todayISO,
     type YearMonth,
 } from "@/lib/dates";
+import { dotBorderColor, ensureVisibleColor } from "@/lib/tags";
 
 import { MonthSwitcher } from "./month-switcher";
 
@@ -39,6 +40,7 @@ export function MonthCalendar({
   markColors,
 }: Props) {
   const theme = useTheme();
+  const scheme = useColorScheme();
   const today = todayISO();
   const weeks = monthGrid(month);
 
@@ -63,6 +65,12 @@ export function MonthCalendar({
 
             const isSelected = iso === selected;
             const isToday = iso === today;
+            const cellSurface: "light" | "dark" = isSelected
+              ? scheme === "dark"
+                ? "light"
+                : "dark"
+              : scheme;
+            const dotRing = dotBorderColor(cellSurface);
             const dayColors = markColors
               ? (markColors.get(iso) ?? []).slice(0, MAX_DOTS)
               : null;
@@ -103,12 +111,12 @@ export function MonthCalendar({
                               key={color}
                               style={[
                                 styles.colorMark,
-                                // 선택된 날 박스 위에서도 점이 또렷하게 보이도록 테두리를 두른다.
                                 {
-                                  backgroundColor: color,
-                                  borderColor: isSelected
-                                    ? theme.onTint
-                                    : "transparent",
+                                  backgroundColor: ensureVisibleColor(
+                                    color,
+                                    cellSurface,
+                                  ),
+                                  borderColor: dotRing,
                                 },
                               ]}
                             />
@@ -123,10 +131,11 @@ export function MonthCalendar({
                               style={[
                                 styles.colorMark,
                                 {
-                                  backgroundColor: color,
-                                  borderColor: isSelected
-                                    ? theme.onTint
-                                    : "transparent",
+                                  backgroundColor: ensureVisibleColor(
+                                    color,
+                                    cellSurface,
+                                  ),
+                                  borderColor: dotRing,
                                 },
                               ]}
                             />

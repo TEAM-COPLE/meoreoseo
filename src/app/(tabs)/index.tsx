@@ -7,6 +7,7 @@ import {
     CheckCircle2,
     CheckSquare,
     ChevronDown,
+    ChevronLeft,
     ChevronRight,
     Clock,
     CloudSun,
@@ -41,6 +42,13 @@ import {
     type StyleProp,
     type ViewStyle,
 } from "react-native";
+import Animated, {
+    interpolate,
+    Easing as ReanimatedEasing,
+    useAnimatedStyle,
+    useSharedValue,
+    withTiming,
+} from "react-native-reanimated";
 
 import { openCommandPalette } from "@/components/command-palette";
 import { ProgressBar, SubjectDot, useNow } from "@/components/study/common";
@@ -49,13 +57,15 @@ import {
     openSpaceTimerModal,
 } from "@/components/study/study-modal-host";
 import { ThemedText } from "@/components/themed-text";
-import { TodoPriorityBadge } from "@/components/todo-priority";
 import {
     BoardDragController,
     EditableBox,
 } from "@/components/today-board-edit";
+import { TodayWebGrid } from "@/components/today-web-grid";
+import { TodoPriorityBadge } from "@/components/todo-priority";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { getGlassSurfaceStyle } from "@/components/ui/glass-surface";
 import {
     SectionSkeleton,
     StaggeredReveal,
@@ -82,7 +92,11 @@ import {
     useRoutines,
     useToggleRoutineLog,
 } from "@/hooks/use-routines";
-import { useStudyProfile, useStudySessions, useStudySubjects } from "@/hooks/use-study";
+import {
+    useStudyProfile,
+    useStudySessions,
+    useStudySubjects,
+} from "@/hooks/use-study";
 import { useTagColorOf } from "@/hooks/use-tags";
 import { useColorScheme, useTheme, useThemeMode } from "@/hooks/use-theme";
 import { useTodayISO } from "@/hooks/use-today";
@@ -133,6 +147,8 @@ import {
 export default function TodayScreen() {
   const today = useTodayISO();
   const theme = useTheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
+  const glassPill = isGlass ? getGlassSurfaceStyle(resolvedScheme, "pill") : null;
   const queryClient = useQueryClient();
   const { width } = useWindowDimensions();
   const isWideWeb = Platform.OS === "web" && width >= 960;
@@ -140,10 +156,12 @@ export default function TodayScreen() {
     order,
     hidden,
     collapsed,
+    webGrid,
     moveSection,
     setOrder,
     toggleHidden,
     toggleCollapsed,
+    setGridSize,
     resetLayout,
   } = useTodayLayout();
   // "편집"을 누르면 상자 모양은 그대로 두고, 각 상자에 "옮기기" 손잡이와 "숨기기" 버튼이 생긴다.
@@ -289,42 +307,46 @@ export default function TodayScreen() {
       onRefresh={() => queryClient.refetchQueries({ type: "active" })}
       action={
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="통합 검색 및 빠른 추가"
-            onPress={openCommandPalette}
-            style={({ pressed }) => ({
-              width: 32,
-              height: 32,
-              borderRadius: Radius.full,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: theme.backgroundElement,
-              borderWidth: 1,
-              borderColor: theme.border,
-              opacity: pressed ? 0.7 : 1,
-            })}
-          >
-            <Search size={15} color={theme.text} strokeWidth={2} />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="주간 월간 통합 리포트"
-            onPress={() => router.push("/report")}
-            style={({ pressed }) => ({
-              width: 32,
-              height: 32,
-              borderRadius: Radius.full,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: theme.backgroundElement,
-              borderWidth: 1,
-              borderColor: theme.border,
-              opacity: pressed ? 0.7 : 1,
-            })}
-          >
-            <BarChart3 size={15} color={theme.tint} strokeWidth={2} />
-          </Pressable>
+          {!isWideWeb ? (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="통합 검색 및 빠른 추가"
+                onPress={openCommandPalette}
+                style={({ pressed }) => ({
+                  width: 32,
+                  height: 32,
+                  borderRadius: Radius.full,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: theme.backgroundElement,
+                  borderWidth: 1,
+                  borderColor: theme.border,
+                  opacity: pressed ? 0.7 : 1,
+                })}
+              >
+                <Search size={15} color={theme.text} strokeWidth={2} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="주간 월간 통합 리포트"
+                onPress={() => router.push("/report")}
+                style={({ pressed }) => ({
+                  width: 32,
+                  height: 32,
+                  borderRadius: Radius.full,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: theme.backgroundElement,
+                  borderWidth: 1,
+                  borderColor: theme.border,
+                  opacity: pressed ? 0.7 : 1,
+                })}
+              >
+                <BarChart3 size={15} color={theme.tint} strokeWidth={2} />
+              </Pressable>
+            </>
+          ) : null}
           <Button
             label={editingLayout ? "완료" : "편집"}
             variant={editingLayout ? "primary" : "secondary"}
@@ -346,15 +368,20 @@ export default function TodayScreen() {
             }
             style={({ pressed }) => [
               styles.quickPill,
+              glassPill,
               {
-                backgroundColor: "#FFFFFF",
-                borderColor: theme.border,
+                backgroundColor:
+                  glassPill?.backgroundColor ?? theme.backgroundElement,
+                borderColor: glassPill?.borderColor ?? theme.border,
                 opacity: pressed ? 0.75 : 1,
               },
             ]}
           >
-            <Plus size={12} color="#000000" strokeWidth={2.4} />
-            <ThemedText type="smallBold" style={styles.quickPillText}>
+            <Plus size={12} color={theme.text} strokeWidth={2.4} />
+            <ThemedText
+              type="smallBold"
+              style={[styles.quickPillText, { color: theme.text }]}
+            >
               할 일
             </ThemedText>
           </Pressable>
@@ -363,15 +390,20 @@ export default function TodayScreen() {
             onPress={() => router.push("/note/new")}
             style={({ pressed }) => [
               styles.quickPill,
+              glassPill,
               {
-                backgroundColor: "#FFFFFF",
-                borderColor: theme.border,
+                backgroundColor:
+                  glassPill?.backgroundColor ?? theme.backgroundElement,
+                borderColor: glassPill?.borderColor ?? theme.border,
                 opacity: pressed ? 0.75 : 1,
               },
             ]}
           >
-            <Plus size={12} color="#000000" strokeWidth={2.4} />
-            <ThemedText type="smallBold" style={styles.quickPillText}>
+            <Plus size={12} color={theme.text} strokeWidth={2.4} />
+            <ThemedText
+              type="smallBold"
+              style={[styles.quickPillText, { color: theme.text }]}
+            >
               메모
             </ThemedText>
           </Pressable>
@@ -381,43 +413,27 @@ export default function TodayScreen() {
       {editingLayout ? (
         <View style={[styles.editHint, { backgroundColor: theme.tintSoft }]}>
           <ThemedText type="small" themeColor="tint">
-            ↑↓ 버튼으로 순서를 바꾸거나 &quot;옮기기&quot;를 끌어 원하는 자리로
-            놓으세요. 다 됐으면 오른쪽 위 &quot;완료&quot;를 누르세요.
+            {isWideWeb
+              ? '제목 손잡이를 끌어 순서를 바꾸고, 오른쪽·아래·모서리 핸들이나 +/- 버튼으로 가로(2~6칸)·세로(1~4행) 크기를 조절하세요. 다 됐으면 "완료"를 누르세요.'
+              : '↑↓ 버튼으로 순서를 바꾸거나 "옮기기"를 끌어 원하는 자리로 놓으세요. 다 됐으면 오른쪽 위 "완료"를 누르세요.'}
           </ThemedText>
         </View>
       ) : null}
 
-      {isWideWeb && !editingLayout ? (
-        <View style={styles.webDashboard}>
-          {shownOrder[0] === "weather" ? renderBox("weather", 0) : null}
-          {(() => {
-            const offset = shownOrder[0] === "weather" ? 1 : 0;
-            const rest = shownOrder.slice(offset);
-            if (rest.length === 0) return null;
-            const left = rest.filter((_, i) => i % 2 === 0);
-            const right = rest.filter((_, i) => i % 2 === 1);
-            return (
-              <View style={styles.webColumns}>
-                <View style={styles.webColumn}>
-                  {left.map((id, i) => renderBox(id, offset + i * 2))}
-                </View>
-                {right.length > 0 ? (
-                  <View style={styles.webColumn}>
-                    {right.map((id, i) => renderBox(id, offset + i * 2 + 1))}
-                  </View>
-                ) : null}
-              </View>
-            );
-          })()}
-        </View>
+      {isWideWeb ? (
+        <TodayWebGrid
+          shownOrder={shownOrder}
+          hidden={hidden}
+          webGrid={webGrid}
+          editingLayout={editingLayout}
+          onMoveSection={moveSection}
+          onSetOrder={setOrder}
+          onToggleHidden={toggleHidden}
+          onSetGridSize={setGridSize}
+          renderSection={renderSection}
+        />
       ) : (
-        <View
-          style={
-            isWideWeb && editingLayout
-              ? styles.webEditStack
-              : styles.mobileStack
-          }
-        >
+        <View style={styles.mobileStack}>
           {shownOrder.map((id, idx) => renderBox(id, idx))}
         </View>
       )}
@@ -469,6 +485,14 @@ function WeatherSection({
   // 도시 고르는 목록을 펼쳤는지 여부
   const [picking, setPicking] = useState(false);
   const [viewMode, setViewMode] = useState<WeatherViewMode>("simple");
+  const [toggleLayouts, setToggleLayouts] = useState<
+    Partial<Record<WeatherViewMode, { x: number; width: number }>>
+  >({});
+  const [forecastHeight, setForecastHeight] = useState(0);
+  const expandProgress = useSharedValue(0);
+  const pillX = useSharedValue(0);
+  const pillW = useSharedValue(0);
+  const hasAnimatedModeRef = useRef(false);
 
   useEffect(() => {
     let mounted = true;
@@ -476,18 +500,156 @@ function WeatherSection({
       .then((saved) => {
         if (mounted && (saved === "simple" || saved === "detail")) {
           setViewMode(saved);
+          expandProgress.set(saved === "detail" ? 1 : 0);
         }
       })
       .catch(() => {});
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [expandProgress]);
+
+  useEffect(() => {
+    const layout = toggleLayouts[viewMode];
+    if (!layout) return;
+    if (!hasAnimatedModeRef.current) {
+      pillX.set(layout.x);
+      pillW.set(layout.width);
+      return;
+    }
+    pillX.set(
+      withTiming(layout.x, {
+        duration: 220,
+        easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
+      }),
+    );
+    pillW.set(
+      withTiming(layout.width, {
+        duration: 220,
+        easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
+      }),
+    );
+  }, [pillW, pillX, toggleLayouts, viewMode]);
+
+  const hourlyScrollRef = useRef<ScrollViewInstance>(null);
+  const [draggingHourly, setDraggingHourly] = useState(false);
+
+  function getHourlyScrollNode(): HTMLElement | null {
+    const scroller = hourlyScrollRef.current;
+    if (!scroller) return null;
+    const raw: unknown =
+      typeof scroller.getScrollableNode === "function"
+        ? scroller.getScrollableNode()
+        : scroller;
+    return raw && typeof raw === "object" ? (raw as HTMLElement) : null;
+  }
+
+  // 웹 PC 마우스 휠로 시간별 예보를 가로 스크롤할 수 있게 한다.
+  useEffect(() => {
+    if (Platform.OS !== "web" || viewMode !== "detail") return;
+    const node = getHourlyScrollNode();
+    if (!node || typeof node.addEventListener !== "function") return;
+
+    const onWheel = (e: WheelEvent) => {
+      if (node.scrollWidth <= node.clientWidth) return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        node.scrollLeft += e.deltaY;
+        e.preventDefault();
+      }
+    };
+    node.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      node.removeEventListener("wheel", onWheel);
+    };
+  }, [viewMode, weather.data]);
+
+  function scrollHourlyBy(delta: number) {
+    const node = getHourlyScrollNode();
+    if (!node) return;
+    if (typeof node.scrollBy === "function") {
+      node.scrollBy({ left: delta, behavior: "smooth" });
+    } else {
+      node.scrollLeft += delta;
+    }
+  }
+
+  function startHourlyMouseDrag(event: unknown) {
+    if (Platform.OS !== "web" || typeof window === "undefined") return;
+    const e = event as {
+      pointerType?: string;
+      clientX?: number;
+      nativeEvent?: { pointerType?: string; clientX?: number };
+      preventDefault?: () => void;
+    };
+    const pointerType = e.pointerType ?? e.nativeEvent?.pointerType;
+    if (pointerType && pointerType !== "mouse") return;
+    const node = getHourlyScrollNode();
+    if (!node || node.scrollWidth <= node.clientWidth) return;
+
+    e.preventDefault?.();
+    const startX = e.clientX ?? e.nativeEvent?.clientX ?? 0;
+    const startScrollLeft = node.scrollLeft;
+    setDraggingHourly(true);
+
+    const onMove = (moveEvent: PointerEvent) => {
+      node.scrollLeft = startScrollLeft - (moveEvent.clientX - startX);
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      setDraggingHourly(false);
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
 
   function handleChangeViewMode(next: WeatherViewMode) {
+    if (next === viewMode) return;
+    hasAnimatedModeRef.current = true;
     setViewMode(next);
+    expandProgress.set(
+      withTiming(next === "detail" ? 1 : 0, {
+        duration: next === "detail" ? 280 : 220,
+        easing:
+          next === "detail"
+            ? ReanimatedEasing.out(ReanimatedEasing.cubic)
+            : ReanimatedEasing.inOut(ReanimatedEasing.cubic),
+      }),
+    );
     void AsyncStorage.setItem(WEATHER_VIEW_MODE_KEY, next).catch(() => {});
   }
+
+  const togglePillStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: pillX.get() }],
+    width: pillW.get(),
+    opacity: pillW.get() > 0 ? 1 : 0,
+  }));
+
+  const forecastWrapStyle = useAnimatedStyle(() => {
+    const p = expandProgress.get();
+    if (forecastHeight <= 0) {
+      return {
+        height: p > 0 ? undefined : 0,
+        opacity: p,
+      };
+    }
+    return {
+      height: p * forecastHeight,
+      opacity: interpolate(p, [0, 0.35, 1], [0, 0.25, 1]),
+    };
+  });
+
+  const forecastInnerStyle = useAnimatedStyle(() => {
+    const p = expandProgress.get();
+    return {
+      transform: [{ translateY: interpolate(p, [0, 1], [-8, 0]) }],
+    };
+  });
+
+  const hasTogglePill = Boolean(toggleLayouts.simple && toggleLayouts.detail);
 
   const now = weather.data;
   const look = now ? describeWeather(now.code, now.isDay) : null;
@@ -614,6 +776,12 @@ function WeatherSection({
                   : styles.weatherToggleTrackLight,
               ]}
             >
+              {hasTogglePill ? (
+                <Animated.View
+                  pointerEvents="none"
+                  style={[styles.weatherModeSlidingPill, togglePillStyle]}
+                />
+              ) : null}
               {(
                 [
                   { id: "simple", label: "간단" },
@@ -626,10 +794,24 @@ function WeatherSection({
                     key={option.id}
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
+                    onLayout={(e) => {
+                      const { x, width } = e.nativeEvent.layout;
+                      setToggleLayouts((prev) => {
+                        const cur = prev[option.id];
+                        if (
+                          cur &&
+                          Math.abs(cur.x - x) < 0.5 &&
+                          Math.abs(cur.width - width) < 0.5
+                        ) {
+                          return prev;
+                        }
+                        return { ...prev, [option.id]: { x, width } };
+                      });
+                    }}
                     onPress={() => handleChangeViewMode(option.id)}
                     style={({ pressed }) => [
                       styles.weatherModeBtn,
-                      active && styles.weatherModeBtnActive,
+                      !hasTogglePill && active && styles.weatherModeBtnActive,
                       { opacity: pressed ? 0.78 : 1 },
                     ]}
                   >
@@ -653,147 +835,163 @@ function WeatherSection({
             </View>
           </View>
 
-          {viewMode === "detail" && (now.hourly.length > 0 || now.days.length > 1) ? (
-            <View
-              style={[
-                styles.weatherForecastCard,
-                resolvedScheme === "dark"
-                  ? styles.weatherForecastSurfaceDark
-                  : styles.weatherForecastSurfaceLight,
-              ]}
+          {now.hourly.length > 0 || now.days.length > 1 ? (
+            <Animated.View
+              pointerEvents={viewMode === "detail" ? "auto" : "none"}
+              style={[styles.weatherForecastClip, forecastWrapStyle]}
             >
-              {now.hourly.length > 0 ? (
-                <View style={styles.weatherForecastBlock}>
-                  <ThemedText
-                    type="small"
-                    themeColor="textSecondary"
-                    style={[
-                      styles.weatherForecastTitle,
-                      resolvedScheme === "dark" ? styles.weatherSubDark : undefined,
-                    ]}
-                  >
-                    시간별 예보
-                  </ThemedText>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.weatherHourlyList}
-                  >
-                    {now.hourly.map((slot, idx) => {
-                      const prevDate = idx > 0 ? now.hourly[idx - 1].date : now.days[0]?.date;
-                      const isNextDayStart = slot.hour === 0 || (prevDate && slot.date !== prevDate);
-                      const timeText = isNextDayStart ? `내일 ${slot.hour}시` : `${slot.hour}시`;
-                      const rainVal = slot.rainChance ?? 0;
-                      const highRain = rainVal >= 30;
-                      return (
-                        <View key={`${slot.date}-${slot.hour}`} style={styles.weatherHourCol}>
-                          <ThemedText
-                            type="small"
-                            themeColor="textSecondary"
-                            numberOfLines={1}
-                            style={[
-                              styles.weatherHourTime,
-                              resolvedScheme === "dark" ? styles.weatherSubDark : undefined,
-                            ]}
-                          >
-                            {timeText}
-                          </ThemedText>
-                          <View style={styles.weatherHourIconWrap}>
-                            <WeatherIcon
-                              code={slot.code}
-                              isDay={slot.isDay}
-                              size={18}
-                              color={theme.text}
-                              strokeWidth={1.85}
-                            />
-                          </View>
-                          <ThemedText type="smallBold" style={styles.weatherHourTemp}>
-                            {formatTemperature(slot.temperature)}
-                          </ThemedText>
-                          <ThemedText
-                            type="small"
-                            style={[
-                              styles.weatherHourRain,
-                              {
-                                color: highRain
-                                  ? resolvedScheme === "dark"
-                                    ? "#7dd3fc"
-                                    : "#2563eb"
-                                  : resolvedScheme === "dark"
-                                    ? "rgba(255, 255, 255, 0.58)"
-                                    : "rgba(15, 23, 42, 0.42)",
-                              },
-                            ]}
-                          >
-                            {`${rainVal}%`}
-                          </ThemedText>
-                        </View>
-                      );
-                    })}
-                  </ScrollView>
-                </View>
-              ) : null}
-
-              {now.hourly.length > 0 && now.days.length > 1 ? (
+              <Animated.View
+                onLayout={(e) => {
+                  const h = Math.ceil(e.nativeEvent.layout.height);
+                  if (h > 0 && Math.abs(h - forecastHeight) > 1) {
+                    setForecastHeight(h);
+                  }
+                }}
+                style={[
+                  (forecastHeight > 0 || viewMode === "simple") &&
+                    styles.weatherForecastMeasureAbs,
+                  forecastInnerStyle,
+                ]}
+              >
                 <View
                   style={[
-                    styles.weatherForecastDivider,
-                    {
-                      backgroundColor:
-                        resolvedScheme === "dark"
-                          ? "rgba(255, 255, 255, 0.14)"
-                          : "rgba(15, 23, 42, 0.08)",
-                    },
+                    styles.weatherForecastCard,
+                    resolvedScheme === "dark"
+                      ? styles.weatherForecastSurfaceDark
+                      : styles.weatherForecastSurfaceLight,
                   ]}
-                />
-              ) : null}
-
-              {now.days.length > 1 ? (() => {
-                const upcoming = now.days.slice(1, 3);
-                const minAll = Math.min(now.low, ...upcoming.map((d) => d.low));
-                const maxAll = Math.max(now.high, ...upcoming.map((d) => d.high));
-                const span = Math.max(1, maxAll - minAll);
-                return (
-                  <View style={styles.weatherForecastBlock}>
-                    <ThemedText
-                      type="small"
-                      themeColor="textSecondary"
-                      style={[
-                        styles.weatherForecastTitle,
-                        resolvedScheme === "dark" ? styles.weatherSubDark : undefined,
-                      ]}
-                    >
-                      내일 · 모레 예보
-                    </ThemedText>
-                    <View style={styles.weatherDaysList}>
-                      {upcoming.map((day, idx) => {
-                        const dayLabel = idx === 0 ? "내일" : "모레";
-                        const leftPct = Math.max(0, Math.min(100, ((day.low - minAll) / span) * 100));
-                        const widthPct = Math.max(
-                          16,
-                          Math.min(100 - leftPct, ((day.high - day.low) / span) * 100),
-                        );
-                        const dayRainVal = day.rainChance ?? 0;
-                        const dayHighRain = dayRainVal >= 30;
-                        return (
-                          <View key={day.date} style={styles.weatherDayRow}>
-                            <ThemedText type="smallBold" style={styles.weatherDayLabel}>
-                              {dayLabel}
-                            </ThemedText>
-                            <View style={styles.weatherDayIconWrap}>
-                              <WeatherIcon
-                                code={day.code}
-                                isDay
-                                size={17}
-                                color={theme.text}
-                                strokeWidth={1.85}
+                >
+                  {now.hourly.length > 0 ? (
+                    <View style={styles.weatherForecastBlock}>
+                      <View style={styles.weatherHourlyHeader}>
+                        <ThemedText
+                          type="small"
+                          themeColor="textSecondary"
+                          style={[
+                            styles.weatherForecastTitle,
+                            resolvedScheme === "dark"
+                              ? styles.weatherSubDark
+                              : undefined,
+                          ]}
+                        >
+                          시간별 예보
+                        </ThemedText>
+                        {Platform.OS === "web" ? (
+                          <View style={styles.weatherHourlyNav}>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel="이전 시간 보기"
+                              hitSlop={6}
+                              onPress={() => scrollHourlyBy(-180)}
+                              style={({ pressed }) => [
+                                styles.weatherHourlyNavBtn,
+                                {
+                                  borderColor: theme.border,
+                                  opacity: pressed ? 0.6 : 0.85,
+                                },
+                              ]}
+                            >
+                              <ChevronLeft
+                                size={13}
+                                color={theme.textSecondary}
+                                strokeWidth={2.2}
                               />
+                            </Pressable>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel="다음 시간 보기"
+                              hitSlop={6}
+                              onPress={() => scrollHourlyBy(180)}
+                              style={({ pressed }) => [
+                                styles.weatherHourlyNavBtn,
+                                {
+                                  borderColor: theme.border,
+                                  opacity: pressed ? 0.6 : 0.85,
+                                },
+                              ]}
+                            >
+                              <ChevronRight
+                                size={13}
+                                color={theme.textSecondary}
+                                strokeWidth={2.2}
+                              />
+                            </Pressable>
+                          </View>
+                        ) : null}
+                      </View>
+                      <View
+                        {...(Platform.OS === "web"
+                          ? ({
+                              onPointerDown: startHourlyMouseDrag,
+                            } as Record<string, unknown>)
+                          : null)}
+                        style={
+                          Platform.OS === "web"
+                            ? [
+                                styles.weatherHourlyDragWrap,
+                                draggingHourly && styles.weatherHourlyDragging,
+                              ]
+                            : undefined
+                        }
+                      >
+                        <ScrollView
+                          ref={hourlyScrollRef}
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          contentContainerStyle={styles.weatherHourlyList}
+                        >
+                        {now.hourly.map((slot, idx) => {
+                          const prevDate =
+                            idx > 0
+                              ? now.hourly[idx - 1].date
+                              : now.days[0]?.date;
+                          const isNextDayStart =
+                            slot.hour === 0 ||
+                            (prevDate && slot.date !== prevDate);
+                          const timeText = isNextDayStart
+                            ? `내일 ${slot.hour}시`
+                            : `${slot.hour}시`;
+                          const rainVal = slot.rainChance ?? 0;
+                          const highRain = rainVal >= 30;
+                          return (
+                            <View
+                              key={`${slot.date}-${slot.hour}`}
+                              style={styles.weatherHourCol}
+                            >
+                              <ThemedText
+                                type="small"
+                                themeColor="textSecondary"
+                                numberOfLines={1}
+                                style={[
+                                  styles.weatherHourTime,
+                                  resolvedScheme === "dark"
+                                    ? styles.weatherSubDark
+                                    : undefined,
+                                ]}
+                              >
+                                {timeText}
+                              </ThemedText>
+                              <View style={styles.weatherHourIconWrap}>
+                                <WeatherIcon
+                                  code={slot.code}
+                                  isDay={slot.isDay}
+                                  size={18}
+                                  color={theme.text}
+                                  strokeWidth={1.85}
+                                />
+                              </View>
+                              <ThemedText
+                                type="smallBold"
+                                style={styles.weatherHourTemp}
+                              >
+                                {formatTemperature(slot.temperature)}
+                              </ThemedText>
                               <ThemedText
                                 type="small"
                                 style={[
-                                  styles.weatherDayRain,
+                                  styles.weatherHourRain,
                                   {
-                                    color: dayHighRain
+                                    color: highRain
                                       ? resolvedScheme === "dark"
                                         ? "#7dd3fc"
                                         : "#2563eb"
@@ -803,55 +1001,168 @@ function WeatherSection({
                                   },
                                 ]}
                               >
-                                {`${dayRainVal}%`}
+                                {`${rainVal}%`}
                               </ThemedText>
                             </View>
-                            <View style={styles.weatherRangeWrap}>
-                              <ThemedText
-                                type="small"
-                                themeColor="textSecondary"
-                                style={[
-                                  styles.weatherDayLow,
-                                  resolvedScheme === "dark" ? styles.weatherSubDark : undefined,
-                                ]}
-                              >
-                                {formatTemperature(day.low)}
-                              </ThemedText>
-                              <View
-                                style={[
-                                  styles.weatherRangeTrack,
-                                  {
-                                    backgroundColor:
-                                      resolvedScheme === "dark"
-                                        ? "rgba(255, 255, 255, 0.14)"
-                                        : "rgba(15, 23, 42, 0.10)",
-                                  },
-                                ]}
-                              >
-                                <View
-                                  style={[
-                                    styles.weatherRangeFill,
-                                    {
-                                      left: `${leftPct}%`,
-                                      width: `${widthPct}%`,
-                                      backgroundColor:
-                                        resolvedScheme === "dark" ? "#fbbf24" : "#f59e0b",
-                                    },
-                                  ]}
-                                />
-                              </View>
-                              <ThemedText type="smallBold" style={styles.weatherDayHigh}>
-                                {formatTemperature(day.high)}
-                              </ThemedText>
+                          );
+                        })}
+                      </ScrollView>
+                      </View>
+                    </View>
+                  ) : null}
+
+                  {now.hourly.length > 0 && now.days.length > 1 ? (
+                    <View
+                      style={[
+                        styles.weatherForecastDivider,
+                        {
+                          backgroundColor:
+                            resolvedScheme === "dark"
+                              ? "rgba(255, 255, 255, 0.14)"
+                              : "rgba(15, 23, 42, 0.08)",
+                        },
+                      ]}
+                    />
+                  ) : null}
+
+                  {now.days.length > 1
+                    ? (() => {
+                        const upcoming = now.days.slice(1, 3);
+                        const minAll = Math.min(
+                          now.low,
+                          ...upcoming.map((d) => d.low),
+                        );
+                        const maxAll = Math.max(
+                          now.high,
+                          ...upcoming.map((d) => d.high),
+                        );
+                        const span = Math.max(1, maxAll - minAll);
+                        return (
+                          <View style={styles.weatherForecastBlock}>
+                            <ThemedText
+                              type="small"
+                              themeColor="textSecondary"
+                              style={[
+                                styles.weatherForecastTitle,
+                                resolvedScheme === "dark"
+                                  ? styles.weatherSubDark
+                                  : undefined,
+                              ]}
+                            >
+                              내일 · 모레 예보
+                            </ThemedText>
+                            <View style={styles.weatherDaysList}>
+                              {upcoming.map((day, idx) => {
+                                const dayLabel = idx === 0 ? "내일" : "모레";
+                                const leftPct = Math.max(
+                                  0,
+                                  Math.min(
+                                    100,
+                                    ((day.low - minAll) / span) * 100,
+                                  ),
+                                );
+                                const widthPct = Math.max(
+                                  16,
+                                  Math.min(
+                                    100 - leftPct,
+                                    ((day.high - day.low) / span) * 100,
+                                  ),
+                                );
+                                const dayRainVal = day.rainChance ?? 0;
+                                const dayHighRain = dayRainVal >= 30;
+                                return (
+                                  <View
+                                    key={day.date}
+                                    style={styles.weatherDayRow}
+                                  >
+                                    <ThemedText
+                                      type="smallBold"
+                                      style={styles.weatherDayLabel}
+                                    >
+                                      {dayLabel}
+                                    </ThemedText>
+                                    <View style={styles.weatherDayIconWrap}>
+                                      <WeatherIcon
+                                        code={day.code}
+                                        isDay
+                                        size={17}
+                                        color={theme.text}
+                                        strokeWidth={1.85}
+                                      />
+                                      <ThemedText
+                                        type="small"
+                                        style={[
+                                          styles.weatherDayRain,
+                                          {
+                                            color: dayHighRain
+                                              ? resolvedScheme === "dark"
+                                                ? "#7dd3fc"
+                                                : "#2563eb"
+                                              : resolvedScheme === "dark"
+                                                ? "rgba(255, 255, 255, 0.58)"
+                                                : "rgba(15, 23, 42, 0.42)",
+                                          },
+                                        ]}
+                                      >
+                                        {`${dayRainVal}%`}
+                                      </ThemedText>
+                                    </View>
+                                    <View style={styles.weatherRangeWrap}>
+                                      <ThemedText
+                                        type="small"
+                                        themeColor="textSecondary"
+                                        style={[
+                                          styles.weatherDayLow,
+                                          resolvedScheme === "dark"
+                                            ? styles.weatherSubDark
+                                            : undefined,
+                                        ]}
+                                      >
+                                        {formatTemperature(day.low)}
+                                      </ThemedText>
+                                      <View
+                                        style={[
+                                          styles.weatherRangeTrack,
+                                          {
+                                            backgroundColor:
+                                              resolvedScheme === "dark"
+                                                ? "rgba(255, 255, 255, 0.14)"
+                                                : "rgba(15, 23, 42, 0.10)",
+                                          },
+                                        ]}
+                                      >
+                                        <View
+                                          style={[
+                                            styles.weatherRangeFill,
+                                            {
+                                              left: `${leftPct}%`,
+                                              width: `${widthPct}%`,
+                                              backgroundColor:
+                                                resolvedScheme === "dark"
+                                                  ? "#fbbf24"
+                                                  : "#f59e0b",
+                                            },
+                                          ]}
+                                        />
+                                      </View>
+                                      <ThemedText
+                                        type="smallBold"
+                                        style={styles.weatherDayHigh}
+                                      >
+                                        {formatTemperature(day.high)}
+                                      </ThemedText>
+                                    </View>
+                                  </View>
+                                );
+                              })}
                             </View>
                           </View>
                         );
-                      })}
-                    </View>
-                  </View>
-                );
-              })() : null}
-            </View>
+                      })()
+                    : null}
+                </View>
+              </Animated.View>
+            </Animated.View>
           ) : null}
         </>
       ) : null}
@@ -1051,7 +1362,9 @@ function EventSection({
               styles.eventDot,
               {
                 backgroundColor:
-                  (event.color && isHexColor(event.color) ? event.color : null) ??
+                  (event.color && isHexColor(event.color)
+                    ? event.color
+                    : null) ??
                   tagColorOf(event.tag_id) ??
                   theme.tint,
               },
@@ -1277,6 +1590,8 @@ function RoutineSection({
   onToggleCollapse: () => void;
 }) {
   const theme = useTheme();
+  const { resolvedScheme } = useThemeMode();
+  const isLight = resolvedScheme === "light";
   const routines = useRoutines();
   const logs = useRoutineLogs();
   const toggle = useToggleRoutineLog();
@@ -1340,15 +1655,28 @@ function RoutineSection({
 
       {ready && (now || next) ? (
         <View
-          style={[styles.routineNowBox, { backgroundColor: theme.tintSoft }]}
+          style={[
+            styles.routineNowBox,
+            { backgroundColor: now ? theme.tint : theme.tintSoft },
+          ]}
         >
           {now ? (
-            <ThemedText type="smallBold" themeColor="tint">
+            <ThemedText type="smallBold" themeColor="onTint">
               지금 · {routineTimeLabel(now)} {now.title}
             </ThemedText>
           ) : null}
           {next ? (
-            <ThemedText type="small" themeColor="textSecondary">
+            <ThemedText
+              type="small"
+              themeColor={now ? undefined : "textSecondary"}
+              style={
+                now
+                  ? isLight
+                    ? styles.routineNowNextOnDark
+                    : styles.routineNowNextOnLight
+                  : undefined
+              }
+            >
               다음 · {routineTimeLabel(next)} {next.title} (
               {minutesUntilLabel(routineMinutes(next) - nowMinutes)})
             </ThemedText>
@@ -1356,8 +1684,9 @@ function RoutineSection({
         </View>
       ) : null}
 
-      {ready
-        ? items.map((routine, idx) => {
+      {ready && items.length > 0 ? (
+        <View style={styles.routineList}>
+          {items.map((routine, idx) => {
             const done = isDone(routine.id);
             const badge =
               routine.id === now?.id
@@ -1369,11 +1698,10 @@ function RoutineSection({
               <View
                 key={routine.id}
                 style={[
-                  styles.row,
+                  styles.routineRow,
                   idx > 0 && {
                     borderTopWidth: StyleSheet.hairlineWidth,
                     borderTopColor: theme.border,
-                    paddingTop: Spacing.two,
                   },
                 ]}
               >
@@ -1425,12 +1753,15 @@ function RoutineSection({
                   <View
                     style={[
                       styles.streakBadge,
-                      { backgroundColor: theme.tintSoft },
+                      {
+                        backgroundColor:
+                          badge === "지금" ? theme.tint : theme.tintSoft,
+                      },
                     ]}
                   >
                     <ThemedText
                       type="smallBold"
-                      themeColor="tint"
+                      themeColor={badge === "지금" ? "onTint" : "tint"}
                       style={styles.streakBadgeText}
                     >
                       {badge}
@@ -1439,8 +1770,9 @@ function RoutineSection({
                 ) : null}
               </View>
             );
-          })
-        : null}
+          })}
+        </View>
+      ) : null}
 
       {toggle.error ? <SaveError /> : null}
     </Section>
@@ -1460,6 +1792,8 @@ function StudySection({
 }) {
   const theme = useTheme();
   const scheme = useColorScheme();
+  const { isGlass } = useThemeMode();
+  const glassPill = isGlass ? getGlassSurfaceStyle(scheme, "pill") : null;
   const { userId } = useAuth();
   const timer = useStudyTimer();
   const profile = useStudyProfile();
@@ -1495,9 +1829,21 @@ function StudySection({
     ? (subjectById.get(activeSubjectId) ?? null)
     : null;
   const needsSubject = !running && !activeSubject;
+  const lightUnassigned = scheme === "light" && needsSubject;
   const subjectColor = activeSubject
     ? tagColorValue(activeSubject.color, scheme)
     : theme.tint;
+  const studyStartBg = running
+    ? theme.backgroundSelected
+    : lightUnassigned
+      ? "#F8F9FB"
+      : subjectColor;
+  const studyStartBorder = lightUnassigned ? "#E2E5EC" : subjectColor;
+  const studyStartFg = running
+    ? subjectColor
+    : lightUnassigned
+      ? "#9AA0AE"
+      : theme.onTint;
 
   async function toggleTimer() {
     if (!userId || busy) return;
@@ -1598,12 +1944,11 @@ function StudySection({
             style={({ pressed }) => [
               styles.studyToggleBtn,
               {
-                backgroundColor: running
-                  ? theme.backgroundSelected
-                  : subjectColor,
-                borderColor: subjectColor,
-                opacity:
-                  busy || !timer.loaded || needsSubject
+                backgroundColor: studyStartBg,
+                borderColor: studyStartBorder,
+                opacity: lightUnassigned
+                  ? 1
+                  : busy || !timer.loaded || needsSubject
                     ? 0.45
                     : pressed
                       ? 0.8
@@ -1621,15 +1966,12 @@ function StudySection({
             ) : (
               <Play
                 size={15}
-                color={theme.background}
-                fill={theme.background}
+                color={studyStartFg}
+                fill={studyStartFg}
                 strokeWidth={2}
               />
             )}
-            <ThemedText
-              type="smallBold"
-              style={{ color: running ? subjectColor : theme.background }}
-            >
+            <ThemedText type="smallBold" style={{ color: studyStartFg }}>
               {running ? "멈춤" : "시작"}
             </ThemedText>
           </Pressable>
@@ -1647,15 +1989,16 @@ function StudySection({
             onPress={() => openFlightTimerModal(activeSubjectId)}
             style={({ pressed }) => [
               styles.studyThemeBtn,
+              glassPill,
               {
                 backgroundColor:
                   running && (running.mode ?? "normal") === "flight"
                     ? theme.tintSoft
-                    : theme.backgroundSelected,
+                    : (glassPill?.backgroundColor ?? theme.backgroundSelected),
                 borderColor:
                   running && (running.mode ?? "normal") === "flight"
                     ? theme.tint
-                    : theme.border,
+                    : (glassPill?.borderColor ?? theme.border),
                 opacity:
                   !timer.loaded ||
                   needsSubject ||
@@ -1700,15 +2043,16 @@ function StudySection({
             onPress={() => openSpaceTimerModal(activeSubjectId)}
             style={({ pressed }) => [
               styles.studyThemeBtn,
+              glassPill,
               {
                 backgroundColor:
                   running && (running.mode ?? "normal") === "space"
                     ? theme.tintSoft
-                    : theme.backgroundSelected,
+                    : (glassPill?.backgroundColor ?? theme.backgroundSelected),
                 borderColor:
                   running && (running.mode ?? "normal") === "space"
                     ? theme.tint
-                    : theme.border,
+                    : (glassPill?.borderColor ?? theme.border),
                 opacity:
                   !timer.loaded ||
                   needsSubject ||
@@ -1759,11 +2103,15 @@ function StudySection({
                   onPress={() => pickSubject(subject)}
                   style={({ pressed }) => [
                     styles.studyChip,
+                    glassPill,
                     {
-                      borderColor: selected ? color : theme.border,
+                      borderColor: selected
+                        ? color
+                        : (glassPill?.borderColor ?? theme.border),
                       backgroundColor: selected
                         ? `${color}22`
-                        : theme.background,
+                        : (glassPill?.backgroundColor ??
+                          theme.backgroundSelected),
                       opacity: pressed ? 0.75 : 1,
                     },
                   ]}
@@ -1819,87 +2167,107 @@ function Section({
   onLink: () => void;
 }>) {
   const theme = useTheme();
+  const { width } = useWindowDimensions();
+  const isWideWeb = Platform.OS === "web" && width >= 960;
+  const { resolvedScheme, isGlass } = useThemeMode();
+  const glassPill = isGlass ? getGlassSurfaceStyle(resolvedScheme, "pill") : null;
   return (
     <StaggeredReveal index={index}>
-      <Card highlight={highlight} style={cardStyle}>
+      <Card
+        highlight={highlight}
+        style={[isWideWeb && styles.webCardFill, cardStyle]}
+      >
         {backdrop ? (
-          <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backdropClip]}>
+          <View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              styles.backdropClip,
+              { borderRadius: isGlass ? 21 : 15 },
+            ]}
+          >
             {backdrop}
           </View>
         ) : null}
         <View style={styles.sectionForeground}>
-        <View style={styles.sectionHeader}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${title} ${collapsed ? "펼치기" : "접기"}`}
-            onPress={onToggleCollapse}
-            style={styles.sectionTitlePress}
-          >
-            {Icon ? (
-              <Icon size={16} color={theme.textSecondary} strokeWidth={1.9} />
-            ) : null}
-            <ThemedText
-              accessibilityRole="header"
-              type="default"
-              numberOfLines={1}
-              style={styles.sectionTitle}
-            >
-              {title}
-            </ThemedText>
-            {onToggleCollapse ? (
-              collapsed ? (
-                <ChevronRight
-                  size={15}
-                  color={theme.textSecondary}
-                  strokeWidth={2}
-                />
-              ) : (
-                <ChevronDown
-                  size={15}
-                  color={theme.textSecondary}
-                  strokeWidth={2}
-                />
-              )
-            ) : null}
-          </Pressable>
-          <View style={styles.sectionHeaderActions}>
-            {onQuickAdd ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${title} 빠르게 추가`}
-                hitSlop={8}
-                onPress={onQuickAdd}
-                style={({ pressed }) => [
-                  styles.sectionAddBtn,
-                  {
-                    backgroundColor: theme.background,
-                    borderColor: theme.border,
-                    borderWidth: 1,
-                    opacity: pressed ? 0.7 : 1,
-                  },
-                ]}
-              >
-                <Plus size={14} color={theme.text} strokeWidth={2.2} />
-              </Pressable>
-            ) : null}
+          <View style={styles.sectionHeader}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`${title} ${linkLabel}`}
-              hitSlop={10}
-              onPress={onLink}
-              style={({ pressed }) => [
-                styles.sectionLinkBtn,
-                pressed && styles.pressed,
-              ]}
+              accessibilityLabel={`${title} ${collapsed ? "펼치기" : "접기"}`}
+              onPress={onToggleCollapse}
+              style={styles.sectionTitlePress}
             >
-              <ThemedText type="smallBold" themeColor="tint" numberOfLines={1}>
-                {linkLabel}
+              {Icon ? (
+                <Icon size={16} color={theme.textSecondary} strokeWidth={1.9} />
+              ) : null}
+              <ThemedText
+                accessibilityRole="header"
+                type="default"
+                numberOfLines={1}
+                style={styles.sectionTitle}
+              >
+                {title}
               </ThemedText>
-              <ChevronRight size={14} color={theme.tint} strokeWidth={2.2} />
+              {onToggleCollapse ? (
+                collapsed ? (
+                  <ChevronRight
+                    size={15}
+                    color={theme.textSecondary}
+                    strokeWidth={2}
+                  />
+                ) : (
+                  <ChevronDown
+                    size={15}
+                    color={theme.textSecondary}
+                    strokeWidth={2}
+                  />
+                )
+              ) : null}
             </Pressable>
+            <View style={styles.sectionHeaderActions}>
+              {onQuickAdd ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${title} 빠르게 추가`}
+                  hitSlop={8}
+                  onPress={onQuickAdd}
+                  style={({ pressed }) => [
+                    styles.sectionAddBtn,
+                    Platform.OS !== "web" && glassPill,
+                    {
+                      backgroundColor:
+                        glassPill?.backgroundColor ?? theme.backgroundSelected,
+                      borderColor: glassPill?.borderColor ?? theme.border,
+                      borderWidth: 1,
+                      opacity: pressed ? 0.7 : 1,
+                    },
+                  ]}
+                >
+                  <Plus size={14} color={theme.text} strokeWidth={2.2} />
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${title} ${linkLabel}`}
+                hitSlop={10}
+                onPress={onLink}
+                style={({ pressed }) => [
+                  styles.sectionLinkBtn,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <ThemedText
+                  type="smallBold"
+                  themeColor="tint"
+                  numberOfLines={1}
+                >
+                  {linkLabel}
+                </ThemedText>
+                <ChevronRight size={14} color={theme.tint} strokeWidth={2.2} />
+              </Pressable>
+            </View>
           </View>
-        </View>
-        {!collapsed ? children : null}
+          {!collapsed ? children : null}
         </View>
       </Card>
     </StaggeredReveal>
@@ -1951,7 +2319,7 @@ function SaveError() {
 
 const styles = StyleSheet.create({
   backdropClip: {
-    borderRadius: Radius.large - 1,
+    borderRadius: 15,
     overflow: "hidden",
   },
   sectionForeground: {
@@ -2013,6 +2381,16 @@ const styles = StyleSheet.create({
     borderRadius: Radius.full,
     flexShrink: 0,
   },
+  routineList: {
+    gap: 0,
+  },
+  routineRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.three,
+    minHeight: 44,
+    paddingVertical: Spacing.two,
+  },
   routineTime: {
     minWidth: 44,
     fontVariant: ["tabular-nums"],
@@ -2022,6 +2400,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
     gap: Spacing.half,
+  },
+  routineNowNextOnDark: {
+    color: "rgba(255, 255, 255, 0.72)",
+  },
+  routineNowNextOnLight: {
+    color: "rgba(17, 19, 24, 0.68)",
   },
   routineTitleRow: {
     flexDirection: "row",
@@ -2084,6 +2468,15 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255, 255, 255, 0.14)",
     borderColor: "rgba(255, 255, 255, 0.12)",
   },
+  weatherForecastClip: {
+    overflow: "hidden",
+  },
+  weatherForecastMeasureAbs: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+  },
   weatherForecastCard: {
     marginTop: 2,
     borderRadius: Radius.large,
@@ -2104,6 +2497,32 @@ const styles = StyleSheet.create({
     height: StyleSheet.hairlineWidth,
     width: "100%",
   },
+  weatherHourlyHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: Spacing.two,
+  },
+  weatherHourlyNav: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  weatherHourlyNavBtn: {
+    width: 22,
+    height: 22,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  weatherHourlyDragWrap: {
+    cursor: "grab",
+    userSelect: "none",
+  } as unknown as ViewStyle,
+  weatherHourlyDragging: {
+    cursor: "grabbing",
+  } as unknown as ViewStyle,
   weatherHourlyList: {
     flexDirection: "row",
     flexGrow: 1,
@@ -2203,12 +2622,21 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   weatherModeToggle: {
+    position: "relative",
     flexDirection: "row",
     alignItems: "center",
     padding: 3,
     borderRadius: Radius.full,
     borderWidth: StyleSheet.hairlineWidth,
     gap: 2,
+  },
+  weatherModeSlidingPill: {
+    position: "absolute",
+    top: 3,
+    bottom: 3,
+    left: 0,
+    borderRadius: Radius.full,
+    backgroundColor: "#FFFFFF",
   },
   weatherModeBtn: {
     paddingHorizontal: 11,
@@ -2249,24 +2677,8 @@ const styles = StyleSheet.create({
   quickPillText: {
     color: "#000000",
   },
-  webDashboard: {
-    gap: Spacing.three,
-  },
-  webColumns: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: Spacing.three,
-  },
-  webColumn: {
+  webCardFill: {
     flex: 1,
-    minWidth: 0,
-    gap: Spacing.three,
-  },
-  webEditStack: {
-    width: "100%",
-    maxWidth: 720,
-    alignSelf: "center",
-    gap: Spacing.three,
   },
   mobileStack: {
     gap: Spacing.three,

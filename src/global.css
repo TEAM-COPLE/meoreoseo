@@ -23,6 +23,14 @@ body {
   font-family: var(--font-display);
 }
 
+/* 브라우저 기본 사각형 포커스 테두리 제거 (커스텀 입력창·검색바 디자인 유지) */
+input:focus,
+textarea:focus,
+select:focus,
+[contenteditable]:focus {
+  outline: none;
+}
+
 /* 웹(데스크톱/모바일 브라우저) 전용 얇고 둥근 플로팅 스크롤바 */
 * {
   scrollbar-width: thin;
@@ -62,4 +70,36 @@ body {
 
 *::-webkit-scrollbar-corner {
   background: transparent;
+}
+
+/* 웹 화면 전환 애니메이션 (종료 후 transform/opacity 잔여 없음) */
+@keyframes meoreoseo-page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes meoreoseo-page-enter-glass {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes meoreoseo-page-enter {
+    from { opacity: 1; transform: none; }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes meoreoseo-page-enter-glass {
+    from { opacity: 1; }
+    to { opacity: 1; }
+  }
 }

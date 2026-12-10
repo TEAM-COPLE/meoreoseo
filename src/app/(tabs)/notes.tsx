@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { Edit3, Pin, Search } from 'lucide-react-native';
 import { useDeferredValue, useMemo, useRef, useState } from 'react';
-import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
@@ -253,6 +253,8 @@ const styles = StyleSheet.create({
   },
   splitRight: {
     flex: 1,
+    minWidth: 0,
+    ...(Platform.OS === 'web' ? ({ position: 'sticky', top: 24 } as unknown as ViewStyle) : null),
   },
   previewCard: {
     minHeight: 380,

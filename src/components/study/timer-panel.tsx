@@ -9,7 +9,7 @@ import {
   X,
 } from "lucide-react-native";
 import { useMemo, useState } from "react";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import { Button } from "@/components/ui/button";
@@ -80,6 +80,8 @@ export function StudyTimerPanel({
 }) {
   const theme = useTheme();
   const scheme = useColorScheme();
+  const { width } = useWindowDimensions();
+  const isWideWeb = Platform.OS === "web" && width >= 960;
   const { userId } = useAuth();
   const timer = useStudyTimer();
   const today = useTodayISO();
@@ -239,6 +241,21 @@ export function StudyTimerPanel({
     ? tagColorValue(activeSubject.color, scheme)
     : theme.tint;
 
+  const lightUnassigned = scheme === "light" && needsSubject;
+  const startBtnBg =
+    running && !isPaused
+      ? theme.backgroundSelected
+      : lightUnassigned
+        ? "#F8F9FB"
+        : subjectColor;
+  const startBtnBorder = lightUnassigned ? "#E2E5EC" : subjectColor;
+  const startBtnFg =
+    running && !isPaused
+      ? subjectColor
+      : lightUnassigned
+        ? "#9AA0AE"
+        : theme.onTint;
+
   return (
     <>
       {timer.notice ? (
@@ -255,8 +272,10 @@ export function StudyTimerPanel({
         </Pressable>
       ) : null}
 
-      <Card>
-        <View style={styles.center}>
+      <View style={isWideWeb ? styles.webSplit : styles.stackCol}>
+        <View style={isWideWeb ? styles.webLeftCol : styles.stackCol}>
+          <Card>
+            <View style={styles.center}>
           <ThemedText type="small" themeColor="textSecondary">
             오늘 공부한 시간
           </ThemedText>
@@ -285,10 +304,14 @@ export function StudyTimerPanel({
               style={styles.statusText}
             >
               {subjectList.length === 0
-                ? "아래에서 과목을 추가하고 선택해 주세요"
+                ? isWideWeb
+                  ? "오른쪽에서 과목을 추가하고 선택해 주세요"
+                  : "아래에서 과목을 추가하고 선택해 주세요"
                 : activeSubject
                   ? `${activeSubject.name} 과목으로 시작할 준비가 됐어요`
-                  : "아래에서 공부할 과목을 선택해 주세요"}
+                  : isWideWeb
+                    ? "오른쪽에서 공부할 과목을 선택해 주세요"
+                    : "아래에서 공부할 과목을 선택해 주세요"}
             </ThemedText>
           )}
 
@@ -312,13 +335,11 @@ export function StudyTimerPanel({
             style={({ pressed }) => [
               styles.bigButton,
               {
-                backgroundColor:
-                  running && !isPaused
-                    ? theme.backgroundSelected
-                    : subjectColor,
-                borderColor: subjectColor,
-                opacity:
-                  busy || !timer.loaded || isNormalLocked || needsSubject
+                backgroundColor: startBtnBg,
+                borderColor: startBtnBorder,
+                opacity: lightUnassigned
+                  ? 1
+                  : busy || !timer.loaded || isNormalLocked || needsSubject
                     ? 0.45
                     : pressed
                       ? 0.85
@@ -337,8 +358,8 @@ export function StudyTimerPanel({
               ) : (
                 <Play
                   size={22}
-                  color={theme.background}
-                  fill={theme.background}
+                  color={startBtnFg}
+                  fill={startBtnFg}
                   strokeWidth={2}
                 />
               )}
@@ -346,8 +367,7 @@ export function StudyTimerPanel({
                 style={[
                   styles.bigButtonText,
                   {
-                    color:
-                      running && !isPaused ? subjectColor : theme.background,
+                    color: startBtnFg,
                   },
                 ]}
               >
@@ -469,9 +489,11 @@ export function StudyTimerPanel({
           </ThemedText>
         ) : null}
       </Card>
+        </View>
 
-      <Card>
-        <View style={styles.headerRow}>
+        <View style={isWideWeb ? styles.webRightCol : styles.stackCol}>
+          <Card>
+            <View style={styles.headerRow}>
           <ThemedText type="smallBold">과목</ThemedText>
           <Button
             label="과목"
@@ -619,42 +641,55 @@ export function StudyTimerPanel({
         </Card>
       ) : null}
 
-      <Card>
-        <Segmented
-          label="타이머 진동 알림"
-          options={VIBRATION_OPTIONS}
-          value={vibrationOn ? "on" : "off"}
-          onChange={(next) => {
-            const enable = next === "on";
-            setVibrationOn(enable);
-            if (enable) vibrateTimer("start");
-          }}
-        />
-        <ThemedText type="small" themeColor="textSecondary">
-          타이머 시작·멈춤, 뽀모도로 단계 전환, 비행·우주선 도착 시 진동으로
-          알려줘요.
-        </ThemedText>
-      </Card>
+      {Platform.OS !== "web" ? (
+        <>
+          <Card>
+            <Segmented
+              label="타이머 진동 알림"
+              options={VIBRATION_OPTIONS}
+              value={vibrationOn ? "on" : "off"}
+              onChange={(next) => {
+                const enable = next === "on";
+                setVibrationOn(enable);
+                if (enable) vibrateTimer("start");
+              }}
+            />
+            <ThemedText type="small" themeColor="textSecondary">
+              타이머 시작·멈춤, 뽀모도로 단계 전환, 비행·우주선 도착 시 진동으로
+              알려줘요.
+            </ThemedText>
+          </Card>
 
-      <Card>
-        <Segmented
-          label="타이머를 켠 채 다른 앱으로 나가면"
-          options={LEAVE_OPTIONS}
-          value={timer.pauseOnLeave ? "on" : "off"}
-          onChange={(next) => setPauseOnLeave(next === "on")}
-        />
-        <ThemedText type="small" themeColor="textSecondary">
-          {timer.pauseOnLeave
-            ? "다른 앱으로 나가면 그때까지만 기록하고 멈춰요. 타이머가 도는 동안에는 화면이 꺼지지 않아요."
-            : "다른 앱을 써도 타이머가 계속 돌아요. 최대 12시간까지 기록돼요."}
-        </ThemedText>
-        {timer.pendingCount > 0 ? (
+          <Card>
+            <Segmented
+              label="타이머를 켠 채 다른 앱으로 나가면"
+              options={LEAVE_OPTIONS}
+              value={timer.pauseOnLeave ? "on" : "off"}
+              onChange={(next) => setPauseOnLeave(next === "on")}
+            />
+            <ThemedText type="small" themeColor="textSecondary">
+              {timer.pauseOnLeave
+                ? "다른 앱으로 나가면 그때까지만 기록하고 멈춰요. 타이머가 도는 동안에는 화면이 꺼지지 않아요."
+                : "다른 앱을 써도 타이머가 계속 돌아요. 최대 12시간까지 기록돼요."}
+            </ThemedText>
+            {timer.pendingCount > 0 ? (
+              <ThemedText type="small" themeColor="accentWarm">
+                인터넷 연결을 기다리는 기록이 {timer.pendingCount}개 있어요.
+                연결되면 자동으로 저장돼요.
+              </ThemedText>
+            ) : null}
+          </Card>
+        </>
+      ) : timer.pendingCount > 0 ? (
+        <Card>
           <ThemedText type="small" themeColor="accentWarm">
             인터넷 연결을 기다리는 기록이 {timer.pendingCount}개 있어요.
             연결되면 자동으로 저장돼요.
           </ThemedText>
-        ) : null}
-      </Card>
+        </Card>
+      ) : null}
+        </View>
+      </View>
 
       {editing ? (
         <StudySubjectForm
@@ -669,6 +704,24 @@ export function StudyTimerPanel({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  stackCol: {
+    gap: Spacing.three,
+  },
+  webSplit: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: Spacing.four,
+  },
+  webLeftCol: {
+    flex: 1.05,
+    minWidth: 0,
+    gap: Spacing.three,
+  },
+  webRightCol: {
+    flex: 0.95,
+    minWidth: 0,
+    gap: Spacing.three,
+  },
   center: {
     alignItems: "center",
     gap: Spacing.two,

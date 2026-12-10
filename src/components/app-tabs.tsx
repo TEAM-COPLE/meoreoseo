@@ -7,7 +7,14 @@ import {
     Timer,
     type LucideIcon,
 } from "lucide-react-native";
-import { useEffect, useMemo, useState, type ComponentType } from "react";
+import {
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type ComponentRef,
+    type ComponentType,
+} from "react";
 import {
     Platform,
     Pressable,
@@ -36,9 +43,21 @@ import StudyScreen from "@/app/(tabs)/study";
 import TodosScreen from "@/app/(tabs)/todos";
 import { SafeBoundary } from "@/components/safe-boundary";
 import { ThemedText } from "@/components/themed-text";
-import { Colors, Radius, Spacing } from "@/constants/theme";
-import { useColorScheme } from "@/hooks/use-theme";
+import {
+    getGlassSurfaceStyle,
+    GlassBackdrop,
+    GlassEffectLayer,
+    SafeBlurTargetView,
+    SharedGlassBackdropProvider,
+} from "@/components/ui/glass-surface";
+import { Radius, Spacing } from "@/constants/theme";
+import { useTheme, useThemeMode } from "@/hooks/use-theme";
 import { useIsSwipeLocked } from "@/lib/swipe-navigation";
+import {
+    getTabBarVisible,
+    setTabBarVisible,
+    subscribeTabBarVisibility,
+} from "@/lib/tab-bar-visibility";
 import { subscribeAppTabRequest } from "@/lib/tab-navigation";
 import { useTabPreferences } from "@/lib/tab-preferences";
 
@@ -91,8 +110,8 @@ const DOCK_PADDING = 6;
  */
 export default function AppTabs() {
   const pathname = usePathname();
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === "dark" ? "dark" : "light"];
+  const colors = useTheme();
+  const { resolvedScheme: scheme, isGlass } = useThemeMode();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const swipeLocked = useIsSwipeLocked();
@@ -122,9 +141,26 @@ export default function AppTabs() {
       ]),
   );
   const [dockWidth, setDockWidth] = useState(0);
+  const [dockVisible, setDockVisible] = useState(() => getTabBarVisible());
+  const blurTargetRef = useRef<ComponentRef<typeof View>>(null);
   const activeIdxSV = useSharedValue(initialRouteIndex);
   const dragX = useSharedValue(0);
   const isAnimating = useSharedValue(false);
+  const dockVisibilitySV = useSharedValue(getTabBarVisible() ? 1 : 0);
+
+  useEffect(() => {
+    const unsubscribe = subscribeTabBarVisibility((visible) => {
+      setDockVisible(visible);
+      dockVisibilitySV.set(
+        withTiming(visible ? 1 : 0, {
+          duration: visible ? 220 : 200,
+          easing: Easing.out(Easing.cubic),
+        }),
+      );
+    });
+    setTabBarVisible(true);
+    return unsubscribe;
+  }, [dockVisibilitySV]);
 
   // 탭 숨김 변경으로 현재 인덱스가 범위를 벗어나면 오늘(0) 탭으로 안전하게 보정한다.
   const safeActiveIndex = activeIndex >= tabCount ? 0 : activeIndex;
@@ -141,6 +177,7 @@ export default function AppTabs() {
   function activateTab(nextIdx: number) {
     const safeIdx = Math.max(0, Math.min(tabCount - 1, nextIdx));
     setActiveIndex(safeIdx);
+    setTabBarVisible(true);
     const prevIdx = (safeIdx - 1 + tabCount) % tabCount;
     const adjIdx = (safeIdx + 1) % tabCount;
     setMountedIndices((prev) => {
@@ -155,7 +192,10 @@ export default function AppTabs() {
     });
   }
 
-  const [routeSnap, setRouteSnap] = useState<{ idx: number; seq: number } | null>(null);
+  const [routeSnap, setRouteSnap] = useState<{
+    idx: number;
+    seq: number;
+  } | null>(null);
 
   if (pathname !== prevPathname) {
     const prevWasTab = visibleTabs.some((t) => t.path === prevPathname);
@@ -179,6 +219,7 @@ export default function AppTabs() {
       const idx = visibleTabs.findIndex((t) => t.path === targetPath);
       if (idx === -1) return;
       setActiveIndex(idx);
+      setTabBarVisible(true);
       const prevIdx = (idx - 1 + tabCount) % tabCount;
       const adjIdx = (idx + 1) % tabCount;
       setMountedIndices((prev) => {
@@ -219,9 +260,12 @@ export default function AppTabs() {
     dragX.set(
       withTiming(
         -step * width,
-        { duration: 170, easing: Easing.out(Easing.cubic) },
+        {
+          duration: Math.abs(step) > 1 ? 240 : 170,
+          easing: Easing.out(Easing.cubic),
+        },
         (finished) => {
-          'worklet';
+          "worklet";
           if (finished) {
             activeIdxSV.set(targetIndex);
             dragX.set(0);
@@ -258,7 +302,7 @@ export default function AppTabs() {
             -step * width,
             { duration: 150, easing: Easing.out(Easing.cubic) },
             (finished) => {
-              'worklet';
+              "worklet";
               if (finished) {
                 activeIdxSV.set(nextIdx);
                 dragX.set(0);
@@ -296,53 +340,13 @@ export default function AppTabs() {
   const indicatorAnimatedStyle = useAnimatedStyle(() => {
     if (slotWidth <= 0 || dockWidth <= 0) return { opacity: 0 };
     const rawProgress = activeIdxSV.get() - dragX.get() / Math.max(width, 1);
+    const normalized = ((rawProgress % tabCount) + tabCount) % tabCount;
 
-    // 오늘(0) -> 마지막 탭 경계: 0에서 전체 하단바(tintSoft)로 넓어졌다가 마지막 탭으로 모인다.
-    if (rawProgress < 0) {
-      const t = Math.min(1, Math.max(0, -rawProgress));
-      const fullFactor = t <= 0.5 ? t * 2 : (1 - t) * 2;
-      const inset = interpolate(
-        fullFactor,
-        [0, 1],
-        [DOCK_PADDING, 0],
-        Extrapolation.CLAMP,
-      );
-      const pillLeft =
-        t <= 0.5
-          ? interpolate(t, [0, 0.5], [DOCK_PADDING, 0], Extrapolation.CLAMP)
-          : interpolate(
-              t,
-              [0.5, 1],
-              [0, DOCK_PADDING + (tabCount - 1) * slotWidth],
-              Extrapolation.CLAMP,
-            );
-      const pillWidth =
-        t <= 0.5
-          ? interpolate(
-              t,
-              [0, 0.5],
-              [slotWidth, dockWidth],
-              Extrapolation.CLAMP,
-            )
-          : interpolate(
-              t,
-              [0.5, 1],
-              [dockWidth, slotWidth],
-              Extrapolation.CLAMP,
-            );
-
-      return {
-        opacity: 1,
-        top: inset,
-        bottom: inset,
-        left: pillLeft,
-        width: pillWidth,
-      };
-    }
-
-    // 마지막 탭 -> 오늘(0) 경계: 마지막 탭에서 전체 하단바(tintSoft)로 넓어졌다가 오늘(0)로 모인다.
-    if (rawProgress > tabCount - 1) {
-      const t = Math.min(1, Math.max(0, rawProgress - (tabCount - 1)));
+    // 마지막 탭(tabCount - 1) ↔ 오늘(0) 경계 구간:
+    // 한 바퀴를 넘어 2칸 이상 이동(예: 메모→할 일, 오늘→공부)해도
+    // 경계 구간만 전체 하단바로 넓어졌다가 남은 칸은 그대로 부드럽게 미끄러진다.
+    if (normalized > tabCount - 1) {
+      const t = normalized - (tabCount - 1);
       const fullFactor = t <= 0.5 ? t * 2 : (1 - t) * 2;
       const inset = interpolate(
         fullFactor,
@@ -387,72 +391,115 @@ export default function AppTabs() {
       opacity: 1,
       top: DOCK_PADDING,
       bottom: DOCK_PADDING,
-      left: DOCK_PADDING + rawProgress * slotWidth,
+      left: DOCK_PADDING + normalized * slotWidth,
       width: slotWidth,
     };
   });
 
   const dockBottom =
     Math.max(insets.bottom, Spacing.two) + (Platform.OS === "ios" ? 2 : 6);
+  const dockHideOffset = DOCK_HEIGHT + dockBottom + 16;
+
+  const dockAnimatedStyle = useAnimatedStyle(() => {
+    const progress = dockVisibilitySV.get();
+    return {
+      opacity: progress,
+      transform: [
+        {
+          translateY: interpolate(
+            progress,
+            [0, 1],
+            [dockHideOffset, 0],
+            Extrapolation.CLAMP,
+          ),
+        },
+      ],
+    };
+  });
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <GestureDetector gesture={panGesture}>
-        <View style={styles.pager}>
-          {visibleTabs.map((tab, index) => {
-            const ScreenComponent = tab.Component;
-            const prevIdx = (safeActiveIndex - 1 + tabCount) % tabCount;
-            const nextIdx = (safeActiveIndex + 1) % tabCount;
-            const shouldMount =
-              mountedIndices.has(index) ||
-              index === safeActiveIndex ||
-              index === prevIdx ||
-              index === nextIdx;
-            return (
-              <PagerPage
-                key={tab.path}
-                index={index}
-                tabCount={tabCount}
-                activeIdxSV={activeIdxSV}
-                dragX={dragX}
-                width={width}
-              >
-                {shouldMount ? (
-                  <SafeBoundary name={`tab:${tab.path}`}>
-                    <ScreenComponent />
-                  </SafeBoundary>
-                ) : null}
-              </PagerPage>
-            );
-          })}
-        </View>
+        <SafeBlurTargetView ref={blurTargetRef} style={styles.pager}>
+          <GlassBackdrop />
+          <SharedGlassBackdropProvider>
+            {visibleTabs.map((tab, index) => {
+              const ScreenComponent = tab.Component;
+              const prevIdx = (safeActiveIndex - 1 + tabCount) % tabCount;
+              const nextIdx = (safeActiveIndex + 1) % tabCount;
+              const shouldMount =
+                mountedIndices.has(index) ||
+                index === safeActiveIndex ||
+                index === prevIdx ||
+                index === nextIdx;
+              return (
+                <PagerPage
+                  key={tab.path}
+                  index={index}
+                  tabCount={tabCount}
+                  activeIdxSV={activeIdxSV}
+                  dragX={dragX}
+                  width={width}
+                >
+                  {shouldMount ? (
+                    <SafeBoundary name={`tab:${tab.path}`}>
+                      <ScreenComponent />
+                    </SafeBoundary>
+                  ) : null}
+                </PagerPage>
+              );
+            })}
+          </SharedGlassBackdropProvider>
+        </SafeBlurTargetView>
       </GestureDetector>
 
-      <View
-        pointerEvents="box-none"
-        style={[styles.dockWrapper, { bottom: dockBottom }]}
+      <Animated.View
+        pointerEvents={dockVisible ? "box-none" : "none"}
+        style={[styles.dockWrapper, { bottom: dockBottom }, dockAnimatedStyle]}
       >
         <View
           onLayout={(e) => setDockWidth(e.nativeEvent.layout.width)}
           style={[
             styles.dock,
-            {
-              backgroundColor:
-                scheme === "dark" ? "#0F0F12" : colors.backgroundElement,
-              borderColor: colors.border,
-              shadowColor: scheme === "dark" ? "#000000" : "#111114",
-            },
+            isGlass
+              ? [
+                  getGlassSurfaceStyle(scheme, "dock"),
+                  Platform.OS !== "web" && styles.dockNativeBlur,
+                ]
+              : {
+                  backgroundColor:
+                    scheme === "dark" ? "#0F0F12" : colors.backgroundElement,
+                  borderColor: colors.border,
+                  shadowColor: scheme === "dark" ? "#000000" : "#0F172A",
+                  shadowOpacity: scheme === "dark" ? 0.24 : 0.1,
+                },
           ]}
         >
+          <GlassEffectLayer
+            borderRadius={Radius.full}
+            variant="dock"
+            blurTarget={blurTargetRef}
+          />
           <View pointerEvents="none" style={styles.pillClip}>
             <Animated.View
               style={[
                 styles.activePill,
                 {
-                  backgroundColor:
-                    scheme === "dark" ? "#1E1E24" : colors.tintSoft,
-                  borderColor: scheme === "dark" ? "#2C2C34" : "transparent",
-                  borderWidth: scheme === "dark" ? 1 : 0,
+                  backgroundColor: isGlass
+                    ? scheme === "dark"
+                      ? "rgba(255, 255, 255, 0.16)"
+                      : "rgba(15, 23, 42, 0.09)"
+                    : scheme === "dark"
+                      ? "#1E1E24"
+                      : "#EDEEF2",
+                  borderColor: isGlass
+                    ? scheme === "dark"
+                      ? "rgba(255, 255, 255, 0.28)"
+                      : "rgba(15, 23, 42, 0.14)"
+                    : scheme === "dark"
+                      ? "#2C2C34"
+                      : "#DCDDE5",
+                  borderWidth: 1,
                 },
                 indicatorAnimatedStyle,
               ]}
@@ -492,14 +539,17 @@ export default function AppTabs() {
                 </ThemedText>
                 {selected ? (
                   <View
-                    style={[styles.activeDot, { backgroundColor: colors.tint }]}
+                    style={[
+                      styles.activeDot,
+                      { backgroundColor: colors.tint },
+                    ]}
                   />
                 ) : null}
               </Pressable>
             );
           })}
         </View>
-      </View>
+      </Animated.View>
     </View>
   );
 }
@@ -571,6 +621,10 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.24,
     shadowRadius: 20,
     elevation: 10,
+  },
+  dockNativeBlur: {
+    backgroundColor: "transparent",
+    elevation: 0,
   },
   pillClip: {
     position: "absolute",

@@ -4,11 +4,10 @@ import { StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/screen';
-import { Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { applyLatestVersion, canSelfUpdate, useVersionInfo } from '@/lib/app-version';
 import { errorMessage } from '@/lib/format';
-
-const APP_VERSION_CODENAME = 'Nuevo';
 
 /** 비교할 GitHub 저장소와 브랜치 (공개 저장소라 로그인 없이 읽을 수 있다) */
 const GITHUB_MAIN = 'https://api.github.com/repos/TEAM-COPLE/meoreoseo/commits/main';
@@ -41,7 +40,9 @@ async function latestMainCommit(): Promise<string> {
  * 앱 버전만 깔끔하게 표시하며, 최신 버전 확인(EAS Update / GitHub 확인) 기능은 유지한다.
  */
 export function VersionInfoCard() {
+  const theme = useTheme();
   const info = useVersionInfo();
+  const isDebug = info.source === 'dev';
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<{ text: string; ok: boolean } | null>(null);
   // 웹에서 GitHub 가 더 최신이면 새로고침 버튼을 보여준다.
@@ -88,13 +89,41 @@ export function VersionInfoCard() {
   return (
     <Card>
       <View style={styles.row}>
-        <View style={styles.versionGroup}>
-          <ThemedText type="small" themeColor="textSecondary">
-            앱 버전
-          </ThemedText>
-          <ThemedText type="smallBold" selectable>
-            {`v${info.appVersion} ${APP_VERSION_CODENAME}`}
-          </ThemedText>
+        <View style={styles.versionCol}>
+          <View style={styles.versionGroup}>
+            <ThemedText type="small" themeColor="textSecondary">
+              앱 버전
+            </ThemedText>
+            <ThemedText type="smallBold" selectable>
+              {info.displayVersion}
+            </ThemedText>
+          </View>
+          <View style={styles.buildRow}>
+            <ThemedText type="small" themeColor="textSecondary">
+              빌드
+            </ThemedText>
+            <View
+              style={[
+                styles.buildBadge,
+                {
+                  backgroundColor: isDebug ? theme.backgroundSelected : theme.tintSoft,
+                  borderColor: theme.border,
+                },
+              ]}>
+              <View
+                style={[
+                  styles.buildDot,
+                  { backgroundColor: isDebug ? theme.accentWarm : theme.success },
+                ]}
+              />
+              <ThemedText
+                type="small"
+                themeColor={isDebug ? 'accentWarm' : 'text'}
+                style={styles.buildBadgeText}>
+                {isDebug ? '디버그 (Debug)' : '릴리즈 (Release)'}
+              </ThemedText>
+            </View>
+          </View>
         </View>
         <Button
           label="최신 버전 확인"
@@ -127,11 +156,38 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: Spacing.two,
   },
+  versionCol: {
+    gap: 6,
+    flexShrink: 1,
+  },
   versionGroup: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
     flexShrink: 1,
+  },
+  buildRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  buildBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+  },
+  buildDot: {
+    width: 6,
+    height: 6,
+    borderRadius: Radius.full,
+  },
+  buildBadgeText: {
+    fontSize: 11,
+    fontWeight: '600',
   },
   buttons: {
     flexDirection: 'row',

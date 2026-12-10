@@ -19,7 +19,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
 import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing } from '@/constants/theme';
-import { useColorScheme, useTheme } from '@/hooks/use-theme';
+import { useColorScheme, useTheme, useThemeMode } from '@/hooks/use-theme';
 import { TODAY_SECTION_LABELS, type TodaySectionId } from '@/hooks/use-today-layout';
 
 /** 상자의 부모 컨테이너 기준 순수 레이아웃 좌표. */
@@ -298,6 +298,17 @@ export function EditableBox({
 }) {
   const theme = useTheme();
   const scheme = useColorScheme();
+  const { isGlass } = useThemeMode();
+  const controlBg = isGlass
+    ? scheme === 'dark'
+      ? 'rgba(22, 22, 28, 0.94)'
+      : 'rgba(255, 255, 255, 0.95)'
+    : theme.backgroundElement;
+  const controlBorder = isGlass
+    ? scheme === 'dark'
+      ? 'rgba(255, 255, 255, 0.22)'
+      : 'rgba(15, 23, 42, 0.16)'
+    : theme.border;
   const label = TODAY_SECTION_LABELS[id];
   const [dragAnim] = useState(() => new Animated.Value(isDragging ? 1 : 0));
 
@@ -382,8 +393,8 @@ export function EditableBox({
           style={({ pressed }) => [
             styles.iconBtn,
             {
-              backgroundColor: theme.backgroundElement,
-              borderColor: theme.border,
+              backgroundColor: controlBg,
+              borderColor: controlBorder,
               opacity: !canMoveUp ? 0.35 : pressed ? 0.7 : 1,
             },
           ]}>
@@ -398,8 +409,8 @@ export function EditableBox({
           style={({ pressed }) => [
             styles.iconBtn,
             {
-              backgroundColor: theme.backgroundElement,
-              borderColor: theme.border,
+              backgroundColor: controlBg,
+              borderColor: controlBorder,
               opacity: !canMoveDown ? 0.35 : pressed ? 0.7 : 1,
             },
           ]}>
@@ -431,8 +442,8 @@ export function EditableBox({
           style={({ pressed }) => [
             styles.pill,
             {
-              backgroundColor: theme.backgroundElement,
-              borderColor: theme.border,
+              backgroundColor: controlBg,
+              borderColor: controlBorder,
               opacity: pressed ? 0.7 : 1,
             },
           ]}>

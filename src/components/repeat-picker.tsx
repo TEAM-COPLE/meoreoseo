@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { getGlassSurfaceStyle } from '@/components/ui/glass-surface';
 import { Segmented } from '@/components/ui/segmented';
 import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import { dayOf, parseISODate, WEEKDAY_LABELS } from '@/lib/dates';
 import {
   isPresetRepeat,
@@ -40,6 +41,10 @@ type Props = {
  */
 export function RepeatPicker({ value, onChange, anchor }: Props) {
   const theme = useTheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
+  const glassPill = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'pill') : null;
+  const controlBg = (glassPill?.backgroundColor as string | undefined) ?? theme.backgroundElement;
+  const controlBorder = (glassPill?.borderColor as string | undefined) ?? theme.border;
   const [customOpen, setCustomOpen] = useState(() => !isPresetRepeat(value));
   // 반복을 끄면(예: 마감일을 지움) 직접 설정 칸도 닫는다.
   const showCustom = customOpen && value !== null;
@@ -94,7 +99,7 @@ export function RepeatPicker({ value, onChange, anchor }: Props) {
       />
 
       {showCustom ? (
-        <View style={[styles.box, { borderColor: theme.border }]}>
+        <View style={[styles.box, { borderColor: controlBorder }]}>
           <View style={styles.intervalRow}>
             <StepButton
               label="−"
@@ -137,7 +142,9 @@ export function RepeatPicker({ value, onChange, anchor }: Props) {
                     style={({ pressed }) => [
                       styles.day,
                       {
-                        backgroundColor: on ? theme.tint : theme.backgroundElement,
+                        backgroundColor: on ? theme.tint : controlBg,
+                        borderColor: on ? theme.tint : controlBorder,
+                        borderWidth: 1,
                         opacity: pressed ? 0.75 : 1,
                       },
                     ]}>
@@ -175,6 +182,8 @@ function StepButton({
   onPress: () => void;
 }) {
   const theme = useTheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
+  const glassPill = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'pill') : null;
   return (
     <Pressable
       accessibilityRole="button"
@@ -185,7 +194,12 @@ function StepButton({
       onPress={onPress}
       style={({ pressed }) => [
         styles.step,
-        { backgroundColor: theme.backgroundElement, opacity: disabled ? 0.4 : pressed ? 0.7 : 1 },
+        {
+          backgroundColor: (glassPill?.backgroundColor as string | undefined) ?? theme.backgroundElement,
+          borderColor: (glassPill?.borderColor as string | undefined) ?? theme.border,
+          borderWidth: 1,
+          opacity: disabled ? 0.4 : pressed ? 0.7 : 1,
+        },
       ]}>
       <ThemedText type="default">{label}</ThemedText>
     </Pressable>
@@ -199,7 +213,7 @@ const styles = StyleSheet.create({
   box: {
     padding: Spacing.three - 4,
     borderRadius: Radius.medium,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     gap: Spacing.three - 4,
   },
   intervalRow: {

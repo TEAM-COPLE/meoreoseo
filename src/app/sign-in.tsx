@@ -1,10 +1,13 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
-import { Linking, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
+import { GlassBackdrop } from '@/components/ui/glass-surface';
 import { GoogleIcon, KakaoIcon } from '@/components/ui/social-icons';
+import { COPYRIGHT_TEXT } from '@/constants/legal';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { enterOfflineMode, useAuth } from '@/lib/auth';
@@ -14,8 +17,6 @@ import { signInWith, type SocialProvider } from '@/lib/social-auth';
 // 각 회사가 정해 둔 버튼 색. 밝은 화면·어두운 화면에서 똑같이 쓴다.
 const GOOGLE_COLORS = { background: '#FFFFFF', text: '#1F1F1F' };
 const KAKAO_COLORS = { background: '#FEE500', text: '#191919' };
-// 개인정보처리방침·이용약관이 있는 웹사이트 (public/privacy.html, public/terms.html)
-const SITE = 'https://meoreoseo.vercel.app';
 
 export default function SignInScreen() {
   const theme = useTheme();
@@ -61,6 +62,7 @@ export default function SignInScreen() {
           paddingBottom: insets.bottom + Spacing.five,
         },
       ]}>
+      <GlassBackdrop />
       <View style={styles.content}>
         <View style={styles.heading}>
           <ThemedText accessibilityRole="header" style={styles.brand}>
@@ -106,25 +108,30 @@ export default function SignInScreen() {
         </View>
 
         {/* 구글이 "홈페이지에서 개인정보처리방침으로 갈 수 있어야 한다"고 요구해서 둔 링크 */}
-        <View style={styles.links}>
-          <ThemedText
-            type="small"
-            themeColor="textSecondary"
-            accessibilityRole="link"
-            style={styles.link}
-            onPress={() => Linking.openURL(`${SITE}/privacy`)}>
-            개인정보처리방침
-          </ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            ·
-          </ThemedText>
-          <ThemedText
-            type="small"
-            themeColor="textSecondary"
-            accessibilityRole="link"
-            style={styles.link}
-            onPress={() => Linking.openURL(`${SITE}/terms`)}>
-            이용약관
+        <View style={styles.footer}>
+          <View style={styles.links}>
+            <ThemedText
+              type="small"
+              themeColor="textSecondary"
+              accessibilityRole="link"
+              style={styles.link}
+              onPress={() => router.push('/privacy')}>
+              개인정보처리방침
+            </ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              ·
+            </ThemedText>
+            <ThemedText
+              type="small"
+              themeColor="textSecondary"
+              accessibilityRole="link"
+              style={styles.link}
+              onPress={() => router.push('/terms')}>
+              서비스 이용약관
+            </ThemedText>
+          </View>
+          <ThemedText type="small" themeColor="textSecondary" style={styles.copyright}>
+            {COPYRIGHT_TEXT}
           </ThemedText>
         </View>
       </View>
@@ -158,6 +165,10 @@ const styles = StyleSheet.create({
   outlined: {
     borderWidth: 1,
   },
+  footer: {
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
   links: {
     flexDirection: 'row',
     justifyContent: 'center',
@@ -165,5 +176,10 @@ const styles = StyleSheet.create({
   },
   link: {
     textDecorationLine: 'underline',
+  },
+  copyright: {
+    fontSize: 12,
+    opacity: 0.72,
+    textAlign: 'center',
   },
 });

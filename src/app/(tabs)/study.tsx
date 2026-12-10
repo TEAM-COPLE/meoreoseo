@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { BarChart3, Timer, Trophy, User, Users } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { StudyGroupsPanel } from '@/components/study/groups-panel';
 import { StudyProfileForm } from '@/components/study/profile-form';
@@ -39,6 +39,8 @@ const SECTIONS = [
  */
 export default function StudyScreen() {
   const { session } = useAuth();
+  const { width } = useWindowDimensions();
+  const isWideWeb = Platform.OS === 'web' && width >= 960;
   const { launch } = useLocalSearchParams<{ launch?: string }>();
   const profile = useStudyProfile();
   const [section, setSection] = useState<Section>('timer');
@@ -59,6 +61,7 @@ export default function StudyScreen() {
   return (
     <Screen
       title="공부"
+      wide={isWideWeb && section === 'timer'}
       onRefresh={() =>
         Promise.all([
           queryClient.invalidateQueries({ queryKey: ['study-sessions'] }),

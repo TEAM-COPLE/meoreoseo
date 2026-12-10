@@ -2,10 +2,11 @@ import { useEffect } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { getGlassSurfaceStyle } from '@/components/ui/glass-surface';
 import { openTagEditor } from '@/components/ui/tag-editor-modal';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTags, type Tag } from '@/hooks/use-tags';
-import { useColorScheme, useTheme } from '@/hooks/use-theme';
+import { useColorScheme, useTheme, useThemeMode } from '@/hooks/use-theme';
 import { tagColorValue, tagSoftBackground } from '@/lib/tags';
 
 type Props = {
@@ -22,6 +23,10 @@ type Props = {
 export function TagPicker({ value, onChange }: Props) {
   const theme = useTheme();
   const scheme = useColorScheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
+  const glassPill = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'pill') : null;
+  const neutralBg = (glassPill?.backgroundColor as string | undefined) ?? theme.backgroundElement;
+  const neutralBorder = (glassPill?.borderColor as string | undefined) ?? theme.border;
   const tags = useTags();
 
   const list = tags.data ?? [];
@@ -55,7 +60,8 @@ export function TagPicker({ value, onChange }: Props) {
           label="없음"
           selected={value === null}
           onPress={() => onChange(null)}
-          background={value === null ? theme.tint : theme.backgroundElement}
+          background={value === null ? theme.tint : neutralBg}
+          borderColor={value === null ? theme.tint : neutralBorder}
           textColor={value === null ? theme.onTint : theme.text}
         />
         {list.map((tag) => {
@@ -78,7 +84,8 @@ export function TagPicker({ value, onChange }: Props) {
         <Chip
           label="＋ 새 태그"
           onPress={() => handleOpenEditor(null)}
-          background={theme.backgroundElement}
+          background={neutralBg}
+          borderColor={neutralBorder}
           textColor={theme.tint}
         />
       </View>
@@ -97,6 +104,7 @@ function Chip({
   onPress,
   onLongPress,
   background,
+  borderColor,
   textColor,
   selected,
   dot,
@@ -106,6 +114,7 @@ function Chip({
   onPress: () => void;
   onLongPress?: () => void;
   background: string;
+  borderColor?: string;
   textColor: string;
   selected?: boolean;
   /** 이름 앞에 찍을 색 점 */
@@ -123,7 +132,12 @@ function Chip({
       delayLongPress={350}
       style={({ pressed }) => [
         styles.chip,
-        { backgroundColor: background, opacity: pressed ? 0.75 : 1 },
+        {
+          backgroundColor: background,
+          borderColor: borderColor ?? 'transparent',
+          borderWidth: borderColor ? 1 : 0,
+          opacity: pressed ? 0.75 : 1,
+        },
       ]}>
       {dot ? <View style={[styles.dot, { backgroundColor: dot }]} /> : null}
       <ThemedText type="small" numberOfLines={1} style={{ color: textColor }}>

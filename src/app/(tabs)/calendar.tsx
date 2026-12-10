@@ -1,7 +1,7 @@
 import { router, useFocusEffect, useLocalSearchParams, usePathname } from 'expo-router';
 import { Lock, Repeat } from 'lucide-react-native';
 import { useCallback, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import { RepeatPicker } from '@/components/repeat-picker';
 import { TagBadge } from '@/components/tag-badge';
@@ -29,7 +29,7 @@ import {
 } from '@/hooks/use-events';
 import { hasSelectionModifier, useMultiSelect } from '@/hooks/use-multi-select';
 import { useTagColorOf, useTagMap } from '@/hooks/use-tags';
-import { useTheme } from '@/hooks/use-theme';
+import { useColorScheme, useTheme } from '@/hooks/use-theme';
 import { useTodayISO } from '@/hooks/use-today';
 import { useTodos, useToggleTodo, type Todo } from '@/hooks/use-todos';
 import {
@@ -45,7 +45,7 @@ import {
 import { confirm, errorMessage } from '@/lib/format';
 import { requestGoogleSync } from '@/lib/google-calendar';
 import { isRepeat, isWaitingRepeat, repeatLabel, todoPeriodLabel, todoStartOf } from '@/lib/repeat';
-import { isHexColor } from '@/lib/tags';
+import { dotBorderColor, isHexColor, tagColorValue } from '@/lib/tags';
 
 /** 구글에서 가져온 일정 중 앱에서 고칠 수 없는 것을 눌렀을 때 보여줄 안내 */
 const READONLY_NOTICE =
@@ -65,7 +65,10 @@ export default function CalendarScreen() {
   const toggleTodo = useToggleTodo();
   const removeMany = useDeleteEvents();
   const multi = useMultiSelect();
+  const { width } = useWindowDimensions();
+  const isWideWeb = Platform.OS === 'web' && width >= 960;
   const theme = useTheme();
+  const scheme = useColorScheme();
   const tagMap = useTagMap();
   const tagColorOf = useTagColorOf();
 
@@ -118,7 +121,10 @@ export default function CalendarScreen() {
     };
     for (const [date, list] of eventsByDate) {
       for (const event of list) {
-        const custom = event.color && isHexColor(event.color) ? event.color : null;
+        const custom =
+          event.color && isHexColor(event.color)
+            ? tagColorValue(event.color, scheme)
+            : null;
         add(date, custom ?? tagColorOf(event.tag_id) ?? theme.tint);
       }
     }
@@ -126,7 +132,7 @@ export default function CalendarScreen() {
       for (const todo of list) add(date, tagColorOf(todo.tag_id) ?? theme.tint);
     }
     return colors;
-  }, [eventsByDate, todosByDate, tagColorOf, theme.tint]);
+  }, [eventsByDate, todosByDate, tagColorOf, theme.tint, scheme]);
   const dayEvents = eventsByDate.get(selected) ?? [];
   const dayTodos = todosByDate.get(selected) ?? [];
   const today = useTodayISO();
@@ -177,6 +183,7 @@ export default function CalendarScreen() {
   return (
     <Screen
       title="일정"
+      wide={isWideWeb}
       onRefresh={() => Promise.all([events.refetch(), todos.refetch()])}
       action={
         <SelectionHeaderActions
@@ -212,38 +219,45 @@ export default function CalendarScreen() {
           />
         ) : undefined
       }>
-      <Card>
-        <MonthCalendar
-          month={month}
-          onChangeMonth={changeMonth}
-          selected={selected}
-          onSelect={selectDate}
-          markColors={markColors}
-        />
-      </Card>
+      <View style={isWideWeb ? styles.splitWrap : styles.stackCol}>
+        <View style={isWideWeb ? styles.splitCalendar : undefined}>
+          <Card>
+            <MonthCalendar
+              month={month}
+              onChangeMonth={changeMonth}
+              selected={selected}
+              onSelect={selectDate}
+              markColors={markColors}
+            />
+          </Card>
+        </View>
 
-      <ThemedText type="default" style={styles.dayTitle}>
-        {formatDate(selected)}
-      </ThemedText>
+        <View style={isWideWeb ? styles.splitAgenda : styles.stackCol}>
+          <ThemedText type="default" style={styles.dayTitle}>
+            {formatDate(selected)}
+          </ThemedText>
 
-      {bulkError ? (
-        <ThemedText type="small" themeColor="danger">
-          {bulkError}
-        </ThemedText>
-      ) : null}
+          {bulkError ? (
+            <ThemedText type="small" themeColor="danger">
+              {bulkError}
+            </ThemedText>
+          ) : null}
 
-      <ListStatus
-        loading={events.isPending}
-        error={events.error}
-        empty={dayEvents.length === 0 && dayTodos.length === 0}
-        emptyText="이 날에는 일정과 할 일이 없습니다."
-        onRetry={events.refetch}
-      />
+          <ListStatus
+            loading={events.isPending}
+            error={events.error}
+            empty={dayEvents.length === 0 && dayTodos.length === 0}
+            emptyText="이 날에는 일정과 할 일이 없습니다."
+            onRetry={events.refetch}
+          />
 
       {dayEvents.map((event) => {
         const isItemSelected = multi.isSelected(event.id);
         const tag = event.tag_id ? tagMap.get(event.tag_id) : undefined;
-        const customColor = event.color && isHexColor(event.color) ? event.color : null;
+        const customColor =
+          event.color && isHexColor(event.color)
+            ? tagColorValue(event.color, scheme)
+            : null;
         const eventColor = customColor ?? tagColorOf(event.tag_id);
         return (
           <Card
@@ -272,7 +286,11 @@ export default function CalendarScreen() {
               <View
                 style={[
                   styles.colorDot,
-                  { backgroundColor: eventColor ?? theme.tint },
+                  {
+                    backgroundColor: eventColor ?? theme.tint,
+                    borderColor: dotBorderColor(scheme),
+                    borderWidth: 0.8,
+                  },
                 ]}
               />
               <ThemedText type="small" themeColor="text" style={styles.time}>
@@ -356,6 +374,8 @@ export default function CalendarScreen() {
           </Card>
         );
       })}
+        </View>
+      </View>
 
       {activeEditing ? (
         <EventForm
@@ -564,6 +584,23 @@ function groupTodosByDate(todos: Todo[], range: { start: string; end: string }):
 }
 
 const styles = StyleSheet.create({
+  stackCol: {
+    gap: Spacing.three,
+  },
+  splitWrap: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.four,
+  },
+  splitCalendar: {
+    width: 400,
+    ...(Platform.OS === 'web' ? ({ position: 'sticky', top: 24 } as unknown as ViewStyle) : null),
+  },
+  splitAgenda: {
+    flex: 1,
+    minWidth: 0,
+    gap: Spacing.two + 2,
+  },
   dayTitle: {
     fontWeight: 700,
   },

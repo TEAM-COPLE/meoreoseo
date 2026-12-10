@@ -2,8 +2,9 @@ import { Clock, X } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { getGlassSurfaceStyle } from '@/components/ui/glass-surface';
 import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useTheme, useThemeMode } from '@/hooks/use-theme';
 
 import { openTimePicker } from './time-picker-modal';
 
@@ -53,6 +54,10 @@ export function TimeRangeField({
   onChangeEnd: (next: string) => void;
 }) {
   const theme = useTheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
+  const glassInput = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'input') : null;
+  const fieldBg = glassInput?.backgroundColor ?? theme.backgroundElement;
+  const fieldBorder = glassInput?.borderColor ?? theme.border;
   const startParsed = parseHHMM(start);
   const endParsed = parseHHMM(end);
 
@@ -132,9 +137,10 @@ export function TimeRangeField({
           onPress={pickStart}
           style={({ pressed }) => [
             styles.timeBtn,
+            glassInput,
             {
-              backgroundColor: theme.backgroundElement,
-              borderColor: theme.border,
+              backgroundColor: fieldBg,
+              borderColor: fieldBorder,
               opacity: pressed ? 0.78 : 1,
             },
           ]}>
@@ -165,9 +171,10 @@ export function TimeRangeField({
           onPress={pickEnd}
           style={({ pressed }) => [
             styles.timeBtn,
+            glassInput,
             {
-              backgroundColor: theme.backgroundElement,
-              borderColor: theme.border,
+              backgroundColor: fieldBg,
+              borderColor: fieldBorder,
               opacity: pressed ? 0.78 : 1,
             },
           ]}>

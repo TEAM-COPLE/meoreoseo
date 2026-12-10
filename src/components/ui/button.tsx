@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { getGlassSurfaceStyle } from '@/components/ui/glass-surface';
 import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useTheme, useThemeMode } from '@/hooks/use-theme';
 
 type Props = {
   label: string;
@@ -32,7 +33,12 @@ export function Button({
   style,
 }: Props) {
   const theme = useTheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
   const inactive = disabled || loading;
+  const glassSecondary =
+    !colors && variant === 'secondary' && isGlass
+      ? getGlassSurfaceStyle(resolvedScheme, 'pill')
+      : null;
 
   const backgroundColor =
     colors?.background ??
@@ -54,10 +60,15 @@ export function Button({
       onPress={onPress}
       style={({ pressed }) => [
         styles.base,
+        isGlass && size === 'medium' && styles.glassBase,
         size === 'small' && styles.small,
+        glassSecondary,
+        isGlass && !colors && variant === 'primary' && styles.glassPrimaryShadow,
         {
-          backgroundColor,
-          borderColor: !colors && variant === 'secondary' ? theme.border : 'transparent',
+          backgroundColor: glassSecondary?.backgroundColor ?? backgroundColor,
+          borderColor:
+            glassSecondary?.borderColor ??
+            (!colors && variant === 'secondary' ? theme.border : 'transparent'),
           borderWidth: !colors && variant === 'secondary' ? 1 : 0,
           opacity: inactive ? 0.5 : pressed ? 0.75 : 1,
         },
@@ -87,6 +98,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  glassBase: {
+    borderRadius: 16,
+  },
+  glassPrimaryShadow:
+    Platform.OS === 'web'
+      ? {
+          shadowColor: '#000000',
+          shadowOffset: { width: 0, height: 2 },
+          shadowOpacity: 0.1,
+          shadowRadius: 6,
+        }
+      : {
+          shadowColor: '#000000',
+          shadowOffset: { width: 0, height: 6 },
+          shadowOpacity: 0.18,
+          shadowRadius: 14,
+          elevation: 4,
+        },
   small: {
     minHeight: 34,
     paddingHorizontal: Spacing.three - 2,

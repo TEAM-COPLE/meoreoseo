@@ -47,6 +47,7 @@ desktop.ini
 *.ipa
 *.keystore
 build-*.tar.gz
+eas-build.json
 
 # Supabase
 supabase/.temp/

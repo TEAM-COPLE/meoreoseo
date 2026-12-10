@@ -1,6 +1,12 @@
 import Constants from 'expo-constants';
 
+import versionConfig from '../../version.json';
 import type { VersionInfo } from './app-version';
+
+function formatDisplayVersion(version: string, codename: string): string {
+  const trimmed = codename.trim();
+  return trimmed ? `v${version} ${trimmed}` : `v${version}`;
+}
 
 /**
  * 웹에서 돌고 있는 코드의 버전. 휴대폰용은 app-version.ts.
@@ -13,8 +19,12 @@ export type { VersionInfo };
 
 export function getVersionInfo(): VersionInfo {
   const build = (Constants.expoConfig?.extra?.buildInfo as BuildInfo | undefined) ?? {};
+  const appVersion = versionConfig.version;
+  const codename = versionConfig.codename;
   return {
-    appVersion: Constants.expoConfig?.version ?? '?',
+    appVersion,
+    codename,
+    displayVersion: formatDisplayVersion(appVersion, codename),
     platform: 'web',
     commit: build.gitCommit ?? null,
     dirty: build.gitDirty ?? false,

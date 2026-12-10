@@ -12,8 +12,9 @@ import {
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { hasActiveConfirm } from '@/components/ui/confirm-modal';
+import { GlassEffectLayer, getGlassSurfaceStyle } from '@/components/ui/glass-surface';
 import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useTheme, useThemeMode } from '@/hooks/use-theme';
 
 /**
  * 화면 오른쪽 위 제목 줄에 놓는 선택·추가 버튼 묶음.
@@ -89,7 +90,9 @@ export function SelectionBar({
   onDelete: () => void;
 }) {
   const theme = useTheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
   const allSelected = totalCount > 0 && count >= totalCount;
+  const glassBar = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'elevated') : null;
   const clearRef = useRef(onClear);
   const deletingRef = useRef(deleting);
 
@@ -114,11 +117,13 @@ export function SelectionBar({
       style={[
         styles.bar,
         Platform.OS === 'web' && styles.webBar,
-        {
+        glassBar,
+        !isGlass && {
           backgroundColor: theme.background,
           borderColor: theme.border,
         },
       ]}>
+      <GlassEffectLayer borderRadius={Radius.large} variant="elevated" />
       <View style={styles.left}>
         <View style={[styles.countBadge, { backgroundColor: theme.tintSoft }]}>
           <ThemedText type="smallBold" style={{ color: theme.tint }} numberOfLines={1}>

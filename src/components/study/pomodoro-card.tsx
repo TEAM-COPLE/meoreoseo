@@ -24,9 +24,10 @@ import {
 } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { getGlassSurfaceStyle } from '@/components/ui/glass-surface';
 import { Card } from '@/components/ui/screen';
 import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useColorScheme, useTheme, useThemeMode } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth';
 import { formatDuration } from '@/lib/study';
 import {
@@ -83,6 +84,11 @@ function formatMmSs(totalSeconds: number): string {
  */
 export function PomodoroCard({ subject = null }: { subject?: PomodoroSubject }) {
   const theme = useTheme();
+  const scheme = useColorScheme();
+  const { isGlass } = useThemeMode();
+  const glassCard = isGlass ? getGlassSurfaceStyle(scheme, 'card') : null;
+  const glassPill = isGlass ? getGlassSurfaceStyle(scheme, 'pill') : null;
+  const glassInput = isGlass ? getGlassSurfaceStyle(scheme, 'input') : null;
   const { userId } = useAuth();
   const studyTimer = useStudyTimer();
 
@@ -352,6 +358,7 @@ export function PomodoroCard({ subject = null }: { subject?: PomodoroSubject }) 
   const accent = phase === 'focus' ? theme.tint : theme.success;
   const otherTimerRunning = Boolean(activeStudy && (activeStudy.mode ?? 'normal') !== 'pomodoro');
   const needsSubject = !running && !subject;
+  const lightUnassigned = scheme === 'light' && needsSubject;
   const accumulatedSec =
     activeStudy && (activeStudy.mode ?? 'normal') === 'pomodoro'
       ? runningSeconds(activeStudy)
@@ -384,9 +391,14 @@ export function PomodoroCard({ subject = null }: { subject?: PomodoroSubject }) 
                   onPress={() => selectPreset(item.id)}
                   style={[
                     styles.presetChip,
+                    !active && glassPill,
                     {
-                      backgroundColor: active ? theme.tintSoft : theme.backgroundSelected,
-                      borderColor: active ? theme.tint : 'transparent',
+                      backgroundColor: active
+                        ? theme.tintSoft
+                        : (glassPill?.backgroundColor ?? theme.backgroundSelected),
+                      borderColor: active
+                        ? theme.tint
+                        : (glassPill?.borderColor ?? 'transparent'),
                     },
                   ]}>
                   <ThemedText
@@ -404,9 +416,16 @@ export function PomodoroCard({ subject = null }: { subject?: PomodoroSubject }) 
               style={[
                 styles.presetChip,
                 styles.customChip,
+                presetId !== 'custom' && glassPill,
                 {
-                  backgroundColor: presetId === 'custom' ? theme.tintSoft : theme.backgroundSelected,
-                  borderColor: presetId === 'custom' ? theme.tint : 'transparent',
+                  backgroundColor:
+                    presetId === 'custom'
+                      ? theme.tintSoft
+                      : (glassPill?.backgroundColor ?? theme.backgroundSelected),
+                  borderColor:
+                    presetId === 'custom'
+                      ? theme.tint
+                      : (glassPill?.borderColor ?? 'transparent'),
                 },
               ]}>
               <SlidersHorizontal
@@ -430,7 +449,11 @@ export function PomodoroCard({ subject = null }: { subject?: PomodoroSubject }) 
           <View
             style={[
               styles.customBox,
-              { backgroundColor: theme.background, borderColor: theme.border },
+              glassCard,
+              {
+                backgroundColor: glassCard?.backgroundColor ?? theme.background,
+                borderColor: glassCard?.borderColor ?? theme.border,
+              },
             ]}>
             <View style={styles.customField}>
               <ThemedText type="small" themeColor="textSecondary">
@@ -441,7 +464,17 @@ export function PomodoroCard({ subject = null }: { subject?: PomodoroSubject }) 
                   accessibilityRole="button"
                   accessibilityLabel="공부 시간 1분 줄이기"
                   onPress={() => applyCustomFocus(customFocusMin - 1)}
-                  style={[styles.stepBtn, { backgroundColor: theme.backgroundSelected }]}>
+                  style={({ pressed }) => [
+                    styles.stepBtn,
+                    glassPill,
+                    {
+                      backgroundColor:
+                        glassPill?.backgroundColor ?? theme.backgroundSelected,
+                      borderColor: glassPill?.borderColor ?? 'transparent',
+                      borderWidth: isGlass ? 1 : 0,
+                      opacity: pressed ? 0.72 : 1,
+                    },
+                  ]}>
                   <Minus size={13} color={theme.text} strokeWidth={2.2} />
                 </Pressable>
                 <TextInput
@@ -464,10 +497,12 @@ export function PomodoroCard({ subject = null }: { subject?: PomodoroSubject }) 
                   maxLength={3}
                   style={[
                     styles.numInput,
+                    glassInput,
                     {
                       color: theme.text,
-                      borderColor: theme.border,
-                      backgroundColor: theme.backgroundElement,
+                      borderColor: glassInput?.borderColor ?? theme.border,
+                      backgroundColor:
+                        glassInput?.backgroundColor ?? theme.backgroundElement,
                     },
                   ]}
                 />
@@ -475,7 +510,17 @@ export function PomodoroCard({ subject = null }: { subject?: PomodoroSubject }) 
                   accessibilityRole="button"
                   accessibilityLabel="공부 시간 1분 늘리기"
                   onPress={() => applyCustomFocus(customFocusMin + 1)}
-                  style={[styles.stepBtn, { backgroundColor: theme.backgroundSelected }]}>
+                  style={({ pressed }) => [
+                    styles.stepBtn,
+                    glassPill,
+                    {
+                      backgroundColor:
+                        glassPill?.backgroundColor ?? theme.backgroundSelected,
+                      borderColor: glassPill?.borderColor ?? 'transparent',
+                      borderWidth: isGlass ? 1 : 0,
+                      opacity: pressed ? 0.72 : 1,
+                    },
+                  ]}>
                   <Plus size={13} color={theme.text} strokeWidth={2.2} />
                 </Pressable>
               </View>
@@ -490,7 +535,17 @@ export function PomodoroCard({ subject = null }: { subject?: PomodoroSubject }) 
                   accessibilityRole="button"
                   accessibilityLabel="휴식 시간 1분 줄이기"
                   onPress={() => applyCustomBreak(customBreakMin - 1)}
-                  style={[styles.stepBtn, { backgroundColor: theme.backgroundSelected }]}>
+                  style={({ pressed }) => [
+                    styles.stepBtn,
+                    glassPill,
+                    {
+                      backgroundColor:
+                        glassPill?.backgroundColor ?? theme.backgroundSelected,
+                      borderColor: glassPill?.borderColor ?? 'transparent',
+                      borderWidth: isGlass ? 1 : 0,
+                      opacity: pressed ? 0.72 : 1,
+                    },
+                  ]}>
                   <Minus size={13} color={theme.text} strokeWidth={2.2} />
                 </Pressable>
                 <TextInput
@@ -513,10 +568,12 @@ export function PomodoroCard({ subject = null }: { subject?: PomodoroSubject }) 
                   maxLength={2}
                   style={[
                     styles.numInput,
+                    glassInput,
                     {
                       color: theme.text,
-                      borderColor: theme.border,
-                      backgroundColor: theme.backgroundElement,
+                      borderColor: glassInput?.borderColor ?? theme.border,
+                      backgroundColor:
+                        glassInput?.backgroundColor ?? theme.backgroundElement,
                     },
                   ]}
                 />
@@ -524,7 +581,17 @@ export function PomodoroCard({ subject = null }: { subject?: PomodoroSubject }) 
                   accessibilityRole="button"
                   accessibilityLabel="휴식 시간 1분 늘리기"
                   onPress={() => applyCustomBreak(customBreakMin + 1)}
-                  style={[styles.stepBtn, { backgroundColor: theme.backgroundSelected }]}>
+                  style={({ pressed }) => [
+                    styles.stepBtn,
+                    glassPill,
+                    {
+                      backgroundColor:
+                        glassPill?.backgroundColor ?? theme.backgroundSelected,
+                      borderColor: glassPill?.borderColor ?? 'transparent',
+                      borderWidth: isGlass ? 1 : 0,
+                      opacity: pressed ? 0.72 : 1,
+                    },
+                  ]}>
                   <Plus size={13} color={theme.text} strokeWidth={2.2} />
                 </Pressable>
               </View>
@@ -552,9 +619,12 @@ export function PomodoroCard({ subject = null }: { subject?: PomodoroSubject }) 
               style={({ pressed }) => [
                 styles.primaryBtn,
                 {
-                  backgroundColor: accent,
-                  opacity:
-                    !running && (otherTimerRunning || needsSubject)
+                  backgroundColor: lightUnassigned ? '#F8F9FB' : accent,
+                  borderColor: lightUnassigned ? '#E2E5EC' : 'transparent',
+                  borderWidth: lightUnassigned ? 1 : 0,
+                  opacity: lightUnassigned
+                    ? 1
+                    : !running && (otherTimerRunning || needsSubject)
                       ? 0.4
                       : pressed
                         ? 0.78
@@ -564,9 +634,15 @@ export function PomodoroCard({ subject = null }: { subject?: PomodoroSubject }) 
               {running ? (
                 <Pause size={15} color={theme.onTint} strokeWidth={2.2} />
               ) : (
-                <Play size={15} color={theme.onTint} strokeWidth={2.2} />
+                <Play
+                  size={15}
+                  color={lightUnassigned ? '#9AA0AE' : theme.onTint}
+                  strokeWidth={2.2}
+                />
               )}
-              <ThemedText type="smallBold" style={{ color: theme.onTint }}>
+              <ThemedText
+                type="smallBold"
+                style={{ color: lightUnassigned ? '#9AA0AE' : theme.onTint }}>
                 {running ? '일시정지' : '시작'}
               </ThemedText>
             </Pressable>
