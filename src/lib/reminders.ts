@@ -224,14 +224,19 @@ export function buildReminders(
     }
   }
 
-  // "아침 브리핑" 루틴이 있으면, 설정의 아침 브리핑 대신 루틴 시각에 보낸다(두 번 오지 않게).
-  const routineBriefing =
+  // 그날 "아침 브리핑" 루틴(알림 켜짐)이 있으면, 설정의 아침 브리핑 대신 루틴 시각에 보낸다(두 번 오지 않게).
+  // 날짜마다 따로 본다. 예: 브리핑 루틴이 평일에만 있으면 주말에는 설정의 아침 브리핑이 온다.
+  const hasRoutineBriefing = (date: string) =>
     settings.routines &&
-    (data.routines ?? []).some((routine) => routine.kind === 'briefing' && routine.notify);
+    routinesForDate(data.routines ?? [], date).some(
+      (routine) => routine.kind === 'briefing' && routine.notify,
+    );
 
-  if (settings.briefing && !routineBriefing) {
+  if (settings.briefing) {
     for (let offset = 0; offset < BRIEFING_DAYS_AHEAD; offset++) {
-      reminders.push(briefingFor(addDays(today, offset), data, briefingHour, briefingMinute));
+      const date = addDays(today, offset);
+      if (hasRoutineBriefing(date)) continue;
+      reminders.push(briefingFor(date, data, briefingHour, briefingMinute));
     }
   }
 

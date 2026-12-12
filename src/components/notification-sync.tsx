@@ -24,12 +24,23 @@ import { buildReminders, EVENT_DAYS_AHEAD } from '@/lib/reminders';
 export function NotificationSync() {
   const settings = useNotificationSettings().data;
   const enabled = Boolean(settings?.enabled);
-  const todos = useTodos(enabled).data;
-  const events = useUpcomingEvents(EVENT_DAYS_AHEAD, enabled).data;
-  const habits = useHabits(enabled).data;
-  const logs = useHabitLogs(enabled).data;
-  const routines = useRoutines(enabled).data;
-  const routineLogs = useRoutineLogs(enabled).data;
+  const todosQuery = useTodos(enabled);
+  const eventsQuery = useUpcomingEvents(EVENT_DAYS_AHEAD, enabled);
+  const habitsQuery = useHabits(enabled);
+  const logsQuery = useHabitLogs(enabled);
+  const routinesQuery = useRoutines(enabled);
+  const routineLogsQuery = useRoutineLogs(enabled);
+  // 데이터를 다 받아왔거나, 받다가 실패해서 더 기다릴 필요가 없는 상태인지.
+  // 하나가 실패했다고 다른 알림(특히 루틴)까지 멈추지 않게, 실패한 것은 빈 목록으로 본다.
+  const allSettled = [todosQuery, eventsQuery, habitsQuery, logsQuery, routinesQuery, routineLogsQuery].every(
+    (query) => query.data !== undefined || query.isError,
+  );
+  const todos = todosQuery.data;
+  const events = eventsQuery.data;
+  const habits = habitsQuery.data;
+  const logs = logsQuery.data;
+  const routines = routinesQuery.data;
+  const routineLogs = routineLogsQuery.data;
   // 아침 브리핑에 넣을 날씨. 날씨는 못 받아도 기다리지 않는다(브리핑에서 날씨 줄만 빠진다).
   const city = useWeatherCity(enabled).data;
   const weather = useWeather(city, enabled).data;
@@ -57,19 +68,23 @@ export function NotificationSync() {
       }
       return;
     }
-    // 데이터를 다 받아오기 전에는 건드리지 않는다. 덜 받은 상태로 예약하면 알림이 빠진다.
-    if (!todos || !events || !habits || !logs || !routines || !routineLogs) return;
+    // 데이터를 받는 중에는 건드리지 않는다. 덜 받은 상태로 예약하면 알림이 빠진다.
+    if (!allSettled) return;
 
     const today = todayISO();
+    const habitList = habits ?? [];
+    const routineList = routines ?? [];
     const reminders = buildReminders(settings, {
-      todos,
-      events,
-      habitCount: habits.length,
-      habitsDoneToday: habits.filter((habit) => logs.get(habit.id)?.has(today)).length,
+      todos: todos ?? [],
+      events: events ?? [],
+      habitCount: habitList.length,
+      habitsDoneToday: habitList.filter((habit) => logs?.get(habit.id)?.has(today)).length,
       forecast: JSON.parse(forecastKey),
-      routines,
+      routines: routineList,
       routinesDoneToday: new Set(
-        routines.filter((routine) => routineLogs.get(routine.id)?.has(today)).map((r) => r.id),
+        routineList
+          .filter((routine) => routineLogs?.get(routine.id)?.has(today))
+          .map((routine) => routine.id),
       ),
     });
     const remindersKey = JSON.stringify(
@@ -95,7 +110,18 @@ export function NotificationSync() {
       }
     }, 800);
     return () => clearTimeout(timer);
-  }, [settings, todos, events, habits, logs, routines, routineLogs, forecastKey, wakeCount]);
+  }, [
+    settings,
+    allSettled,
+    todos,
+    events,
+    habits,
+    logs,
+    routines,
+    routineLogs,
+    forecastKey,
+    wakeCount,
+  ]);
 
   // 로그아웃하면 이 부품이 화면에서 빠진다. 그때 예약해 둔 알림도 지운다.
   useEffect(() => {
