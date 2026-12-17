@@ -2,6 +2,7 @@ import type { Tables } from './database.types';
 import { addDays, formatDate, formatTime, parseISODate, toISODate } from './dates';
 import { todoStartOf } from './repeat';
 import { routineHourMinute, routinesForDate, routineTimeLabel, type Routine } from './routines';
+import { formatMinutes, type TimetableCourse } from './timetable';
 import type { DayForecast } from './weather';
 import { describeWeather, formatTemperature } from './weather-format';
 
@@ -42,6 +43,13 @@ export type NotificationSettings = {
   /** 하루 종일 일정 알림 시각 */
   allDayEventHour: number;
   allDayEventMinute: number;
+  /** 대학교 시간표: 매일 지정 시각 오늘 강의 목록 요약 알림 */
+  timetableDaily: boolean;
+  timetableDailyHour: number;
+  timetableDailyMinute: number;
+  /** 대학교 시간표: 다음 강의 시작 몇 분/시간 전 알림 */
+  timetableBefore: boolean;
+  timetableBeforeMinutes: number;
 };
 
 /** 아침 브리핑을 보내는 기본 시각(오전 7시) */
@@ -74,6 +82,11 @@ export const DEFAULT_SETTINGS: NotificationSettings = {
   eventLeadMinutes: EVENT_LEAD_MINUTES,
   allDayEventHour: MORNING_HOUR,
   allDayEventMinute: 0,
+  timetableDaily: true,
+  timetableDailyHour: 8,
+  timetableDailyMinute: 0,
+  timetableBefore: true,
+  timetableBeforeMinutes: 60,
 };
 /** 일정을 며칠 뒤까지 미리 예약해 둘지 */
 export const EVENT_DAYS_AHEAD = 30;
@@ -85,6 +98,10 @@ const MAX_REMINDERS = 60;
 const ROUTINE_DAYS_AHEAD = 7;
 /** 루틴 알림의 최대 개수. 다른 알림(위의 60개)과 따로 센다. */
 const MAX_ROUTINE_REMINDERS = 100;
+/** 시간표 강의 알림을 며칠 치 미리 예약해 둘지 */
+const TIMETABLE_DAYS_AHEAD = 7;
+/** 시간표 강의 알림의 최대 개수 */
+const MAX_TIMETABLE_REMINDERS = 80;
 
 /** 예약할 알림 하나 */
 export type Reminder = {
@@ -106,6 +123,8 @@ export type ReminderData = {
   routines?: Pick<Routine, 'id' | 'title' | 'time_of_day' | 'weekdays' | 'kind' | 'notify' | 'created_at'>[];
   /** 오늘 이미 완료한 루틴의 id. 오늘 완료한 루틴은 알리지 않는다. */
   routinesDoneToday?: ReadonlySet<string>;
+  /** 활성 학기의 대학교 시간표 과목 목록 */
+  timetableCourses?: Pick<TimetableCourse, 'name' | 'room' | 'slots'>[];
 };
 
 /** 브리핑 알림의 날씨 한 줄. 예: "🌧️ 광명 5°/9° 비 · 비 60% ☂️ 우산 챙기세요" */
@@ -263,10 +282,91 @@ export function buildReminders(
       .slice(0, max);
 
   const routineReminders = settings.routines ? buildRoutineReminders(data, today) : [];
+  const timetableReminders = buildTimetableReminders(settings, data.timetableCourses ?? [], today);
   return [
     ...upcoming(reminders, MAX_REMINDERS),
     ...upcoming(routineReminders, MAX_ROUTINE_REMINDERS),
+    ...upcoming(timetableReminders, MAX_TIMETABLE_REMINDERS),
   ].sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+
+function formatLectureLeadText(minutes: number): string {
+  if (minutes <= 0) return '곧 시작';
+  if (minutes >= 60 && minutes % 60 === 0) return `${minutes / 60}시간 전`;
+  if (minutes > 60) {
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    return `${h}시간 ${m}분 전`;
+  }
+  return `${minutes}분 전`;
+}
+
+/**
+ * 대학교 시간표 강의 알림:
+ * 1) 매일 사용자가 지정한 시각에 오늘 있는 강의 목록 요약 알림
+ * 2) 각 강의 시작 N시간/분 전 알림
+ */
+function buildTimetableReminders(
+  settings: NotificationSettings,
+  courses: readonly Pick<TimetableCourse, 'name' | 'room' | 'slots'>[],
+  today: string,
+): Reminder[] {
+  const dailyOn = settings.timetableDaily ?? true;
+  const beforeOn = settings.timetableBefore ?? true;
+  if ((!dailyOn && !beforeOn) || courses.length === 0) return [];
+
+  const dailyHour = settings.timetableDailyHour ?? 8;
+  const dailyMinute = settings.timetableDailyMinute ?? 0;
+  const beforeMinutes = Math.max(0, settings.timetableBeforeMinutes ?? 60);
+  const leadText = formatLectureLeadText(beforeMinutes);
+
+  const reminders: Reminder[] = [];
+
+  for (let offset = 0; offset < TIMETABLE_DAYS_AHEAD; offset++) {
+    const date = addDays(today, offset);
+    // TimetableSlot.day: 0=월 .. 6=일 (JS getDay(): 0=일 .. 6=토)
+    const jsDay = parseISODate(date).getDay();
+    const ttDay = (jsDay + 6) % 7;
+
+    const dayLectures = courses
+      .flatMap((course) =>
+        course.slots
+          .filter((slot) => slot.day === ttDay)
+          .map((slot) => ({ course, slot })),
+      )
+      .sort((a, b) => a.slot.startMin - b.slot.startMin);
+
+    if (dayLectures.length === 0) continue;
+
+    if (dailyOn) {
+      const lines = dayLectures.map(({ course, slot }) => {
+        const roomPart = course.room ? ` (${course.room})` : '';
+        return `${formatMinutes(slot.startMin)} ${course.name}${roomPart}`;
+      });
+      reminders.push({
+        at: at(date, dailyHour, dailyMinute),
+        title: `📚 오늘의 강의 (${dayLectures.length}개)`,
+        body: lines.join('\n'),
+      });
+    }
+
+    if (beforeOn) {
+      for (const { course, slot } of dayLectures) {
+        const startHour = Math.floor(slot.startMin / 60);
+        const startMin = slot.startMin % 60;
+        const startAt = at(date, startHour, startMin);
+        const fireAt = new Date(startAt.getTime() - beforeMinutes * 60_000);
+        const roomPart = course.room ? ` · ${course.room}` : '';
+        reminders.push({
+          at: fireAt,
+          title: `🎓 ${course.name} (${leadText})`,
+          body: `${formatMinutes(slot.startMin)}~${formatMinutes(slot.endMin)}${roomPart} 강의가 곧 시작해요.`,
+        });
+      }
+    }
+  }
+
+  return reminders;
 }
 
 /** 하루 루틴 알림. 오늘부터 며칠 치, 루틴마다 정한 요일·시각에 하나씩 만든다. */

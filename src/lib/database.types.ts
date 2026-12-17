@@ -206,6 +206,44 @@ type StudyGroupMemberRow = {
   joined_at: string;
 };
 
+type StudyRelayCourseRow = {
+  id: string;
+  user_id: string;
+  name: string;
+  steps: unknown;
+  auto_advance: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+type TimetableSemesterRow = {
+  id: string;
+  user_id: string;
+  name: string;
+  is_active: boolean;
+  start_hour: number;
+  end_hour: number;
+  show_weekend: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+type TimetableCourseRow = {
+  id: string;
+  user_id: string;
+  semester_id: string;
+  subject_id: string | null;
+  name: string;
+  professor: string;
+  room: string;
+  credits: number;
+  color: string;
+  slots: unknown;
+  memo: string;
+  created_at: string;
+  updated_at: string;
+};
+
 export type Database = {
   __InternalSupabase: {
     PostgrestVersion: '14.18';
@@ -288,6 +326,35 @@ export type Database = {
       study_live: Table<StudyLiveRow, 'user_id' | 'subject_name' | 'updated_at'>;
       study_groups: Table<StudyGroupRow, 'id' | 'description' | 'created_at'>;
       study_group_members: Table<StudyGroupMemberRow, 'joined_at'>;
+      study_relay_courses: Table<
+        StudyRelayCourseRow,
+        'id' | 'user_id' | 'steps' | 'auto_advance' | 'created_at' | 'updated_at'
+      >;
+      timetable_semesters: Table<
+        TimetableSemesterRow,
+        | 'id'
+        | 'user_id'
+        | 'is_active'
+        | 'start_hour'
+        | 'end_hour'
+        | 'show_weekend'
+        | 'created_at'
+        | 'updated_at'
+      >;
+      timetable_courses: Table<
+        TimetableCourseRow,
+        | 'id'
+        | 'user_id'
+        | 'subject_id'
+        | 'professor'
+        | 'room'
+        | 'credits'
+        | 'color'
+        | 'slots'
+        | 'memo'
+        | 'created_at'
+        | 'updated_at'
+      >;
     };
     Views: { [_ in never]: never };
     Functions: {

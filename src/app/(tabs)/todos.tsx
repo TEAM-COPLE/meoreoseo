@@ -387,7 +387,9 @@ export default function TodosScreen() {
       ) : (
         <>
           <View style={styles.filterBar}>
-            <Segmented options={FILTERS} value={filter} onChange={changeFilter} />
+            <View style={styles.filterSegmented}>
+              <Segmented options={FILTERS} value={filter} onChange={changeFilter} />
+            </View>
             {(() => {
               const activeCount =
                 (priorityFilter !== -1 ? 1 : 0) + (activeTagFilter !== 'all' ? 1 : 0);
@@ -689,15 +691,17 @@ const styles = StyleSheet.create({
   },
   filterBar: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: Spacing.two,
   },
+  filterSegmented: {
+    flex: 1,
+    minWidth: 0,
+  },
   filterToggle: {
-    minHeight: 36,
+    minHeight: 40,
     paddingHorizontal: Spacing.three - 2,
-    borderRadius: Radius.full,
+    borderRadius: Radius.medium,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',

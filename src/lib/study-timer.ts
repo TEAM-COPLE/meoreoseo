@@ -18,7 +18,7 @@ import { supabase } from './supabase';
  * 앱을 벗어날 때 멈추는 일은 components/study-timer-sync.tsx 가 맡는다.
  */
 
-export type StudyTimerMode = 'normal' | 'flight' | 'space' | 'pomodoro';
+export type StudyTimerMode = 'normal' | 'flight' | 'space' | 'pomodoro' | 'relay';
 
 type RunningTimer = {
   userId: string;
@@ -182,7 +182,7 @@ async function clearLive(userId: string) {
  */
 export async function startStudy(
   userId: string,
-  subject: { id: string; name: string; color?: string | null } | null,
+  subject: { id: string | null; name: string; color?: string | null } | null,
   mode: StudyTimerMode = 'normal',
 ): Promise<void> {
   await loadStudyTimer();

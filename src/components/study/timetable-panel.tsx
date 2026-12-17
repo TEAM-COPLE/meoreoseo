@@ -1,0 +1,2191 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { router } from "expo-router";
+import {
+    Bell,
+    BookOpen,
+    Check,
+    CheckSquare,
+    ChevronDown,
+    Clock,
+    Copy,
+    Edit3,
+    GraduationCap,
+    MapPin,
+    MoreVertical,
+    Play,
+    Plus,
+    Sparkles,
+    Trash2,
+    User,
+    X,
+} from "lucide-react-native";
+import { useEffect, useMemo, useState } from "react";
+import {
+    Keyboard,
+    Platform,
+    Pressable,
+    ScrollView,
+    Share,
+    StyleSheet,
+    TextInput,
+    View,
+} from "react-native";
+
+import { GpaCalculatorModal } from "@/components/study/gpa-calculator-modal";
+import { ThemedText } from "@/components/themed-text";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/screen";
+import { ThemedModal } from "@/components/ui/themed-modal";
+import { Radius, Spacing } from "@/constants/theme";
+import { useResponsive } from "@/hooks/use-responsive";
+import { useAddStudySubjects, useStudySubjects } from "@/hooks/use-study";
+import { useTheme } from "@/hooks/use-theme";
+import { useAuth } from "@/lib/auth";
+import { confirm, errorMessage } from "@/lib/format";
+import {
+    calculateSemesterGpa,
+    formatGpa,
+    loadGpaStore,
+    saveGpaStore,
+    type GpaStore,
+} from "@/lib/gpa";
+import { queryClient } from "@/lib/query";
+import { startStudy } from "@/lib/study-timer";
+import { vibrateTimer } from "@/lib/timer-haptics";
+import {
+    createTimetableId,
+    DAY_LABELS,
+    deleteCourseRemote,
+    deleteSemesterRemote,
+    findOverlappingCourse,
+    formatMinutes,
+    loadTimetableStore,
+    parseTimetableImportCode,
+    parseTimeToMinutes,
+    saveTimetableStore,
+    TIMETABLE_AI_PROMPT,
+    TIMETABLE_PALETTE,
+    totalSemesterCredits,
+    upsertCourseRemote,
+    upsertSemesterRemote,
+    type ImportedTimetableCourse,
+    type TimetableCourse,
+    type TimetableSemester,
+    type TimetableSlot,
+    type TimetableStore,
+} from "@/lib/timetable";
+
+const CLOCK_FORMAT_KEY = "meoreoseo:timetable_clock_format_v1";
+
+function formatAxisHour(hour24: number, use12Hour: boolean): string {
+  if (!use12Hour) return String(hour24);
+  const h = hour24 % 12;
+  return String(h === 0 ? 12 : h);
+}
+
+function formatSlotTime(min: number, use12Hour: boolean): string {
+  if (!use12Hour) return formatMinutes(min);
+  const safe = Math.max(0, Math.min(24 * 60, Math.round(min)));
+  const h24 = Math.floor(safe / 60);
+  const m = safe % 60;
+  const period = h24 < 12 ? "오전" : "오후";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${period} ${h12}:${String(m).padStart(2, "0")}`;
+}
+
+function normalizeTimerSubjectName(name: string): string {
+  return name.trim().slice(0, 20);
+}
+
+/**
+ * 대학교 시간표 패널 (에브리타임 스타일).
+ * - 학기별 시간표 관리, AI 프롬프트 일괄 가져오기, 과목 직접 입력 지원
+ * - 과목 추가 시 공부 타이머 과목 연동 여부를 팝업으로 선택
+ * - 과목 블록 탭 → "이 과목을 공부할까요?"(과목명 자동 적용 + 타이머 탭 이동)
+ */
+export function TimetablePanel({
+  onOpenTimer,
+}: {
+  onOpenTimer?: (subjectId: string | null) => void;
+}) {
+  const theme = useTheme();
+  const responsive = useResponsive();
+  const hourHeight = responsive.timetableHourHeight;
+  const { userId } = useAuth();
+  const studySubjects = useStudySubjects();
+  const addStudySubjects = useAddStudySubjects();
+
+  const [store, setStore] = useState<TimetableStore | null>(null);
+  const [selectedCourse, setSelectedCourse] = useState<TimetableCourse | null>(
+    null,
+  );
+  const [editingCourse, setEditingCourse] = useState<
+    TimetableCourse | "new" | null
+  >(null);
+  const [semesterModalOpen, setSemesterModalOpen] = useState(false);
+  const [newSemesterName, setNewSemesterName] = useState("");
+  const [use12Hour, setUse12Hour] = useState(true);
+
+  useEffect(() => {
+    AsyncStorage.getItem(CLOCK_FORMAT_KEY)
+      .then((val) => {
+        if (val === "24") setUse12Hour(false);
+        else if (val === "12") setUse12Hour(true);
+      })
+      .catch(() => {});
+  }, []);
+
+  function setClockMode(next12Hour: boolean) {
+    setUse12Hour(next12Hour);
+    AsyncStorage.setItem(CLOCK_FORMAT_KEY, next12Hour ? "12" : "24").catch(
+      () => {},
+    );
+  }
+
+  // 시간표 과목을 공부 타이머 과목 목록에 추가할지 묻는 팝업 상태
+  const [subjectSyncPrompt, setSubjectSyncPrompt] = useState<
+    TimetableCourse[] | null
+  >(null);
+  const [syncingSubjects, setSyncingSubjects] = useState(false);
+
+  // AI 프롬프트 기반 JSON 코드 가져오기 모달 상태
+  const [aiImportOpen, setAiImportOpen] = useState(false);
+  const [promptCopied, setPromptCopied] = useState(false);
+  const [importCode, setImportCode] = useState("");
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importMode, setImportMode] = useState<"replace" | "merge">("replace");
+  const [importCandidates, setImportCandidates] = useState<
+    (ImportedTimetableCourse & { selected: boolean })[] | null
+  >(null);
+
+  // 과목 멀티 삭제 상태
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  // 깔끔한 단일 헤더용 메뉴 / 학기 선택 시트 / 학점 평점 계산기
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [semesterPickerOpen, setSemesterPickerOpen] = useState(false);
+  const [gpaOpen, setGpaOpen] = useState(false);
+  const [gpaStore, setGpaStore] = useState<GpaStore>({
+    scale: "4.5",
+    entries: {},
+    extras: [],
+  });
+
+  useEffect(() => {
+    let alive = true;
+    loadTimetableStore(userId).then((loaded) => {
+      if (alive) setStore(loaded);
+    });
+    loadGpaStore(userId).then((loadedGpa) => {
+      if (alive) setGpaStore(loadedGpa);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [userId]);
+
+  function handleChangeGpaStore(next: GpaStore) {
+    setGpaStore(next);
+    saveGpaStore(userId, next).catch(() => {});
+  }
+
+  const activeSemester = useMemo(
+    () =>
+      store?.semesters.find((s) => s.isActive) ?? store?.semesters[0] ?? null,
+    [store],
+  );
+
+  const semesterCourses = useMemo(
+    () =>
+      (store?.courses ?? []).filter((c) => c.semesterId === activeSemester?.id),
+    [store, activeSemester],
+  );
+
+  const activeSemesterGpa = useMemo(
+    () =>
+      activeSemester
+        ? calculateSemesterGpa(
+            activeSemester.id,
+            store?.courses ?? [],
+            gpaStore,
+          )
+        : null,
+    [activeSemester, store, gpaStore],
+  );
+
+  // 표시할 요일(월~금 기본, 토/일 수업이 있거나 showWeekend면 확장)
+  const dayCount = useMemo(() => {
+    if (!activeSemester) return 5;
+    const hasSun = semesterCourses.some((c) =>
+      c.slots.some((s) => s.day === 6),
+    );
+    const hasSat = semesterCourses.some((c) =>
+      c.slots.some((s) => s.day === 5),
+    );
+    if (hasSun) return 7;
+    if (hasSat || activeSemester.showWeekend) return 6;
+    return 5;
+  }, [activeSemester, semesterCourses]);
+
+  // 표시할 시간 범위 자동 맞춤
+  const { startHour, endHour } = useMemo(() => {
+    let minH = activeSemester?.startHour ?? 9;
+    let maxH = activeSemester?.endHour ?? 18;
+    for (const c of semesterCourses) {
+      for (const s of c.slots) {
+        minH = Math.min(minH, Math.floor(s.startMin / 60));
+        maxH = Math.max(maxH, Math.ceil(s.endMin / 60));
+      }
+    }
+    return {
+      startHour: Math.max(7, Math.min(minH, 12)),
+      endHour: Math.min(23, Math.max(maxH, 18)),
+    };
+  }, [activeSemester, semesterCourses]);
+
+  const hours = useMemo(() => {
+    const arr: number[] = [];
+    for (let h = startHour; h < endHour; h++) arr.push(h);
+    return arr;
+  }, [startHour, endHour]);
+
+  async function persist(next: TimetableStore) {
+    setStore(next);
+    await saveTimetableStore(userId, next);
+    queryClient.invalidateQueries({ queryKey: ["timetable-notifications"] });
+  }
+
+  async function switchSemester(semesterId: string) {
+    if (!store) return;
+    const nextSemesters = store.semesters.map((s) => ({
+      ...s,
+      isActive: s.id === semesterId,
+      updatedAt: new Date().toISOString(),
+    }));
+    await persist({ ...store, semesters: nextSemesters });
+    const target = nextSemesters.find((s) => s.id === semesterId);
+    if (target) await upsertSemesterRemote(userId, target);
+  }
+
+  async function createSemester() {
+    if (!store) return;
+    const trimmed = newSemesterName.trim();
+    if (!trimmed) return;
+    const created: TimetableSemester = {
+      id: createTimetableId(),
+      name: trimmed.slice(0, 40),
+      isActive: true,
+      startHour: 9,
+      endHour: 18,
+      showWeekend: false,
+      updatedAt: new Date().toISOString(),
+    };
+    const nextSemesters = [
+      created,
+      ...store.semesters.map((s) => ({ ...s, isActive: false })),
+    ];
+    await persist({ ...store, semesters: nextSemesters });
+    await upsertSemesterRemote(userId, created);
+    setNewSemesterName("");
+    setSemesterModalOpen(false);
+  }
+
+  function findMatchingStudySubject(course: TimetableCourse) {
+    const list = studySubjects.data ?? [];
+    if (course.subjectId) {
+      const byId = list.find((s) => s.id === course.subjectId);
+      if (byId) return byId;
+    }
+    const targetName = normalizeTimerSubjectName(course.name).toLowerCase();
+    return list.find((s) => s.name.trim().toLowerCase() === targetName) ?? null;
+  }
+
+  function promptAddToTimerSubjects(coursesToCheck: TimetableCourse[]) {
+    const existingNames = new Set(
+      (studySubjects.data ?? []).map((s) => s.name.trim().toLowerCase()),
+    );
+    const seen = new Set<string>();
+    const missing: TimetableCourse[] = [];
+    for (const c of coursesToCheck) {
+      const key = normalizeTimerSubjectName(c.name).toLowerCase();
+      if (!key || existingNames.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      missing.push(c);
+    }
+    if (missing.length > 0) {
+      setSubjectSyncPrompt(missing);
+    }
+  }
+
+  async function confirmAddTimerSubjects() {
+    if (!subjectSyncPrompt || syncingSubjects) return;
+    setSyncingSubjects(true);
+    try {
+      await addStudySubjects.mutateAsync(
+        subjectSyncPrompt.map((c) => ({
+          name: normalizeTimerSubjectName(c.name),
+          color: c.color,
+        })),
+      );
+      setSubjectSyncPrompt(null);
+    } catch {
+      setSubjectSyncPrompt(null);
+    } finally {
+      setSyncingSubjects(false);
+    }
+  }
+
+  async function saveCourse(draft: Omit<TimetableCourse, "updatedAt">) {
+    if (!store || !activeSemester) return;
+    const updated: TimetableCourse = {
+      ...draft,
+      semesterId: activeSemester.id,
+      updatedAt: new Date().toISOString(),
+    };
+    const exists = store.courses.some((c) => c.id === updated.id);
+    const nextCourses = exists
+      ? store.courses.map((c) => (c.id === updated.id ? updated : c))
+      : [...store.courses, updated];
+    await persist({ ...store, courses: nextCourses });
+    await upsertSemesterRemote(userId, activeSemester);
+    await upsertCourseRemote(userId, updated);
+    setEditingCourse(null);
+    setSelectedCourse(null);
+    if (!exists) {
+      promptAddToTimerSubjects([updated]);
+    }
+  }
+
+  async function deleteCourse(course: TimetableCourse) {
+    if (!store) return;
+    const ok = await confirm({
+      title: "과목 삭제",
+      message: `'${course.name}' 과목을 시간표에서 삭제할까요?`,
+      confirmLabel: "삭제",
+    });
+    if (!ok) return;
+    const nextCourses = store.courses.filter((c) => c.id !== course.id);
+    await persist({ ...store, courses: nextCourses });
+    await deleteCourseRemote(userId, course.id);
+    setSelectedCourse(null);
+  }
+
+  function toggleCourseSelect(courseId: string) {
+    setSelectedIds((prev) =>
+      prev.includes(courseId)
+        ? prev.filter((id) => id !== courseId)
+        : [...prev, courseId],
+    );
+  }
+
+  async function handleMultiDeleteCourses() {
+    if (!store || selectedIds.length === 0) return;
+    const ok = await confirm({
+      title: "선택한 과목 삭제",
+      message: `선택한 ${selectedIds.length}개 과목을 시간표에서 삭제할까요?`,
+      confirmLabel: "삭제",
+    });
+    if (!ok) return;
+    const idSet = new Set(selectedIds);
+    const nextCourses = store.courses.filter((c) => !idSet.has(c.id));
+    await persist({ ...store, courses: nextCourses });
+    for (const id of selectedIds) {
+      await deleteCourseRemote(userId, id);
+    }
+    setSelectedIds([]);
+    setSelectMode(false);
+  }
+
+  async function handleDeleteCurrentTimetable() {
+    if (!store || !activeSemester) return;
+    const hasMultipleSemesters = store.semesters.length > 1;
+    const ok = await confirm({
+      title: hasMultipleSemesters ? "현재 시간표 삭제" : "현재 시간표 비우기",
+      message: hasMultipleSemesters
+        ? `'${activeSemester.name}' 시간표와 등록된 과목(${semesterCourses.length}개)을 모두 삭제할까요?`
+        : `'${activeSemester.name}' 시간표의 모든 과목(${semesterCourses.length}개)을 삭제할까요?`,
+      confirmLabel: hasMultipleSemesters ? "삭제" : "비우기",
+    });
+    if (!ok) return;
+
+    const toDeleteCourses = semesterCourses;
+    if (hasMultipleSemesters) {
+      const remainingSemesters = store.semesters
+        .filter((s) => s.id !== activeSemester.id)
+        .map((s, idx) => ({ ...s, isActive: idx === 0 }));
+      const remainingCourses = store.courses.filter(
+        (c) => c.semesterId !== activeSemester.id,
+      );
+      await persist({
+        semesters: remainingSemesters,
+        courses: remainingCourses,
+      });
+      await deleteSemesterRemote(userId, activeSemester.id);
+      if (remainingSemesters[0]) {
+        await upsertSemesterRemote(userId, remainingSemesters[0]);
+      }
+    } else {
+      const remainingCourses = store.courses.filter(
+        (c) => c.semesterId !== activeSemester.id,
+      );
+      await persist({ ...store, courses: remainingCourses });
+      for (const c of toDeleteCourses) {
+        await deleteCourseRemote(userId, c.id);
+      }
+    }
+    setSelectedIds([]);
+    setSelectMode(false);
+  }
+
+  async function startTimerForCourse(course: TimetableCourse) {
+    if (!userId) return;
+    const matched = findMatchingStudySubject(course);
+    vibrateTimer("start");
+    await startStudy(
+      userId,
+      {
+        id: matched?.id ?? null,
+        name: normalizeTimerSubjectName(course.name),
+        color: course.color,
+      },
+      "normal",
+    );
+    setSelectedCourse(null);
+    onOpenTimer?.(matched?.id ?? null);
+  }
+
+  async function handleCopyPrompt() {
+    if (
+      Platform.OS === "web" &&
+      typeof navigator !== "undefined" &&
+      navigator.clipboard
+    ) {
+      try {
+        await navigator.clipboard.writeText(TIMETABLE_AI_PROMPT);
+        setPromptCopied(true);
+        setTimeout(() => setPromptCopied(false), 2000);
+        return;
+      } catch {
+        // fallback below
+      }
+    }
+    await Share.share({ message: TIMETABLE_AI_PROMPT }).catch(() => {});
+  }
+
+  function handleParseImportCode() {
+    setImportError(null);
+    try {
+      const parsed = parseTimetableImportCode(importCode);
+      setImportCandidates(parsed.map((c) => ({ ...c, selected: true })));
+    } catch (err) {
+      setImportError(errorMessage(err));
+      setImportCandidates(null);
+    }
+  }
+
+  async function applyImportedCourses() {
+    if (!store || !activeSemester || !importCandidates) return;
+    const picked = importCandidates.filter((c) => c.selected);
+    if (picked.length === 0) return;
+
+    const now = new Date().toISOString();
+    const shouldReplace = importMode === "replace";
+    const existingInSemester = shouldReplace ? [] : semesterCourses;
+    const accepted: TimetableCourse[] = [];
+    const skippedNames: string[] = [];
+
+    for (const c of picked) {
+      const candidate: TimetableCourse = {
+        id: createTimetableId(),
+        semesterId: activeSemester.id,
+        subjectId: null,
+        name: c.name,
+        professor: c.professor,
+        room: c.room,
+        credits: c.credits,
+        color: c.color,
+        slots: c.slots,
+        memo: "",
+        updatedAt: now,
+      };
+      // 시간 중첩 방지: 기존(또는 먼저 추가된) 과목과 겹치면 중복 추가하지 않는다.
+      const conflict = findOverlappingCourse(candidate.slots, [
+        ...existingInSemester,
+        ...accepted,
+      ]);
+      if (conflict) {
+        skippedNames.push(c.name);
+        continue;
+      }
+      accepted.push(candidate);
+    }
+
+    if (accepted.length === 0) {
+      setImportError(
+        "선택한 과목들이 기존 시간표와 모두 시간이 겹쳐요. '기존 시간표 덮어쓰기'를 선택하거나 겹치는 과목을 제외해 주세요.",
+      );
+      return;
+    }
+
+    const otherSemesterCourses = store.courses.filter(
+      (c) => c.semesterId !== activeSemester.id,
+    );
+    const nextCourses = shouldReplace
+      ? [...otherSemesterCourses, ...accepted]
+      : [...store.courses, ...accepted];
+
+    await persist({ ...store, courses: nextCourses });
+    await upsertSemesterRemote(userId, activeSemester);
+
+    if (shouldReplace) {
+      for (const old of semesterCourses) {
+        await deleteCourseRemote(userId, old.id);
+      }
+    }
+    for (const c of accepted) {
+      await upsertCourseRemote(userId, c);
+    }
+
+    setAiImportOpen(false);
+    setImportCode("");
+    setImportError(null);
+    setImportCandidates(null);
+    setSelectedIds([]);
+    setSelectMode(false);
+    promptAddToTimerSubjects(accepted);
+  }
+
+  if (!store || !activeSemester) {
+    return (
+      <Card>
+        <ThemedText type="small" themeColor="textSecondary">
+          시간표를 불러오는 중…
+        </ThemedText>
+      </Card>
+    );
+  }
+
+  return (
+    <>
+      <Card>
+        {/* 깔끔한 단일 헤더: 학기명·학점(좌) + 과목 추가 / 더보기 메뉴(우) */}
+        <View style={styles.cleanHeader}>
+          <Pressable
+            onPress={() => setSemesterPickerOpen(true)}
+            style={({ pressed }) => [
+              styles.semesterTitleBtn,
+              { opacity: pressed ? 0.72 : 1 },
+            ]}
+          >
+            <View style={styles.semesterTitleLine}>
+              <ThemedText type="smallBold" style={styles.semesterTitleText}>
+                {activeSemester.name}
+              </ThemedText>
+              <ChevronDown
+                size={15}
+                color={theme.textSecondary}
+                strokeWidth={2.2}
+              />
+            </View>
+            <ThemedText
+              type="small"
+              themeColor="textSecondary"
+              style={{ fontSize: 11 }}
+            >
+              {semesterCourses.length}과목 ·{" "}
+              {totalSemesterCredits(semesterCourses)}학점
+              {activeSemesterGpa?.gpa !== null && activeSemesterGpa
+                ? ` · 평점 ${formatGpa(activeSemesterGpa.gpa)}`
+                : ""}{" "}
+              · {use12Hour ? "12시간" : "24시간"}
+            </ThemedText>
+          </Pressable>
+
+          <View style={styles.headerIconGroup}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="학점 평점 계산기"
+              onPress={() => setGpaOpen(true)}
+              style={({ pressed }) => [
+                styles.gpaPillBtn,
+                {
+                  backgroundColor: theme.backgroundSelected,
+                  borderColor: theme.border,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <GraduationCap size={14} color={theme.tint} strokeWidth={2.2} />
+              <ThemedText
+                type="smallBold"
+                style={{ fontSize: 11, color: theme.text }}
+              >
+                {activeSemesterGpa?.gpa !== null && activeSemesterGpa
+                  ? formatGpa(activeSemesterGpa.gpa)
+                  : "평점"}
+              </ThemedText>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="과목 추가"
+              onPress={() => setEditingCourse("new")}
+              style={({ pressed }) => [
+                styles.headerActionBtn,
+                {
+                  backgroundColor: theme.tint,
+                  opacity: pressed ? 0.8 : 1,
+                },
+              ]}
+            >
+              <Plus size={16} color={theme.onTint} strokeWidth={2.4} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="시간표 메뉴 열기"
+              onPress={() => setMenuOpen(true)}
+              style={({ pressed }) => [
+                styles.headerActionBtn,
+                {
+                  backgroundColor: theme.backgroundSelected,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <MoreVertical size={16} color={theme.text} strokeWidth={2} />
+            </Pressable>
+          </View>
+        </View>
+
+        {/* 멀티 삭제 선택 모드일 때만 표시되는 선택 바 */}
+        {selectMode ? (
+          <View
+            style={[
+              styles.multiBar,
+              {
+                backgroundColor: theme.tintSoft,
+                borderColor: theme.tint,
+              },
+            ]}
+          >
+            <ThemedText
+              type="smallBold"
+              style={{ fontSize: 12, color: theme.tint, flex: 1 }}
+            >
+              {selectedIds.length}개 선택됨
+            </ThemedText>
+            <Pressable
+              onPress={() =>
+                setSelectedIds(
+                  selectedIds.length === semesterCourses.length
+                    ? []
+                    : semesterCourses.map((c) => c.id),
+                )
+              }
+              style={styles.multiTextBtn}
+            >
+              <ThemedText
+                type="smallBold"
+                style={{ fontSize: 11, color: theme.tint }}
+              >
+                {selectedIds.length === semesterCourses.length
+                  ? "전체 해제"
+                  : "전체 선택"}
+              </ThemedText>
+            </Pressable>
+            <Button
+              label="삭제"
+              size="small"
+              variant="danger"
+              disabled={selectedIds.length === 0}
+              onPress={handleMultiDeleteCourses}
+            />
+            <Button
+              label="취소"
+              size="small"
+              variant="secondary"
+              onPress={() => {
+                setSelectMode(false);
+                setSelectedIds([]);
+              }}
+            />
+          </View>
+        ) : null}
+
+        {/* 에브리타임 스타일 주간 그리드 */}
+        <View style={[styles.gridWrap, { borderColor: theme.border }]}>
+          {/* 요일 헤더 */}
+          <View
+            style={[styles.dayHeaderRow, { borderBottomColor: theme.border }]}
+          >
+            <View style={styles.timeAxisHeader} />
+            {Array.from({ length: dayCount }).map((_, dayIdx) => (
+              <View
+                key={dayIdx}
+                style={[
+                  styles.dayHeaderCell,
+                  { borderLeftColor: theme.border },
+                ]}
+              >
+                <ThemedText type="smallBold" style={{ fontSize: 12 }}>
+                  {DAY_LABELS[dayIdx]}
+                </ThemedText>
+              </View>
+            ))}
+          </View>
+
+          {/* 시간표 본체 */}
+          <View
+            style={[styles.gridBody, { height: hours.length * hourHeight }]}
+          >
+            {/* 시간 축 */}
+            <View style={styles.timeAxis}>
+              {hours.map((h) => (
+                <View
+                  key={h}
+                  style={[
+                    styles.timeCell,
+                    { height: hourHeight, borderTopColor: theme.border },
+                  ]}
+                >
+                  <ThemedText
+                    type="small"
+                    themeColor="textSecondary"
+                    style={{ fontSize: 10 }}
+                  >
+                    {formatAxisHour(h, use12Hour)}
+                  </ThemedText>
+                </View>
+              ))}
+            </View>
+
+            {/* 요일 컬럼들 */}
+            {Array.from({ length: dayCount }).map((_, dayIdx) => {
+              const dayBlocks = semesterCourses.flatMap((course) =>
+                course.slots
+                  .filter((slot) => slot.day === dayIdx)
+                  .map((slot, slotIdx) => ({
+                    course,
+                    slot,
+                    key: `${course.id}-${slotIdx}`,
+                  })),
+              );
+              return (
+                <View
+                  key={dayIdx}
+                  style={[styles.dayColumn, { borderLeftColor: theme.border }]}
+                >
+                  {/* 배경 시간선 */}
+                  {hours.map((h) => (
+                    <View
+                      key={h}
+                      style={[
+                        styles.gridLine,
+                        { height: hourHeight, borderTopColor: theme.border },
+                      ]}
+                    />
+                  ))}
+
+                  {/* 과목 블록 */}
+                  {dayBlocks.map(({ course, slot, key }) => {
+                    const top =
+                      ((slot.startMin - startHour * 60) / 60) * hourHeight;
+                    const height = Math.max(
+                      24,
+                      ((slot.endMin - slot.startMin) / 60) * hourHeight,
+                    );
+                    const isPicked =
+                      selectMode && selectedIds.includes(course.id);
+                    return (
+                      <Pressable
+                        key={key}
+                        onPress={() => {
+                          if (selectMode) toggleCourseSelect(course.id);
+                          else setSelectedCourse(course);
+                        }}
+                        style={({ pressed }) => [
+                          styles.courseBlock,
+                          {
+                            top,
+                            height: height - 2,
+                            backgroundColor: course.color || "#4C6EF5",
+                            opacity: selectMode
+                              ? isPicked
+                                ? 1
+                                : 0.5
+                              : pressed
+                                ? 0.85
+                                : 0.94,
+                            borderWidth: isPicked ? 2 : 0,
+                            borderColor: "#FFFFFF",
+                          },
+                        ]}
+                      >
+                        <ThemedText type="smallBold" style={styles.blockTitle}>
+                          {isPicked ? `✓ ${course.name}` : course.name}
+                        </ThemedText>
+                        {course.room ? (
+                          <ThemedText style={styles.blockSub}>
+                            {course.room}
+                          </ThemedText>
+                        ) : null}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              );
+            })}
+          </View>
+        </View>
+
+        {semesterCourses.length === 0 ? (
+          <ThemedText
+            type="small"
+            themeColor="textSecondary"
+            style={styles.emptyHint}
+          >
+            우측 상단 + 버튼으로 과목을 추가하거나 ⋮ 메뉴에서 AI 프롬프트로
+            시간표를 한 번에 불러올 수 있어요.
+          </ThemedText>
+        ) : null}
+      </Card>
+
+      {/* 과목 상세 팝업 */}
+      {selectedCourse ? (
+        <ThemedModal
+          visible
+          onClose={() => setSelectedCourse(null)}
+          maxWidth={420}
+          dismissOnBackdrop
+        >
+          <View style={styles.detailHeader}>
+            <View style={styles.detailTitleRow}>
+              <View
+                style={[
+                  styles.detailDot,
+                  { backgroundColor: selectedCourse.color },
+                ]}
+              />
+              <ThemedText
+                type="smallBold"
+                style={{ fontSize: 17, flex: 1 }}
+              >
+                {selectedCourse.name}
+              </ThemedText>
+            </View>
+            <Pressable onPress={() => setSelectedCourse(null)} hitSlop={8}>
+              <X size={20} color={theme.textSecondary} />
+            </Pressable>
+          </View>
+
+          <View style={styles.detailMeta}>
+            {selectedCourse.professor ? (
+              <View style={styles.metaRow}>
+                <User size={14} color={theme.textSecondary} />
+                <ThemedText type="small">
+                  {selectedCourse.professor} 교수님
+                </ThemedText>
+              </View>
+            ) : null}
+            {selectedCourse.room ? (
+              <View style={styles.metaRow}>
+                <MapPin size={14} color={theme.textSecondary} />
+                <ThemedText type="small">{selectedCourse.room}</ThemedText>
+              </View>
+            ) : null}
+            <View style={styles.metaRow}>
+              <BookOpen size={14} color={theme.textSecondary} />
+              <ThemedText type="small">
+                {selectedCourse.credits}학점 ·{" "}
+                {selectedCourse.slots
+                  .map(
+                    (s) =>
+                      `${DAY_LABELS[s.day]} ${formatSlotTime(s.startMin, use12Hour)}~${formatSlotTime(s.endMin, use12Hour)}`,
+                  )
+                  .join(", ")}
+              </ThemedText>
+            </View>
+          </View>
+
+          <View style={styles.detailActions}>
+            <Button
+              label="이 과목을 공부할까요? (타이머 시작)"
+              icon={(c) => <Play size={14} color={c} />}
+              onPress={() => startTimerForCourse(selectedCourse)}
+            />
+          </View>
+
+          <View style={styles.detailFooter}>
+            <Button
+              label="수정"
+              size="small"
+              variant="secondary"
+              icon={(c) => <Edit3 size={13} color={c} />}
+              onPress={() => {
+                setEditingCourse(selectedCourse);
+                setSelectedCourse(null);
+              }}
+            />
+            <Button
+              label="삭제"
+              size="small"
+              variant="danger"
+              icon={(c) => <Trash2 size={13} color={c} />}
+              onPress={() => deleteCourse(selectedCourse)}
+            />
+          </View>
+        </ThemedModal>
+      ) : null}
+
+      {/* 과목 직접 입력 / 수정 모달 */}
+      {editingCourse ? (
+        <CourseEditorModal
+          initial={editingCourse === "new" ? null : editingCourse}
+          semesterId={activeSemester.id}
+          existingCourses={semesterCourses}
+          onClose={() => setEditingCourse(null)}
+          onSave={saveCourse}
+        />
+      ) : null}
+
+      {/* AI 프롬프트 복사 + JSON 코드 붙여넣기 모달 */}
+      {aiImportOpen ? (
+        <ThemedModal
+          visible
+          onClose={() => setAiImportOpen(false)}
+          maxWidth={520}
+        >
+              <View style={styles.detailHeader}>
+                <View
+                  style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+                >
+                  <Sparkles size={16} color={theme.tint} />
+                  <ThemedText type="smallBold" style={{ fontSize: 16 }}>
+                    AI 프롬프트로 시간표 가져오기
+                  </ThemedText>
+                </View>
+                <Pressable onPress={() => setAiImportOpen(false)} hitSlop={8}>
+                  <X size={20} color={theme.textSecondary} />
+                </Pressable>
+              </View>
+
+              <ScrollView
+                style={styles.modalScroll}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{ gap: 12 }}
+              >
+                {/* 1단계: 전용 프롬프트 복사 */}
+                <View
+                  style={[
+                    styles.stepBox,
+                    {
+                      backgroundColor: theme.backgroundSelected,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.detailHeader}>
+                    <ThemedText type="smallBold" style={{ fontSize: 13 }}>
+                      1. 전용 프롬프트 복사하기
+                    </ThemedText>
+                    <Button
+                      label={
+                        promptCopied
+                          ? "복사됨 ✓"
+                          : Platform.OS === "web"
+                            ? "프롬프트 복사"
+                            : "복사 / 공유"
+                      }
+                      size="small"
+                      variant="secondary"
+                      icon={(c) =>
+                        promptCopied ? (
+                          <Check size={13} color={c} />
+                        ) : (
+                          <Copy size={13} color={c} />
+                        )
+                      }
+                      onPress={handleCopyPrompt}
+                    />
+                  </View>
+                  <ThemedText
+                    type="small"
+                    themeColor="textSecondary"
+                    style={{ fontSize: 11, lineHeight: 16 }}
+                  >
+                    에브리타임 시간표 캡처 사진과 함께 본인이 쓰는 AI(ChatGPT,
+                    Gemini, Claude 등)에 복사한 전용 프롬프트를 붙여넣으세요.
+                  </ThemedText>
+                </View>
+
+                {/* 2단계: AI 응답 JSON 붙여넣기 */}
+                <View
+                  style={[
+                    styles.stepBox,
+                    {
+                      backgroundColor: theme.backgroundSelected,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                >
+                  <ThemedText type="smallBold" style={{ fontSize: 13 }}>
+                    2. AI가 만들어 준 코드 붙여넣기
+                  </ThemedText>
+                  <TextInput
+                    value={importCode}
+                    onChangeText={(txt) => {
+                      setImportCode(txt);
+                      setImportError(null);
+                    }}
+                    multiline
+                    placeholder={
+                      'AI 응답의 JSON 코드 전체를 여기에 붙여넣으세요\n예: { "courses": [ ... ] }'
+                    }
+                    placeholderTextColor={theme.textSecondary}
+                    style={[
+                      styles.codeInput,
+                      {
+                        color: theme.text,
+                        backgroundColor: theme.backgroundElement,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  />
+                  <Button
+                    label="코드 분석하기"
+                    size="small"
+                    disabled={!importCode.trim()}
+                    onPress={handleParseImportCode}
+                  />
+                  {importError ? (
+                    <ThemedText
+                      type="small"
+                      style={{ color: theme.danger, fontSize: 12 }}
+                    >
+                      {importError}
+                    </ThemedText>
+                  ) : null}
+                </View>
+
+                {/* 3단계: 분석 결과 미리보기 및 선택 적용 */}
+                {importCandidates ? (
+                  <View style={{ gap: 8 }}>
+                    <ThemedText
+                      type="smallBold"
+                      style={{ fontSize: 13, color: theme.tint }}
+                    >
+                      3. 인식된 과목 확인 (
+                      {importCandidates.filter((c) => c.selected).length}과목)
+                    </ThemedText>
+
+                    {/* 기존 시간표가 있을 때 덮어쓰기 vs 추가 선택 (중첩 방지) */}
+                    {semesterCourses.length > 0 ? (
+                      <View style={styles.importModeRow}>
+                        <Pressable
+                          onPress={() => setImportMode("replace")}
+                          style={[
+                            styles.importModeChip,
+                            {
+                              backgroundColor:
+                                importMode === "replace"
+                                  ? theme.tintSoft
+                                  : theme.backgroundSelected,
+                              borderColor:
+                                importMode === "replace"
+                                  ? theme.tint
+                                  : theme.border,
+                            },
+                          ]}
+                        >
+                          <ThemedText
+                            type="smallBold"
+                            style={{
+                              fontSize: 11,
+                              color:
+                                importMode === "replace"
+                                  ? theme.tint
+                                  : theme.textSecondary,
+                            }}
+                          >
+                            기존 시간표 덮어쓰기 (권장)
+                          </ThemedText>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => setImportMode("merge")}
+                          style={[
+                            styles.importModeChip,
+                            {
+                              backgroundColor:
+                                importMode === "merge"
+                                  ? theme.tintSoft
+                                  : theme.backgroundSelected,
+                              borderColor:
+                                importMode === "merge"
+                                  ? theme.tint
+                                  : theme.border,
+                            },
+                          ]}
+                        >
+                          <ThemedText
+                            type="smallBold"
+                            style={{
+                              fontSize: 11,
+                              color:
+                                importMode === "merge"
+                                  ? theme.tint
+                                  : theme.textSecondary,
+                            }}
+                          >
+                            기존에 추가 (겹침 제외)
+                          </ThemedText>
+                        </Pressable>
+                      </View>
+                    ) : null}
+                    {importCandidates.map((item, idx) => (
+                      <Pressable
+                        key={`${item.name}-${idx}`}
+                        onPress={() =>
+                          setImportCandidates((prev) =>
+                            prev
+                              ? prev.map((c, i) =>
+                                  i === idx
+                                    ? { ...c, selected: !c.selected }
+                                    : c,
+                                )
+                              : null,
+                          )
+                        }
+                        style={[
+                          styles.importItem,
+                          {
+                            backgroundColor: theme.backgroundSelected,
+                            borderColor: item.selected
+                              ? item.color
+                              : theme.border,
+                            opacity: item.selected ? 1 : 0.45,
+                          },
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.checkCircle,
+                            {
+                              backgroundColor: item.selected
+                                ? item.color
+                                : "transparent",
+                              borderColor: item.color,
+                            },
+                          ]}
+                        >
+                          {item.selected ? (
+                            <Check size={12} color="#FFFFFF" strokeWidth={3} />
+                          ) : null}
+                        </View>
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <ThemedText type="smallBold">{item.name}</ThemedText>
+                          <ThemedText
+                            type="small"
+                            themeColor="textSecondary"
+                            style={{ fontSize: 11 }}
+                          >
+                            {[item.professor, item.room, `${item.credits}학점`]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </ThemedText>
+                          <ThemedText
+                            type="small"
+                            themeColor="textSecondary"
+                            style={{ fontSize: 11 }}
+                          >
+                            {item.slots
+                              .map(
+                                (s) =>
+                                  `${DAY_LABELS[s.day]} ${formatMinutes(s.startMin)}~${formatMinutes(s.endMin)}`,
+                              )
+                              .join(" / ")}
+                          </ThemedText>
+                        </View>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : null}
+              </ScrollView>
+
+              <View style={styles.detailFooter}>
+                <Button
+                  label="닫기"
+                  size="small"
+                  variant="secondary"
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setAiImportOpen(false);
+                  }}
+                />
+                {importCandidates ? (
+                  <Button
+                    label="선택한 과목 시간표에 적용"
+                    size="small"
+                    disabled={importCandidates.every((c) => !c.selected)}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      applyImportedCourses();
+                    }}
+                  />
+                ) : (
+                  <Button
+                    label="코드 분석하기"
+                    size="small"
+                    disabled={!importCode.trim()}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      handleParseImportCode();
+                    }}
+                  />
+                )}
+              </View>
+        </ThemedModal>
+      ) : null}
+
+      {/* 시간표 과목을 타이머 과목 목록에 추가할지 묻는 팝업 */}
+      {subjectSyncPrompt && subjectSyncPrompt.length > 0 ? (
+        <ThemedModal
+          visible
+          onClose={() => setSubjectSyncPrompt(null)}
+          maxWidth={420}
+        >
+          <ThemedText type="smallBold" style={{ fontSize: 16 }}>
+            타이머 과목에도 추가할까요?
+          </ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            {subjectSyncPrompt.length === 1
+              ? `'${subjectSyncPrompt[0].name}' 과목을 공부 타이머 과목 목록에도 추가할까요?`
+              : `'${subjectSyncPrompt[0].name}' 외 ${subjectSyncPrompt.length - 1}개 과목을 공부 타이머 과목 목록에도 추가할까요?`}
+          </ThemedText>
+          <View style={styles.detailFooter}>
+            <Button
+              label="추가 안 함"
+              size="small"
+              variant="secondary"
+              disabled={syncingSubjects}
+              onPress={() => setSubjectSyncPrompt(null)}
+            />
+            <Button
+              label={syncingSubjects ? "추가 중…" : "타이머 과목에 추가"}
+              size="small"
+              disabled={syncingSubjects}
+              onPress={confirmAddTimerSubjects}
+            />
+          </View>
+        </ThemedModal>
+      ) : null}
+
+      {/* 더보기 메뉴 모달 (AI 가져오기 · 시간 형식 · 알림 · 삭제 등) */}
+      {menuOpen ? (
+        <ThemedModal
+          visible
+          onClose={() => setMenuOpen(false)}
+          maxWidth={380}
+          dismissOnBackdrop
+          cardStyle={{ gap: Spacing.two }}
+        >
+              <View style={styles.detailHeader}>
+                <ThemedText type="smallBold" style={{ fontSize: 16 }}>
+                  시간표 관리
+                </ThemedText>
+                <Pressable onPress={() => setMenuOpen(false)} hitSlop={8}>
+                  <X size={20} color={theme.textSecondary} />
+                </Pressable>
+              </View>
+
+              <Pressable
+                onPress={() => {
+                  setMenuOpen(false);
+                  setImportError(null);
+                  setImportMode("replace");
+                  setAiImportOpen(true);
+                }}
+                style={[styles.menuItem, { borderBottomColor: theme.border }]}
+              >
+                <Sparkles size={16} color={theme.tint} />
+                <ThemedText type="default" style={{ fontSize: 14, flex: 1 }}>
+                  AI 프롬프트로 가져오기
+                </ThemedText>
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  setMenuOpen(false);
+                  setGpaOpen(true);
+                }}
+                style={[styles.menuItem, { borderBottomColor: theme.border }]}
+              >
+                <GraduationCap size={16} color={theme.tint} />
+                <ThemedText type="default" style={{ fontSize: 14, flex: 1 }}>
+                  학점 평점 계산기
+                </ThemedText>
+              </Pressable>
+
+              <View
+                style={[styles.menuItem, { borderBottomColor: theme.border }]}
+              >
+                <Clock size={16} color={theme.textSecondary} />
+                <ThemedText type="default" style={{ fontSize: 14, flex: 1 }}>
+                  시간 표시 형식
+                </ThemedText>
+                <View
+                  style={[
+                    styles.clockToggle,
+                    {
+                      backgroundColor: theme.backgroundSelected,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                >
+                  <Pressable
+                    onPress={() => setClockMode(true)}
+                    style={[
+                      styles.clockToggleBtn,
+                      use12Hour && { backgroundColor: theme.tint },
+                    ]}
+                  >
+                    <ThemedText
+                      type="smallBold"
+                      style={{
+                        fontSize: 11,
+                        color: use12Hour ? theme.onTint : theme.textSecondary,
+                      }}
+                    >
+                      12시간
+                    </ThemedText>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setClockMode(false)}
+                    style={[
+                      styles.clockToggleBtn,
+                      !use12Hour && { backgroundColor: theme.tint },
+                    ]}
+                  >
+                    <ThemedText
+                      type="smallBold"
+                      style={{
+                        fontSize: 11,
+                        color: !use12Hour ? theme.onTint : theme.textSecondary,
+                      }}
+                    >
+                      24시간
+                    </ThemedText>
+                  </Pressable>
+                </View>
+              </View>
+
+              {Platform.OS !== "web" ? (
+                <Pressable
+                  onPress={() => {
+                    setMenuOpen(false);
+                    router.push("/settings");
+                  }}
+                  style={[styles.menuItem, { borderBottomColor: theme.border }]}
+                >
+                  <Bell size={16} color={theme.textSecondary} />
+                  <ThemedText type="default" style={{ fontSize: 14, flex: 1 }}>
+                    강의 알림 설정
+                  </ThemedText>
+                </Pressable>
+              ) : null}
+
+              <Pressable
+                onPress={() => {
+                  setMenuOpen(false);
+                  setSemesterModalOpen(true);
+                }}
+                style={[styles.menuItem, { borderBottomColor: theme.border }]}
+              >
+                <Plus size={16} color={theme.textSecondary} />
+                <ThemedText type="default" style={{ fontSize: 14, flex: 1 }}>
+                  새 학기 추가
+                </ThemedText>
+              </Pressable>
+
+              {semesterCourses.length > 0 ? (
+                <Pressable
+                  onPress={() => {
+                    setMenuOpen(false);
+                    setSelectMode(true);
+                    setSelectedIds([]);
+                  }}
+                  style={[styles.menuItem, { borderBottomColor: theme.border }]}
+                >
+                  <CheckSquare size={16} color={theme.textSecondary} />
+                  <ThemedText type="default" style={{ fontSize: 14, flex: 1 }}>
+                    과목 선택 삭제
+                  </ThemedText>
+                </Pressable>
+              ) : null}
+
+              <Pressable
+                onPress={() => {
+                  setMenuOpen(false);
+                  handleDeleteCurrentTimetable();
+                }}
+                style={styles.menuItemLast}
+              >
+                <Trash2 size={16} color={theme.danger} />
+                <ThemedText
+                  type="default"
+                  style={{ fontSize: 14, color: theme.danger, flex: 1 }}
+                >
+                  {store.semesters.length > 1
+                    ? "현재 시간표 삭제"
+                    : "현재 시간표 비우기"}
+                </ThemedText>
+              </Pressable>
+        </ThemedModal>
+      ) : null}
+
+      {/* 학기 선택 시트 */}
+      {semesterPickerOpen ? (
+        <ThemedModal
+          visible
+          onClose={() => setSemesterPickerOpen(false)}
+          maxWidth={380}
+          dismissOnBackdrop
+        >
+              <View style={styles.detailHeader}>
+                <ThemedText type="smallBold" style={{ fontSize: 16 }}>
+                  학기 선택
+                </ThemedText>
+                <Pressable
+                  onPress={() => setSemesterPickerOpen(false)}
+                  hitSlop={8}
+                >
+                  <X size={20} color={theme.textSecondary} />
+                </Pressable>
+              </View>
+
+              <View style={{ gap: 6 }}>
+                {store.semesters.map((sem) => {
+                  const active = sem.id === activeSemester.id;
+                  return (
+                    <Pressable
+                      key={sem.id}
+                      onPress={() => {
+                        switchSemester(sem.id);
+                        setSemesterPickerOpen(false);
+                      }}
+                      style={[
+                        styles.semesterOptionRow,
+                        {
+                          backgroundColor: active
+                            ? theme.tintSoft
+                            : theme.backgroundSelected,
+                          borderColor: active ? theme.tint : theme.border,
+                        },
+                      ]}
+                    >
+                      <ThemedText
+                        type="smallBold"
+                        style={{
+                          color: active ? theme.tint : theme.text,
+                          flex: 1,
+                        }}
+                      >
+                        {sem.name}
+                      </ThemedText>
+                      {active ? (
+                        <Check size={15} color={theme.tint} strokeWidth={2.5} />
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <Button
+                label="새 학기 추가"
+                size="small"
+                variant="secondary"
+                icon={(c) => <Plus size={14} color={c} />}
+                onPress={() => {
+                  setSemesterPickerOpen(false);
+                  setSemesterModalOpen(true);
+                }}
+              />
+        </ThemedModal>
+      ) : null}
+
+      {/* 새 학기 추가 모달 */}
+      {semesterModalOpen ? (
+        <ThemedModal
+          visible
+          onClose={() => setSemesterModalOpen(false)}
+          maxWidth={420}
+        >
+          <ThemedText type="smallBold" style={{ fontSize: 16 }}>
+            새 학기 추가
+          </ThemedText>
+          <TextInput
+            value={newSemesterName}
+            onChangeText={setNewSemesterName}
+            placeholder="예: 2027년 1학기"
+            placeholderTextColor={theme.textSecondary}
+            maxLength={40}
+            style={[
+              styles.input,
+              {
+                color: theme.text,
+                borderColor: theme.border,
+                backgroundColor: theme.backgroundSelected,
+              },
+            ]}
+          />
+          <View style={styles.detailFooter}>
+            <Button
+              label="취소"
+              size="small"
+              variant="secondary"
+              onPress={() => setSemesterModalOpen(false)}
+            />
+            <Button label="추가" size="small" onPress={createSemester} />
+          </View>
+        </ThemedModal>
+      ) : null}
+
+      {/* 학기별 학점 평점 계산기 모달 */}
+      {gpaOpen ? (
+        <GpaCalculatorModal
+          visible
+          semesters={store.semesters}
+          courses={store.courses}
+          initialSemesterId={activeSemester.id}
+          gpaStore={gpaStore}
+          onChangeStore={handleChangeGpaStore}
+          onClose={() => setGpaOpen(false)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function CourseEditorModal({
+  initial,
+  semesterId,
+  existingCourses,
+  onClose,
+  onSave,
+}: {
+  initial: TimetableCourse | null;
+  semesterId: string;
+  existingCourses: readonly TimetableCourse[];
+  onClose: () => void;
+  onSave: (draft: Omit<TimetableCourse, "updatedAt">) => void;
+}) {
+  const theme = useTheme();
+  const [name, setName] = useState(initial?.name ?? "");
+  const [professor, setProfessor] = useState(initial?.professor ?? "");
+  const [room, setRoom] = useState(initial?.room ?? "");
+  const [credits, setCredits] = useState(String(initial?.credits ?? 3));
+  const [color, setColor] = useState(initial?.color ?? TIMETABLE_PALETTE[0]);
+  const [slots, setSlots] = useState<
+    { day: number; start: string; end: string }[]
+  >(
+    initial?.slots.length
+      ? initial.slots.map((s) => ({
+          day: s.day,
+          start: formatMinutes(s.startMin),
+          end: formatMinutes(s.endMin),
+        }))
+      : [{ day: 0, start: "09:00", end: "10:30" }],
+  );
+  const [err, setErr] = useState<string | null>(null);
+
+  function handleSubmit() {
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setErr("과목명을 입력해 주세요.");
+      return;
+    }
+    const parsedSlots: TimetableSlot[] = [];
+    for (const s of slots) {
+      const startMin = parseTimeToMinutes(s.start);
+      const endMin = parseTimeToMinutes(s.end);
+      if (startMin === null || endMin === null || endMin <= startMin) {
+        setErr(
+          "수업 시작·종료 시간은 HH:MM 형식으로 올바르게 입력해 주세요 (예: 09:00 ~ 10:30).",
+        );
+        return;
+      }
+      parsedSlots.push({ day: s.day, startMin, endMin });
+    }
+    if (parsedSlots.length === 0) {
+      setErr("최소 1개의 수업 시간을 추가해 주세요.");
+      return;
+    }
+    const overlap = findOverlappingCourse(
+      parsedSlots,
+      existingCourses,
+      initial?.id,
+    );
+    if (overlap) {
+      setErr(
+        `'${overlap.course.name}' (${DAY_LABELS[overlap.slot.day]} ${formatMinutes(overlap.slot.startMin)}~${formatMinutes(overlap.slot.endMin)}) 수업과 시간이 겹쳐요.`,
+      );
+      return;
+    }
+    onSave({
+      id: initial?.id ?? createTimetableId(),
+      semesterId,
+      subjectId: initial?.subjectId ?? null,
+      name: trimmedName.slice(0, 60),
+      professor: professor.trim().slice(0, 40),
+      room: room.trim().slice(0, 60),
+      credits: Math.max(0, Math.min(12, Number(credits) || 3)),
+      color,
+      slots: parsedSlots,
+      memo: "",
+    });
+  }
+
+  return (
+    <ThemedModal visible onClose={onClose} maxWidth={520}>
+          <View style={styles.detailHeader}>
+            <ThemedText type="smallBold" style={{ fontSize: 17 }}>
+              {initial ? "과목 수정" : "과목 직접 추가"}
+            </ThemedText>
+            <Pressable onPress={onClose} hitSlop={8}>
+              <X size={20} color={theme.textSecondary} />
+            </Pressable>
+          </View>
+
+          <ScrollView
+            style={styles.modalScroll}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ gap: 12 }}
+          >
+            <View style={styles.field}>
+              <ThemedText type="smallBold">과목명 *</ThemedText>
+              <TextInput
+                value={name}
+                onChangeText={setName}
+                placeholder="예: 미적분학 I"
+                placeholderTextColor={theme.textSecondary}
+                style={[
+                  styles.input,
+                  {
+                    color: theme.text,
+                    borderColor: theme.border,
+                    backgroundColor: theme.backgroundSelected,
+                  },
+                ]}
+              />
+            </View>
+
+            <View style={styles.twoCol}>
+              <View style={[styles.field, { flex: 1 }]}>
+                <ThemedText type="smallBold">교수명</ThemedText>
+                <TextInput
+                  value={professor}
+                  onChangeText={setProfessor}
+                  placeholder="예: 김교수"
+                  placeholderTextColor={theme.textSecondary}
+                  style={[
+                    styles.input,
+                    {
+                      color: theme.text,
+                      borderColor: theme.border,
+                      backgroundColor: theme.backgroundSelected,
+                    },
+                  ]}
+                />
+              </View>
+              <View style={[styles.field, { flex: 1 }]}>
+                <ThemedText type="smallBold">강의실</ThemedText>
+                <TextInput
+                  value={room}
+                  onChangeText={setRoom}
+                  placeholder="예: 공학관 302"
+                  placeholderTextColor={theme.textSecondary}
+                  style={[
+                    styles.input,
+                    {
+                      color: theme.text,
+                      borderColor: theme.border,
+                      backgroundColor: theme.backgroundSelected,
+                    },
+                  ]}
+                />
+              </View>
+              <View style={[styles.field, { width: 68 }]}>
+                <ThemedText type="smallBold">학점</ThemedText>
+                <TextInput
+                  value={credits}
+                  onChangeText={setCredits}
+                  keyboardType="decimal-pad"
+                  style={[
+                    styles.input,
+                    {
+                      color: theme.text,
+                      borderColor: theme.border,
+                      backgroundColor: theme.backgroundSelected,
+                    },
+                  ]}
+                />
+              </View>
+            </View>
+
+            {/* 색상 선택 */}
+            <View style={styles.field}>
+              <ThemedText type="smallBold">블록 색상</ThemedText>
+              <View style={styles.paletteRow}>
+                {TIMETABLE_PALETTE.map((hex) => (
+                  <Pressable
+                    key={hex}
+                    onPress={() => setColor(hex)}
+                    style={[
+                      styles.colorSwatch,
+                      {
+                        backgroundColor: hex,
+                        borderColor: color === hex ? theme.text : "transparent",
+                      },
+                    ]}
+                  />
+                ))}
+              </View>
+            </View>
+
+            {/* 수업 시간 슬롯 */}
+            <View style={styles.field}>
+              <View style={styles.detailHeader}>
+                <ThemedText type="smallBold">수업 요일 · 시간</ThemedText>
+                <Pressable
+                  onPress={() =>
+                    setSlots((prev) => [
+                      ...prev,
+                      { day: 2, start: "09:00", end: "10:30" },
+                    ])
+                  }
+                >
+                  <ThemedText
+                    type="smallBold"
+                    style={{ color: theme.tint, fontSize: 12 }}
+                  >
+                    + 시간 추가
+                  </ThemedText>
+                </Pressable>
+              </View>
+
+              {slots.map((slot, idx) => (
+                <View
+                  key={idx}
+                  style={[
+                    styles.slotRow,
+                    {
+                      backgroundColor: theme.backgroundSelected,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.dayPickRow}>
+                    {DAY_LABELS.slice(0, 6).map((label, d) => (
+                      <Pressable
+                        key={label}
+                        onPress={() =>
+                          setSlots((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, day: d } : item,
+                            ),
+                          )
+                        }
+                        style={[
+                          styles.dayBtn,
+                          {
+                            backgroundColor:
+                              slot.day === d ? color : theme.backgroundSelected,
+                          },
+                        ]}
+                      >
+                        <ThemedText
+                          type="smallBold"
+                          style={{
+                            fontSize: 11,
+                            color:
+                              slot.day === d ? "#FFFFFF" : theme.textSecondary,
+                          }}
+                        >
+                          {label}
+                        </ThemedText>
+                      </Pressable>
+                    ))}
+                  </View>
+
+                  <View style={styles.timeInputRow}>
+                    <TextInput
+                      value={slot.start}
+                      onChangeText={(txt) =>
+                        setSlots((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, start: txt } : item,
+                          ),
+                        )
+                      }
+                      placeholder="09:00"
+                      placeholderTextColor={theme.textSecondary}
+                      style={[
+                        styles.timeInput,
+                        { color: theme.text, borderColor: theme.border },
+                      ]}
+                    />
+                    <ThemedText type="small" themeColor="textSecondary">
+                      ~
+                    </ThemedText>
+                    <TextInput
+                      value={slot.end}
+                      onChangeText={(txt) =>
+                        setSlots((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, end: txt } : item,
+                          ),
+                        )
+                      }
+                      placeholder="10:30"
+                      placeholderTextColor={theme.textSecondary}
+                      style={[
+                        styles.timeInput,
+                        { color: theme.text, borderColor: theme.border },
+                      ]}
+                    />
+                    {slots.length > 1 ? (
+                      <Pressable
+                        onPress={() =>
+                          setSlots((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        style={{ padding: 4 }}
+                      >
+                        <Trash2 size={14} color={theme.danger} />
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </View>
+              ))}
+            </View>
+
+            {err ? (
+              <ThemedText type="small" style={{ color: theme.danger }}>
+                {err}
+              </ThemedText>
+            ) : null}
+          </ScrollView>
+
+          <View style={styles.detailFooter}>
+            <Button
+              label="취소"
+              size="small"
+              variant="secondary"
+              onPress={onClose}
+            />
+            <Button label="저장" size="small" onPress={handleSubmit} />
+          </View>
+    </ThemedModal>
+  );
+}
+
+const styles = StyleSheet.create({
+  cleanHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: Spacing.two,
+  },
+  semesterTitleBtn: {
+    flex: 1,
+    gap: 2,
+  },
+  semesterTitleLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  semesterTitleText: {
+    fontSize: 17,
+  },
+  headerIconGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  headerActionBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: Radius.full,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  gpaPillBtn: {
+    height: 34,
+    paddingHorizontal: 10,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  menuCard: {
+    width: "100%",
+    maxWidth: 360,
+    borderRadius: Radius.large,
+    borderWidth: 1,
+    padding: Spacing.four,
+    gap: Spacing.two,
+  },
+  menuItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  menuItemLast: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingTop: 12,
+    paddingBottom: 4,
+  },
+  semesterOptionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderRadius: Radius.medium,
+    borderWidth: 1,
+  },
+  clockToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: Radius.full,
+    borderWidth: 1,
+    padding: 2,
+  },
+  clockToggleBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radius.full,
+  },
+  multiBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radius.medium,
+    borderWidth: 1,
+  },
+  multiTextBtn: {
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+  },
+  importModeRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  importModeChip: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 7,
+    paddingHorizontal: 8,
+    borderRadius: Radius.medium,
+    borderWidth: 1,
+  },
+  gridWrap: {
+    borderWidth: 1,
+    borderRadius: Radius.medium,
+    overflow: "hidden",
+  },
+  dayHeaderRow: {
+    flexDirection: "row",
+    borderBottomWidth: 1,
+    height: 30,
+  },
+  timeAxisHeader: {
+    width: 28,
+  },
+  dayHeaderCell: {
+    flex: 1,
+    borderLeftWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  gridBody: {
+    flexDirection: "row",
+  },
+  timeAxis: {
+    width: 28,
+  },
+  timeCell: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    paddingTop: 2,
+  },
+  dayColumn: {
+    flex: 1,
+    borderLeftWidth: 1,
+    position: "relative",
+  },
+  gridLine: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  courseBlock: {
+    position: "absolute",
+    left: 1,
+    right: 1,
+    borderRadius: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 4,
+    overflow: "hidden",
+  },
+  blockTitle: {
+    color: "#FFFFFF",
+    fontSize: 11,
+    lineHeight: 14,
+  },
+  blockSub: {
+    color: "rgba(255,255,255,0.88)",
+    fontSize: 10,
+    lineHeight: 13,
+    marginTop: 2,
+  },
+  emptyHint: {
+    textAlign: "center",
+    fontSize: 12,
+    paddingVertical: 6,
+  },
+  modalScroll: {
+    flexShrink: 1,
+  },
+  detailHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  detailTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flex: 1,
+  },
+  detailDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+  },
+  detailMeta: {
+    gap: 6,
+  },
+  metaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  detailActions: {
+    gap: 8,
+  },
+  detailFooter: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 8,
+  },
+  field: {
+    gap: 6,
+  },
+  twoCol: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  input: {
+    borderWidth: 1,
+    borderRadius: Radius.medium,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 13,
+  },
+  paletteRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  colorSwatch: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 2,
+  },
+  slotRow: {
+    borderWidth: 1,
+    borderRadius: Radius.medium,
+    padding: 10,
+    gap: 8,
+  },
+  dayPickRow: {
+    flexDirection: "row",
+    gap: 5,
+  },
+  dayBtn: {
+    width: 30,
+    height: 28,
+    borderRadius: Radius.small,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  timeInputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  timeInput: {
+    width: 78,
+    borderWidth: 1,
+    borderRadius: Radius.small,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    fontSize: 13,
+    textAlign: "center",
+  },
+  stepBox: {
+    borderWidth: 1,
+    borderRadius: Radius.medium,
+    padding: Spacing.three,
+    gap: 8,
+  },
+  codeInput: {
+    borderWidth: 1,
+    borderRadius: Radius.small,
+    padding: 10,
+    fontSize: 12,
+    minHeight: 110,
+    maxHeight: 160,
+    textAlignVertical: "top",
+    fontFamily: Platform.select({
+      ios: "Menlo",
+      android: "monospace",
+      default: "monospace",
+    }),
+  },
+  importItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: Radius.medium,
+    padding: 10,
+  },
+  checkCircle: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+});

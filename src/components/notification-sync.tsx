@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
@@ -7,6 +8,7 @@ import { useNotificationSettings } from '@/hooks/use-notification-settings';
 import { useRoutineLogs, useRoutines } from '@/hooks/use-routines';
 import { useTodos } from '@/hooks/use-todos';
 import { useWeather, useWeatherCity } from '@/hooks/use-weather';
+import { useAuth } from '@/lib/auth';
 import { todayISO } from '@/lib/dates';
 import {
   cancelAllReminders,
@@ -14,6 +16,7 @@ import {
   replaceReminders,
 } from '@/lib/notifications';
 import { buildReminders, EVENT_DAYS_AHEAD } from '@/lib/reminders';
+import { loadTimetableStore } from '@/lib/timetable';
 
 /**
  * 화면에는 아무것도 그리지 않고, 휴대폰의 예약 알림을 데이터와 맞춰 주는 부품.
@@ -22,6 +25,7 @@ import { buildReminders, EVENT_DAYS_AHEAD } from '@/lib/reminders';
  * 할 일·일정·습관·루틴·알림 설정 중 하나라도 바뀌면 예약 알림을 다시 만든다.
  */
 export function NotificationSync() {
+  const { userId } = useAuth();
   const settings = useNotificationSettings().data;
   const enabled = Boolean(settings?.enabled);
   const todosQuery = useTodos(enabled);
@@ -31,16 +35,31 @@ export function NotificationSync() {
   const routinesQuery = useRoutines(enabled);
   const routineLogsQuery = useRoutineLogs(enabled);
   // 데이터를 다 받아왔거나, 받다가 실패해서 더 기다릴 필요가 없는 상태인지.
-  // 하나가 실패했다고 다른 알림(특히 루틴)까지 멈추지 않게, 실패한 것은 빈 목록으로 본다.
-  const allSettled = [todosQuery, eventsQuery, habitsQuery, logsQuery, routinesQuery, routineLogsQuery].every(
-    (query) => query.data !== undefined || query.isError,
-  );
+  // 하나가 실패했다고 다른 알림(특히 루틴·시간표)까지 멈추지 않게, 실패한 것은 빈 목록으로 본다.
+  const allSettled = [
+    todosQuery,
+    eventsQuery,
+    habitsQuery,
+    logsQuery,
+    routinesQuery,
+    routineLogsQuery,
+  ].every((query) => query.data !== undefined || query.isError);
   const todos = todosQuery.data;
   const events = eventsQuery.data;
   const habits = habitsQuery.data;
   const logs = logsQuery.data;
   const routines = routinesQuery.data;
   const routineLogs = routineLogsQuery.data;
+  const timetableCourses = useQuery({
+    queryKey: ['timetable-notifications', userId],
+    enabled: enabled && userId !== null,
+    queryFn: async () => {
+      const store = await loadTimetableStore(userId);
+      const active = store.semesters.find((s) => s.isActive) ?? store.semesters[0];
+      if (!active) return [];
+      return store.courses.filter((c) => c.semesterId === active.id);
+    },
+  }).data;
   // 아침 브리핑에 넣을 날씨. 날씨는 못 받아도 기다리지 않는다(브리핑에서 날씨 줄만 빠진다).
   const city = useWeatherCity(enabled).data;
   const weather = useWeather(city, enabled).data;
@@ -86,6 +105,7 @@ export function NotificationSync() {
           .filter((routine) => routineLogs?.get(routine.id)?.has(today))
           .map((routine) => routine.id),
       ),
+      timetableCourses: timetableCourses ?? [],
     });
     const remindersKey = JSON.stringify(
       reminders.map((r) => [r.at.getTime(), r.title, r.body]),
@@ -119,6 +139,7 @@ export function NotificationSync() {
     logs,
     routines,
     routineLogs,
+    timetableCourses,
     forecastKey,
     wakeCount,
   ]);

@@ -32,7 +32,8 @@ import {
   getGlassSurfaceStyle,
 } from '@/components/ui/glass-surface';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
-import { useTheme, useThemeMode } from '@/hooks/use-theme';
+import { useResponsive } from '@/hooks/use-responsive';
+import { useColorScheme, useTheme, useThemeMode } from '@/hooks/use-theme';
 import { useTabPreferences } from '@/lib/tab-preferences';
 
 const DESKTOP_BREAKPOINT = 960;
@@ -107,6 +108,7 @@ export function WebShell({
   const theme = useTheme();
   const { resolvedScheme: scheme, isGlass } = useThemeMode();
   const { width } = useWindowDimensions();
+  const responsive = useResponsive();
   const [collapsed, setCollapsed] = useState(readInitialCollapsed);
   const [tooltip, setTooltip] = useState<{ label: string; top: number } | null>(null);
   const contentRef = useRef<ComponentRef<typeof View>>(null);
@@ -114,6 +116,19 @@ export function WebShell({
 
   const showShell = enabled && !SHELL_EXCLUDED_PATHS.has(pathname);
   const isDesktop = width >= DESKTOP_BREAKPOINT;
+
+  // 웹 전역 스크롤바 숨김 (스크롤 기능은 유지)
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const styleId = 'meoreoseo-hide-scrollbars';
+    if (document.getElementById(styleId)) return;
+    const style = document.createElement('style');
+    style.id = styleId;
+    style.textContent =
+      '* { scrollbar-width: none !important; -ms-overflow-style: none !important; }\n' +
+      '*::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }';
+    document.head.appendChild(style);
+  }, []);
 
   // 경로 전환 시 본문 영역에 자연스러운 페이드/슬라이드 전환 애니메이션을 재생한다.
   useEffect(() => {
@@ -267,7 +282,9 @@ export function WebShell({
         <View
           style={[
             styles.sidebar,
-            collapsed ? styles.sidebarCollapsed : styles.sidebarExpanded,
+            collapsed
+              ? styles.sidebarCollapsed
+              : { width: responsive.sidebarWidth },
             styles.sidebarTransition,
             headerGlass,
             {
@@ -531,6 +548,12 @@ function HomeLogo({
   onHoverIn?: (event: unknown) => void;
   onHoverOut?: () => void;
 }) {
+  const scheme = useColorScheme();
+  const logoSource =
+    scheme === 'dark'
+      ? require('@/assets/images/meoreoseo-white-logo.png')
+      : require('@/assets/images/meoreoseo-black-logo.png');
+
   return (
     <View style={inTopBar ? styles.brandTopBar : styles.brandSidebar}>
       <Link href="/" asChild>
@@ -542,7 +565,7 @@ function HomeLogo({
           style={styles.logoButton}>
           <View style={inTopBar ? undefined : styles.logoSlot}>
             <Image
-              source={require('@/assets/images/logo-mark.png')}
+              source={logoSource}
               style={styles.logo}
               contentFit="contain"
             />

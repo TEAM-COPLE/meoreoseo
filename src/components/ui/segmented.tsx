@@ -1,11 +1,11 @@
-import type { LucideIcon } from "lucide-react-native";
-import { Pressable, StyleSheet, View } from "react-native";
+import type { LucideIcon } from 'lucide-react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
-import { ThemedText } from "@/components/themed-text";
-import { getGlassSurfaceStyle } from "@/components/ui/glass-surface";
-import { Radius, Spacing } from "@/constants/theme";
-import { useTheme, useThemeMode } from "@/hooks/use-theme";
-import { contrastTextColor, dotBorderColor } from "@/lib/tags";
+import { ThemedText } from '@/components/themed-text';
+import { getGlassSurfaceStyle } from '@/components/ui/glass-surface';
+import { Radius, Spacing } from '@/constants/theme';
+import { useTheme, useThemeMode } from '@/hooks/use-theme';
+import { contrastTextColor, dotBorderColor } from '@/lib/tags';
 
 type Option<T> = {
   value: T;
@@ -20,11 +20,15 @@ type Props<T> = {
   value: T;
   onChange: (value: T) => void;
   label?: string;
-  /** true 면 줄바꿈 없이 한 줄에 균등 배치한다. */
+  /** true 면 항목이 많아도 줄바꿈 없이 한 줄에 균등 배치한다. */
   singleLine?: boolean;
 };
 
-/** 여러 선택지 중 하나를 고르는 버튼 묶음. 선택지가 많으면 다음 줄로 넘어간다. */
+/**
+ * 공부 탭 상단과 통일된 1줄 통합 세그먼트 탭 바.
+ * - 5개 이하 선택지(또는 singleLine)는 하나의 둥근 트랙 안에 균등 1줄로 깔끔하게 배치한다.
+ * - 6개 이상(태그 필터 등)은 같은 트랙 스타일 안에서 자연스럽게 줄바꿈된다.
+ */
 export function Segmented<T extends string | number>({
   options,
   value,
@@ -34,7 +38,11 @@ export function Segmented<T extends string | number>({
 }: Props<T>) {
   const theme = useTheme();
   const { resolvedScheme, isGlass } = useThemeMode();
-  const glassPill = isGlass ? getGlassSurfaceStyle(resolvedScheme, "pill") : null;
+  const { width } = useWindowDimensions();
+  const glassTrack = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'pill') : null;
+
+  const isOneLine = singleLine || options.length <= 5;
+  const showIcons = width >= 540 || options.length <= 4;
 
   return (
     <View style={styles.wrapper}>
@@ -44,24 +52,27 @@ export function Segmented<T extends string | number>({
         </ThemedText>
       ) : null}
       <View
-        style={[styles.row, singleLine && styles.rowSingleLine]}
         accessibilityRole="radiogroup"
-      >
+        style={[
+          styles.track,
+          !isOneLine && styles.trackWrap,
+          glassTrack,
+          {
+            backgroundColor: glassTrack?.backgroundColor ?? theme.backgroundElement,
+            borderColor: glassTrack?.borderColor ?? theme.border,
+          },
+        ]}>
         {options.map((option) => {
           const selected = option.value === value;
           const Icon = option.icon;
           const hasDot = Boolean(option.dotColor);
-          const bg = selected
-            ? (option.dotColor ?? theme.tint)
-            : theme.backgroundElement;
-          const border = selected
-            ? (option.dotColor ?? theme.tint)
-            : theme.border;
+          const activeBg = option.dotColor ?? theme.tint;
           const fg = selected
             ? hasDot && option.dotColor
               ? contrastTextColor(option.dotColor)
               : theme.onTint
-            : theme.text;
+            : theme.textSecondary;
+
           return (
             <Pressable
               key={String(option.value)}
@@ -69,21 +80,11 @@ export function Segmented<T extends string | number>({
               accessibilityState={{ selected }}
               onPress={() => onChange(option.value)}
               style={({ pressed }) => [
-                styles.chip,
-                singleLine && styles.chipSingleLine,
-                !selected && glassPill,
-                {
-                  backgroundColor: selected
-                    ? bg
-                    : (glassPill?.backgroundColor ?? bg),
-                  borderColor: selected
-                    ? border
-                    : (glassPill?.borderColor ?? border),
-                  borderWidth: 1,
-                  opacity: pressed ? 0.75 : 1,
-                },
-              ]}
-            >
+                styles.item,
+                isOneLine ? styles.itemOneLine : styles.itemWrap,
+                selected && { backgroundColor: activeBg },
+                { opacity: pressed ? 0.78 : 1 },
+              ]}>
               {option.dotColor && !selected ? (
                 <View
                   style={[
@@ -95,14 +96,13 @@ export function Segmented<T extends string | number>({
                   ]}
                 />
               ) : null}
-              {Icon ? <Icon size={14} color={fg} strokeWidth={1.9} /> : null}
+              {Icon && showIcons ? <Icon size={13} color={fg} strokeWidth={2} /> : null}
               <ThemedText
-                type="small"
-                numberOfLines={singleLine ? 1 : undefined}
-                adjustsFontSizeToFit={singleLine}
-                minimumFontScale={0.75}
-                style={[singleLine && styles.labelSingleLine, { color: fg }]}
-              >
+                type={selected ? 'smallBold' : 'small'}
+                numberOfLines={1}
+                adjustsFontSizeToFit={isOneLine}
+                minimumFontScale={0.78}
+                style={[styles.label, { color: fg }]}>
                 {option.label}
               </ThemedText>
             </Pressable>
@@ -117,39 +117,45 @@ const styles = StyleSheet.create({
   wrapper: {
     gap: Spacing.one,
   },
-  row: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: Spacing.two,
+  track: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: Radius.medium,
+    borderWidth: 1,
+    padding: 3,
+    gap: 2,
   },
-  rowSingleLine: {
-    flexWrap: "nowrap",
-    gap: 6,
+  trackWrap: {
+    flexWrap: 'wrap',
+    gap: 4,
+    padding: 4,
   },
-  chip: {
-    minHeight: 36,
-    paddingHorizontal: Spacing.three - 2,
-    borderRadius: Radius.full,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 5,
-  },
-  chipSingleLine: {
-    flex: 1,
-    minWidth: 0,
-    overflow: "hidden",
-    paddingHorizontal: 8,
+  item: {
+    minHeight: 34,
+    borderRadius: Radius.small + 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
     gap: 4,
   },
-  labelSingleLine: {
+  itemOneLine: {
+    flex: 1,
+    minWidth: 0,
+    paddingHorizontal: 6,
+  },
+  itemWrap: {
+    paddingHorizontal: 10,
+  },
+  label: {
+    fontSize: 12,
+    includeFontPadding: false,
+    textAlign: 'center',
     flexShrink: 1,
-    textAlign: "center",
   },
   dot: {
-    width: 9,
-    height: 9,
-    borderRadius: 4.5,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
     borderWidth: 0.75,
   },
 });

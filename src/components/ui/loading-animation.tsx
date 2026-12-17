@@ -334,7 +334,11 @@ export function AppLoadingScreen({ statusText }: { statusText?: string }) {
         <StaggeredReveal index={0}>
           <View style={styles.brandBar}>
             <Image
-              source={require("@/assets/images/logo-mark.png")}
+              source={
+                isDark
+                  ? require("@/assets/images/meoreoseo-white-logo.png")
+                  : require("@/assets/images/meoreoseo-black-logo.png")
+              }
               style={styles.logo}
               contentFit="contain"
             />
