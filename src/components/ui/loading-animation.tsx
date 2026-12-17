@@ -1,29 +1,54 @@
 import { Image } from "expo-image";
 import { useEffect, useState, type PropsWithChildren } from "react";
 import {
-  Animated,
-  Easing,
-  Platform,
-  StyleSheet,
-  View,
-  type DimensionValue,
-  type StyleProp,
-  type ViewStyle,
+    Animated,
+    Easing,
+    Platform,
+    StyleSheet,
+    View,
+    type DimensionValue,
+    type StyleProp,
+    type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ThemedText } from "@/components/themed-text";
 import {
-  GlassBackdrop,
-  getGlassSurfaceStyle,
+    GlassBackdrop,
+    getGlassSurfaceStyle,
 } from "@/components/ui/glass-surface";
 import { MaxContentWidth, Radius, Spacing } from "@/constants/theme";
+import { useResponsive } from "@/hooks/use-responsive";
 import { useTheme, useThemeMode } from "@/hooks/use-theme";
+import { WEB_GRID_COLS } from "@/hooks/use-today-layout";
 import { useWeather, useWeatherCity } from "@/hooks/use-weather";
 
 const USE_NATIVE_DRIVER = Platform.OS !== "web";
 const STAGGER_MS = 95;
 const ENTER_DURATION_MS = 440;
+const SIDEBAR_STORAGE_KEY = "meoreoseo:web-sidebar-collapsed";
+const WEB_SIDEBAR_NAV_WIDTHS: readonly DimensionValue[] = [
+  "42%",
+  "48%",
+  "38%",
+  "40%",
+  "42%",
+  "38%",
+  "42%",
+  "50%",
+];
+
+function readInitialWebSidebarCollapsed(): boolean {
+  if (Platform.OS !== "web") return false;
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1";
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return false;
+}
 
 /**
  * 영상 속 카드들이 위에서 아래로 하나씩 부드럽게 나타나는 등장 애니메이션.
@@ -284,14 +309,21 @@ export function NoteSkeleton() {
 
 /**
  * 앱/웹 초기 실행 시 로그인 세션 및 DB 연결을 기다리는 동안 보여주는 전체 로딩 화면.
- * 영상의 은은한 곡선 배경과 로고, 그리고 위에서 아래로 하나씩 나타나는 5개 카드 애니메이션을 사용한다.
+ * - 데스크톱 웹(폭 960px 이상): 현재 웹 버전의 왼쪽 사이드바 + 6열 Bento 대시보드 그리드 레이아웃.
+ * - 좁은 웹(폭 960px 미만): 현재 웹 버전의 상단 네비게이션 바 + 반응형 세로 카드 레이아웃.
+ * - 모바일 앱(iOS·Android): 은은한 곡선 배경과 로고, 위에서 아래로 순차 등장하는 카드 애니메이션.
  */
 export function AppLoadingScreen({ statusText }: { statusText?: string }) {
   const theme = useTheme();
   const { resolvedScheme, isGlass } = useThemeMode();
+  const responsive = useResponsive();
   const insets = useSafeAreaInsets();
+  const [sidebarCollapsed] = useState(readInitialWebSidebarCollapsed);
   const isDark = resolvedScheme === "dark";
 
+  const logoSource = isDark
+    ? require("@/assets/images/meoreoseo-white-logo.png")
+    : require("@/assets/images/meoreoseo-black-logo.png");
   const arcColor = isDark
     ? "rgba(255, 255, 255, 0.08)"
     : "rgba(17, 17, 20, 0.07)";
@@ -299,8 +331,12 @@ export function AppLoadingScreen({ statusText }: { statusText?: string }) {
   const glassCard = isGlass
     ? getGlassSurfaceStyle(resolvedScheme, "card")
     : null;
-  const cardSurfaceStyle = [
+  const cardSurfaceStyle: StyleProp<ViewStyle> = [
     styles.skeletonCard,
+    {
+      padding: responsive.cardPadding,
+      gap: responsive.cardGap,
+    },
     isGlass && styles.skeletonCardGlass,
     glassCard,
     {
@@ -308,6 +344,494 @@ export function AppLoadingScreen({ statusText }: { statusText?: string }) {
       borderColor: glassCard?.borderColor ?? cardBorder,
     },
   ];
+
+  if (Platform.OS === "web") {
+    const headerGlass = isGlass
+      ? getGlassSurfaceStyle(resolvedScheme, "header")
+      : null;
+    const shellSurfaceBg = headerGlass
+      ? headerGlass.backgroundColor
+      : isDark
+        ? "#0A0A0C"
+        : theme.backgroundElement;
+    const activeBg = isGlass
+      ? isDark
+        ? "rgba(255, 255, 255, 0.16)"
+        : "rgba(15, 23, 42, 0.09)"
+      : isDark
+        ? "#1E1E24"
+        : "#EDEEF2";
+    const activeBorder = isGlass
+      ? isDark
+        ? "rgba(255, 255, 255, 0.28)"
+        : "rgba(15, 23, 42, 0.14)"
+      : isDark
+        ? "#2C2C34"
+        : "#DCDDE5";
+    const cmdSurfaceBg = isGlass
+      ? theme.backgroundElement
+      : isDark
+        ? "#141418"
+        : theme.backgroundSelected;
+
+    if (responsive.isDesktopWeb) {
+      const spanCell = (
+        colSpan: number,
+        rowSpan: number,
+        stretch = false,
+      ): ViewStyle =>
+        ({
+          gridColumn: `span ${colSpan} / span ${colSpan}`,
+          gridRow: `span ${rowSpan} / span ${rowSpan}`,
+          alignSelf: stretch ? "stretch" : "start",
+        }) as unknown as ViewStyle;
+
+      return (
+        <View
+          style={[
+            styles.appRoot,
+            styles.webDesktopRoot,
+            { backgroundColor: theme.background },
+          ]}
+          accessibilityLabel={statusText ?? "앱을 불러오는 중"}
+        >
+          <GlassBackdrop />
+          <View pointerEvents="none" style={styles.backdrop}>
+            <View style={[styles.arcTop, { borderColor: arcColor }]} />
+            <View style={[styles.arcBottom, { borderColor: arcColor }]} />
+          </View>
+
+          {/* 왼쪽 데스크톱 사이드바 스켈레톤 (WebShell 과 동일한 폭·여백) */}
+          <View
+            style={[
+              styles.webSidebar,
+              {
+                width: sidebarCollapsed ? 68 : responsive.sidebarWidth,
+                backgroundColor: shellSurfaceBg,
+                borderRightColor: theme.border,
+              },
+              headerGlass,
+            ]}
+          >
+            <View style={styles.webSidebarHeader}>
+              <View style={styles.webLogoSlot}>
+                <Image
+                  source={logoSource}
+                  style={styles.webLogo}
+                  contentFit="contain"
+                />
+              </View>
+              {!sidebarCollapsed ? (
+                <ThemedText
+                  type="default"
+                  style={styles.webBrandTitle}
+                  numberOfLines={1}
+                >
+                  멀어서
+                </ThemedText>
+              ) : null}
+            </View>
+
+            <View
+              style={[
+                styles.webSidebarCmd,
+                isGlass && getGlassSurfaceStyle(resolvedScheme, "pill"),
+                {
+                  backgroundColor: cmdSurfaceBg,
+                  borderColor: theme.border,
+                },
+              ]}
+            >
+              <View style={styles.webIconSlot}>
+                <ShimmerBlock
+                  width={15}
+                  height={15}
+                  borderRadius={Radius.full}
+                />
+              </View>
+              {!sidebarCollapsed ? (
+                <View style={styles.webCmdLabelRow}>
+                  <ShimmerBlock width="58%" height={12} />
+                  <ShimmerBlock width={24} height={14} borderRadius={4} />
+                </View>
+              ) : null}
+            </View>
+
+            <View style={styles.webSidebarNavList}>
+              {WEB_SIDEBAR_NAV_WIDTHS.map((labelWidth, idx) => (
+                <View
+                  key={idx}
+                  style={[
+                    styles.webSidebarItem,
+                    idx === 0
+                      ? {
+                          backgroundColor: activeBg,
+                          borderColor: activeBorder,
+                          borderWidth: 1,
+                        }
+                      : {
+                          borderColor: "transparent",
+                          borderWidth: 1,
+                        },
+                  ]}
+                >
+                  <View style={styles.webIconSlot}>
+                    <ShimmerBlock width={17} height={17} borderRadius={5} />
+                  </View>
+                  {!sidebarCollapsed ? (
+                    <View style={styles.webSidebarLabelWrap}>
+                      <ShimmerBlock width={labelWidth} height={13} />
+                    </View>
+                  ) : null}
+                </View>
+              ))}
+            </View>
+
+            <View style={styles.webSidebarSpacer} />
+
+            <View
+              style={[
+                styles.webSidebarFooter,
+                { borderTopColor: theme.border },
+              ]}
+            >
+              {[0, 1].map((idx) => (
+                <View key={idx} style={styles.webSidebarItem}>
+                  <View style={styles.webIconSlot}>
+                    <ShimmerBlock width={16} height={16} borderRadius={5} />
+                  </View>
+                  {!sidebarCollapsed ? (
+                    <View style={styles.webSidebarLabelWrap}>
+                      <ShimmerBlock
+                        width={idx === 0 ? "58%" : "34%"}
+                        height={13}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+              ))}
+            </View>
+          </View>
+
+          {/* 오른쪽 오늘 대시보드 6열 Bento 그리드 스켈레톤 */}
+          <View style={styles.webMainSlot}>
+            <View
+              style={[
+                styles.webMainContent,
+                {
+                  maxWidth: responsive.wideMaxWidth,
+                  paddingHorizontal: responsive.pagePaddingH,
+                  paddingTop: responsive.pagePaddingTop,
+                  gap: responsive.sectionGap,
+                },
+              ]}
+            >
+              <StaggeredReveal index={0}>
+                <View style={styles.webPageHeader}>
+                  <ShimmerBlock
+                    width={64}
+                    height={responsive.titleLineHeight - 2}
+                    borderRadius={Radius.small}
+                  />
+                  <ShimmerBlock
+                    width={54}
+                    height={32}
+                    borderRadius={Radius.full}
+                  />
+                </View>
+              </StaggeredReveal>
+
+              {statusText ? (
+                <ThemedText
+                  type="small"
+                  themeColor="textSecondary"
+                  style={styles.statusLabel}
+                >
+                  {statusText}
+                </ThemedText>
+              ) : (
+                <StaggeredReveal index={0}>
+                  <View style={styles.metaPlaceholderRow}>
+                    <ShimmerBlock
+                      width={168}
+                      height={16}
+                      borderRadius={Radius.small}
+                    />
+                    <View style={styles.tabPills}>
+                      <ShimmerBlock
+                        width={64}
+                        height={28}
+                        borderRadius={Radius.full}
+                      />
+                      <ShimmerBlock
+                        width={58}
+                        height={28}
+                        borderRadius={Radius.full}
+                      />
+                    </View>
+                  </View>
+                </StaggeredReveal>
+              )}
+
+              {/* DEFAULT_WEB_GRID: 좌측(할 일·일정·하루 루틴 4×1) + 우측(날씨 2×3) · 하단(공부 3×1 + 습관 3×1) */}
+              <View style={styles.webBentoGrid}>
+                <StaggeredReveal index={1} style={spanCell(4, 1)}>
+                  <View style={cardSurfaceStyle}>
+                    <View style={styles.cardHeaderRow}>
+                      <ShimmerBlock width="22%" height={16} />
+                      <ShimmerBlock width={54} height={13} />
+                    </View>
+                    <SectionSkeleton variant="list" />
+                  </View>
+                </StaggeredReveal>
+
+                <StaggeredReveal index={2} style={spanCell(2, 3, true)}>
+                  <View style={[cardSurfaceStyle, styles.webTallCard]}>
+                    <View style={styles.cardHeaderRow}>
+                      <ShimmerBlock width="38%" height={16} />
+                      <ShimmerBlock width={52} height={13} />
+                    </View>
+                    <SectionSkeleton variant="weather" />
+                    <View style={styles.webWeatherExtra}>
+                      <View
+                        style={[
+                          styles.webWeatherDivider,
+                          { backgroundColor: theme.border },
+                        ]}
+                      />
+                      <View style={styles.webWeatherRow}>
+                        <ShimmerBlock width="36%" height={13} />
+                        <ShimmerBlock width="28%" height={13} />
+                      </View>
+                      <View style={styles.webWeatherRow}>
+                        <ShimmerBlock width="42%" height={13} />
+                        <ShimmerBlock width="24%" height={13} />
+                      </View>
+                      <View style={styles.webWeatherPills}>
+                        <ShimmerBlock
+                          width="30%"
+                          height={44}
+                          borderRadius={Radius.medium}
+                        />
+                        <ShimmerBlock
+                          width="30%"
+                          height={44}
+                          borderRadius={Radius.medium}
+                        />
+                        <ShimmerBlock
+                          width="30%"
+                          height={44}
+                          borderRadius={Radius.medium}
+                        />
+                      </View>
+                    </View>
+                  </View>
+                </StaggeredReveal>
+
+                <StaggeredReveal index={3} style={spanCell(4, 1)}>
+                  <View style={cardSurfaceStyle}>
+                    <View style={styles.cardHeaderRow}>
+                      <ShimmerBlock width="18%" height={16} />
+                      <ShimmerBlock width={54} height={13} />
+                    </View>
+                    <SectionSkeleton variant="list" />
+                  </View>
+                </StaggeredReveal>
+
+                <StaggeredReveal index={4} style={spanCell(4, 1)}>
+                  <View style={cardSurfaceStyle}>
+                    <View style={styles.cardHeaderRow}>
+                      <ShimmerBlock width="24%" height={16} />
+                      <ShimmerBlock width={54} height={13} />
+                    </View>
+                    <ShimmerBlock width="58%" height={14} />
+                    <ShimmerBlock width="42%" height={13} />
+                  </View>
+                </StaggeredReveal>
+
+                <StaggeredReveal index={5} style={spanCell(3, 1)}>
+                  <View style={cardSurfaceStyle}>
+                    <View style={styles.cardHeaderRow}>
+                      <ShimmerBlock width="30%" height={16} />
+                      <ShimmerBlock width={54} height={13} />
+                    </View>
+                    <SectionSkeleton variant="stats" />
+                  </View>
+                </StaggeredReveal>
+
+                <StaggeredReveal index={6} style={spanCell(3, 1)}>
+                  <View style={cardSurfaceStyle}>
+                    <View style={styles.cardHeaderRow}>
+                      <ShimmerBlock width="22%" height={16} />
+                      <ShimmerBlock width={54} height={13} />
+                    </View>
+                    <SectionSkeleton variant="list" />
+                  </View>
+                </StaggeredReveal>
+              </View>
+            </View>
+          </View>
+        </View>
+      );
+    }
+
+    // 좁은 웹(모바일·태블릿 브라우저): WebShell 상단 바 + 반응형 세로 카드
+    return (
+      <View
+        style={[styles.appRoot, { backgroundColor: theme.background }]}
+        accessibilityLabel={statusText ?? "앱을 불러오는 중"}
+      >
+        <GlassBackdrop />
+        <View pointerEvents="none" style={styles.backdrop}>
+          <View style={[styles.arcTop, { borderColor: arcColor }]} />
+          <View style={[styles.arcBottom, { borderColor: arcColor }]} />
+        </View>
+
+        <View
+          style={[
+            styles.webTopBar,
+            headerGlass,
+            {
+              backgroundColor: shellSurfaceBg,
+              borderBottomColor: theme.border,
+            },
+          ]}
+        >
+          <View style={[styles.webTopBarInner, { maxWidth: MaxContentWidth }]}>
+            <View style={styles.webTopBarBrand}>
+              <Image
+                source={logoSource}
+                style={styles.webLogo}
+                contentFit="contain"
+              />
+            </View>
+            <ShimmerBlock width={92} height={34} borderRadius={Radius.full} />
+            <View style={styles.tabPills}>
+              <ShimmerBlock width={50} height={34} borderRadius={Radius.full} />
+              <ShimmerBlock width={50} height={34} borderRadius={Radius.full} />
+              <ShimmerBlock width={50} height={34} borderRadius={Radius.full} />
+            </View>
+          </View>
+        </View>
+
+        <View
+          style={[
+            styles.webMainContent,
+            {
+              maxWidth: responsive.maxWidth,
+              paddingHorizontal: responsive.pagePaddingH,
+              paddingTop: responsive.pagePaddingTop,
+              gap: responsive.sectionGap,
+            },
+          ]}
+        >
+          <StaggeredReveal index={0}>
+            <View style={styles.webPageHeader}>
+              <ShimmerBlock
+                width={64}
+                height={responsive.titleLineHeight - 2}
+                borderRadius={Radius.small}
+              />
+              <View style={styles.tabPills}>
+                <ShimmerBlock
+                  width={32}
+                  height={32}
+                  borderRadius={Radius.full}
+                />
+                <ShimmerBlock
+                  width={32}
+                  height={32}
+                  borderRadius={Radius.full}
+                />
+                <ShimmerBlock
+                  width={52}
+                  height={32}
+                  borderRadius={Radius.full}
+                />
+                <ShimmerBlock
+                  width={58}
+                  height={32}
+                  borderRadius={Radius.full}
+                />
+              </View>
+            </View>
+          </StaggeredReveal>
+
+          {statusText ? (
+            <ThemedText
+              type="small"
+              themeColor="textSecondary"
+              style={styles.statusLabel}
+            >
+              {statusText}
+            </ThemedText>
+          ) : (
+            <StaggeredReveal index={0}>
+              <View style={styles.metaPlaceholderRow}>
+                <ShimmerBlock
+                  width="38%"
+                  height={16}
+                  borderRadius={Radius.small}
+                />
+                <View style={styles.tabPills}>
+                  <ShimmerBlock
+                    width={60}
+                    height={26}
+                    borderRadius={Radius.full}
+                  />
+                  <ShimmerBlock
+                    width={56}
+                    height={26}
+                    borderRadius={Radius.full}
+                  />
+                </View>
+              </View>
+            </StaggeredReveal>
+          )}
+
+          <StaggeredReveal index={1}>
+            <View style={cardSurfaceStyle}>
+              <View style={styles.cardHeaderRow}>
+                <ShimmerBlock width="34%" height={16} />
+                <ShimmerBlock width={54} height={13} />
+              </View>
+              <SectionSkeleton variant="weather" />
+            </View>
+          </StaggeredReveal>
+
+          <StaggeredReveal index={2}>
+            <View style={cardSurfaceStyle}>
+              <View style={styles.cardHeaderRow}>
+                <ShimmerBlock width="22%" height={16} />
+                <ShimmerBlock width={54} height={13} />
+              </View>
+              <SectionSkeleton variant="list" />
+            </View>
+          </StaggeredReveal>
+
+          <StaggeredReveal index={3}>
+            <View style={cardSurfaceStyle}>
+              <View style={styles.cardHeaderRow}>
+                <ShimmerBlock width="20%" height={16} />
+                <ShimmerBlock width={54} height={13} />
+              </View>
+              <ShimmerBlock width="52%" height={14} />
+            </View>
+          </StaggeredReveal>
+
+          <StaggeredReveal index={4}>
+            <View style={cardSurfaceStyle}>
+              <View style={styles.cardHeaderRow}>
+                <ShimmerBlock width="28%" height={16} />
+                <ShimmerBlock width={54} height={13} />
+              </View>
+              <SectionSkeleton variant="stats" />
+            </View>
+          </StaggeredReveal>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View
@@ -334,11 +858,7 @@ export function AppLoadingScreen({ statusText }: { statusText?: string }) {
         <StaggeredReveal index={0}>
           <View style={styles.brandBar}>
             <Image
-              source={
-                isDark
-                  ? require("@/assets/images/meoreoseo-white-logo.png")
-                  : require("@/assets/images/meoreoseo-black-logo.png")
-              }
+              source={logoSource}
               style={styles.logo}
               contentFit="contain"
             />
@@ -609,5 +1129,158 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     zIndex: 100,
+  },
+  // ── Web Desktop & Narrow Shell Skeleton ──
+  webDesktopRoot: {
+    flexDirection: "row",
+  },
+  webSidebar: {
+    borderRightWidth: StyleSheet.hairlineWidth,
+    paddingVertical: Spacing.three,
+    paddingHorizontal: 12,
+    gap: Spacing.three,
+    overflow: "hidden",
+    flexShrink: 0,
+  },
+  webSidebarHeader: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  webLogoSlot: {
+    width: 44,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  webLogo: {
+    width: 32,
+    height: 32,
+    borderRadius: Radius.small,
+    flexShrink: 0,
+  },
+  webBrandTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    letterSpacing: -0.3,
+  },
+  webSidebarCmd: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    height: 38,
+    borderRadius: Radius.medium,
+    borderWidth: 1,
+    overflow: "hidden",
+  },
+  webIconSlot: {
+    width: 42,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  webCmdLabelRow: {
+    flex: 1,
+    minWidth: 0,
+    paddingRight: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 6,
+  },
+  webSidebarNavList: {
+    width: "100%",
+    gap: 3,
+  },
+  webSidebarItem: {
+    width: "100%",
+    minHeight: 38,
+    borderRadius: Radius.medium,
+    flexDirection: "row",
+    alignItems: "center",
+    overflow: "hidden",
+  },
+  webSidebarLabelWrap: {
+    flex: 1,
+    minWidth: 0,
+    paddingRight: 10,
+  },
+  webSidebarSpacer: {
+    flex: 1,
+  },
+  webSidebarFooter: {
+    width: "100%",
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: Spacing.two + 2,
+    gap: 3,
+  },
+  webMainSlot: {
+    flex: 1,
+    minWidth: 0,
+  },
+  webMainContent: {
+    width: "100%",
+    alignSelf: "center",
+    paddingBottom: Spacing.four,
+  },
+  webPageHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: Spacing.two,
+  },
+  webBentoGrid: {
+    ...(Platform.OS === "web"
+      ? ({
+          display: "grid",
+          gridTemplateColumns: `repeat(${WEB_GRID_COLS}, minmax(0, 1fr))`,
+          gridAutoRows: "auto",
+          gridAutoFlow: "dense",
+          alignItems: "start",
+          gap: Spacing.three,
+        } as unknown as ViewStyle)
+      : { gap: Spacing.three }),
+  },
+  webTallCard: {
+    flex: 1,
+    height: "100%",
+  },
+  webWeatherExtra: {
+    marginTop: Spacing.two,
+    gap: Spacing.three,
+  },
+  webWeatherDivider: {
+    height: StyleSheet.hairlineWidth,
+    opacity: 0.25,
+  },
+  webWeatherRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  webWeatherPills: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: Spacing.two,
+    marginTop: Spacing.one,
+  },
+  webTopBar: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingVertical: Spacing.two,
+    alignItems: "center",
+  },
+  webTopBarInner: {
+    width: "100%",
+    paddingHorizontal: Spacing.three,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: Spacing.three,
+    rowGap: Spacing.one,
+  },
+  webTopBarBrand: {
+    marginRight: "auto",
   },
 });
