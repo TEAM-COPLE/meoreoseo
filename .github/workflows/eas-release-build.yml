@@ -13,13 +13,6 @@ on:
         options:
           - preview
           - production
-      arch:
-        description: 'CPU 아키텍처 (arm64-v8a: 빠름·최신 기기 / all: 모든 기기)'
-        type: choice
-        default: 'arm64-v8a'
-        options:
-          - arm64-v8a
-          - all
       create_github_release:
         description: '빌드 완료 후 GitHub Release에 APK 자동 업로드'
         type: boolean
@@ -60,6 +53,20 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Setup ccache (C++ native build cache)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ccache
+          mkdir -p "$HOME/.ccache"
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-android-arm64-v8a-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ccache-android-arm64-v8a-
+
       - name: Install dependencies
         run: npm ci
 
@@ -83,7 +90,7 @@ jobs:
           EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
           EAS_BUILD_GIT_COMMIT_HASH: ${{ github.sha }}
-        run: npx expo prebuild --platform android --clean --non-interactive
+        run: npx expo prebuild --platform android --clean
 
       - name: Configure EAS Update channel header
         env:
@@ -145,20 +152,37 @@ jobs:
             echo "Custom keystore secrets not set; building Release APK with default debug signing key."
           fi
 
-      - name: Build Release APK (Gradle)
+      - name: Build Release APK (Gradle, arm64-v8a)
         env:
           EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
           EAS_BUILD_GIT_COMMIT_HASH: ${{ github.sha }}
-          BUILD_ARCH: ${{ inputs.arch || 'arm64-v8a' }}
+          CCACHE_MAXSIZE: 1G
+          CCACHE_COMPRESS: 1
         run: |
+          export CCACHE_DIR="$HOME/.ccache"
+          ccache -z
+          cat << 'EOF' > /tmp/enable-ccache.gradle
+          allprojects { proj ->
+            ["com.android.library", "com.android.application"].each { pluginId ->
+              proj.plugins.withId(pluginId) {
+                def ac = proj.extensions.findByName("androidComponents")
+                if (ac) {
+                  ac.finalizeDsl { ext ->
+                    if (ext.externalNativeBuild?.cmake?.path) {
+                      ext.defaultConfig.externalNativeBuild.cmake.arguments.add("-DCMAKE_C_COMPILER_LAUNCHER=ccache")
+                      ext.defaultConfig.externalNativeBuild.cmake.arguments.add("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache")
+                    }
+                  }
+                }
+              }
+            }
+          }
+          EOF
           cd android
           chmod +x gradlew
-          ARCH_ARG=""
-          if [ "$BUILD_ARCH" != "all" ]; then
-            ARCH_ARG="-PreactNativeArchitectures=$BUILD_ARCH"
-          fi
-          ./gradlew assembleRelease $ARCH_ARG --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m"
+          ./gradlew -I /tmp/enable-ccache.gradle assembleRelease -PreactNativeArchitectures=arm64-v8a --build-cache --parallel --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m"
+          ccache -s
 
       - name: Prepare Release APK
         env:

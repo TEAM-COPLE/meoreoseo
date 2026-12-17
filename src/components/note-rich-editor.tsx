@@ -1,13 +1,25 @@
 import DOMPurify from 'dompurify';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   Bold,
+  CheckSquare,
+  ChevronDown,
+  Highlighter,
+  IndentDecrease,
+  IndentIncrease,
   Italic,
   Link2,
   List,
   ListOrdered,
+  Redo2,
   RemoveFormatting,
   Strikethrough,
+  TextQuote,
+  Type,
   Underline,
+  Undo2,
 } from 'lucide-react-native';
 import {
   useCallback,
@@ -19,9 +31,7 @@ import {
 } from 'react';
 import {
   Keyboard,
-  KeyboardAvoidingView,
   Linking,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -33,22 +43,22 @@ import { WebView, type WebViewMessageEvent, type WebViewProps } from 'react-nati
 
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
-import {
-  GlassEffectLayer,
-  GlassModalBackdrop,
-  getGlassSurfaceStyle,
-  getModalBackdropColor,
-} from '@/components/ui/glass-surface';
+import { GlassEffectLayer, getGlassSurfaceStyle } from '@/components/ui/glass-surface';
 import { TextField } from '@/components/ui/text-field';
+import { ThemedModal } from '@/components/ui/themed-modal';
 import { Radius, Spacing } from '@/constants/theme';
 import { useColorScheme, useTheme, useThemeMode } from '@/hooks/use-theme';
 import {
   fromEditorHtml,
   normalizeSafeUrl,
   NOTE_FONT_SIZES,
+  NOTE_HIGHLIGHT_COLORS,
+  NOTE_TEXT_COLORS,
   sanitizeNoteHtml,
   toEditorHtml,
+  type NoteBlockStyle,
   type NoteFontSizePx,
+  type NoteTextAlign,
 } from '@/lib/note-rich-text';
 
 type WebViewRef = {
@@ -79,8 +89,12 @@ const WEB_DOMPURIFY_CONFIG = {
     'ol',
     'li',
     'font',
+    'h1',
+    'h2',
+    'h3',
+    'blockquote',
   ],
-  ALLOWED_ATTR: ['href', 'style'],
+  ALLOWED_ATTR: ['href', 'style', 'data-checklist', 'data-checked', 'data-textbox'],
   ALLOWED_URI_REGEXP: /^https?:\/\//i,
 };
 
@@ -107,7 +121,10 @@ type FormatState = {
   strike: boolean;
   unorderedList: boolean;
   orderedList: boolean;
+  checklist: boolean;
   fontSize: NoteFontSizePx;
+  align: NoteTextAlign;
+  blockStyle: NoteBlockStyle;
 };
 
 const DEFAULT_FORMAT_STATE: FormatState = {
@@ -117,19 +134,47 @@ const DEFAULT_FORMAT_STATE: FormatState = {
   strike: false,
   unorderedList: false,
   orderedList: false,
+  checklist: false,
   fontSize: 16,
+  align: 'left',
+  blockStyle: 'p',
 };
 
 type EditorCommand =
+  | { type: 'undo' }
+  | { type: 'redo' }
   | { type: 'bold' }
   | { type: 'italic' }
   | { type: 'underline' }
   | { type: 'strike' }
   | { type: 'unorderedList' }
   | { type: 'orderedList' }
+  | { type: 'checklist' }
   | { type: 'fontSize'; px: NoteFontSizePx }
+  | { type: 'foreColor'; color: string | null }
+  | { type: 'hiliteColor'; color: string | null }
+  | { type: 'blockStyle'; style: NoteBlockStyle }
+  | { type: 'align'; align: NoteTextAlign }
+  | { type: 'indent' }
+  | { type: 'outdent' }
+  | { type: 'insertTextBox' }
   | { type: 'insertLink'; url: string; label: string }
   | { type: 'clear' };
+
+type ActiveTray = 'textColor' | 'highlight' | 'style' | 'fontSize' | 'align' | null;
+
+const BLOCK_STYLE_OPTIONS: { value: NoteBlockStyle; label: string }[] = [
+  { value: 'p', label: '본문' },
+  { value: 'h1', label: '제목 1' },
+  { value: 'h2', label: '제목 2' },
+  { value: 'blockquote', label: '인용구' },
+];
+
+const ALIGN_OPTIONS: { value: NoteTextAlign; label: string }[] = [
+  { value: 'left', label: '왼쪽' },
+  { value: 'center', label: '가운데' },
+  { value: 'right', label: '오른쪽' },
+];
 
 function nearestFontSize(px: number): NoteFontSizePx {
   let best: NoteFontSizePx = 16;
@@ -150,11 +195,17 @@ function linkPalette(scheme: 'light' | 'dark') {
         color: '#60A5FA',
         bg: 'rgba(96, 165, 250, 0.16)',
         border: 'rgba(96, 165, 250, 0.32)',
+        boxBg: 'rgba(255, 255, 255, 0.06)',
+        boxBorder: 'rgba(255, 255, 255, 0.18)',
+        quoteBorder: 'rgba(255, 255, 255, 0.32)',
       }
     : {
         color: '#2563EB',
         bg: 'rgba(37, 99, 235, 0.10)',
         border: 'rgba(37, 99, 235, 0.24)',
+        boxBg: 'rgba(15, 23, 42, 0.04)',
+        boxBorder: 'rgba(15, 23, 42, 0.16)',
+        quoteBorder: 'rgba(15, 23, 42, 0.28)',
       };
 }
 
@@ -179,6 +230,9 @@ function buildWebViewHtml({
   linkColor,
   linkBg,
   linkBorder,
+  boxBg,
+  boxBorder,
+  quoteBorder,
   autoFocus,
 }: {
   initialHtml: string;
@@ -190,6 +244,9 @@ function buildWebViewHtml({
   linkColor: string;
   linkBg: string;
   linkBorder: string;
+  boxBg: string;
+  boxBorder: string;
+  quoteBorder: string;
   autoFocus: boolean;
 }): string {
   const safePlaceholder = serializeForInlineScript(placeholder);
@@ -208,6 +265,9 @@ function buildWebViewHtml({
     --link: ${linkColor};
     --link-bg: ${linkBg};
     --link-border: ${linkBorder};
+    --box-bg: ${boxBg};
+    --box-border: ${boxBorder};
+    --quote-border: ${quoteBorder};
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; scrollbar-width: none; }
   *::-webkit-scrollbar { display: none; width: 0; height: 0; }
@@ -224,7 +284,7 @@ function buildWebViewHtml({
   }
   #editor {
     min-height: 100%;
-    padding: 4px 0 64px 0;
+    padding: 4px 0 72px 0;
     outline: none;
     word-break: break-word;
     overflow-wrap: anywhere;
@@ -237,12 +297,84 @@ function buildWebViewHtml({
     pointer-events: none;
     display: block;
   }
+  #editor h1 {
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.35;
+    margin: 10px 0 6px 0;
+  }
+  #editor h2 {
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.4;
+    margin: 8px 0 4px 0;
+  }
+  #editor h3 {
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1.45;
+    margin: 6px 0 4px 0;
+  }
+  #editor blockquote {
+    margin: 8px 0;
+    padding: 6px 12px;
+    border-left: 3px solid var(--quote-border);
+    color: var(--muted);
+  }
+  #editor div[data-textbox="true"] {
+    margin: 8px 0;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--box-border);
+    background: var(--box-bg);
+  }
   #editor ul, #editor ol {
     margin: 4px 0;
     padding-left: 22px;
   }
   #editor li {
     margin: 2px 0;
+  }
+  #editor ul[data-checklist="true"] {
+    list-style: none;
+    padding-left: 4px;
+    margin: 6px 0;
+  }
+  #editor ul[data-checklist="true"] li {
+    position: relative;
+    padding-left: 26px;
+    margin: 5px 0;
+    min-height: 24px;
+  }
+  #editor ul[data-checklist="true"] li::before {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: 4px;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    border: 1.8px solid var(--muted);
+    background: transparent;
+    box-sizing: border-box;
+    cursor: pointer;
+  }
+  #editor ul[data-checklist="true"] li[data-checked="true"] {
+    text-decoration: line-through;
+    color: var(--muted);
+  }
+  #editor ul[data-checklist="true"] li[data-checked="true"]::before {
+    content: "\\2713";
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--bg);
+    background: var(--tint);
+    border-color: var(--tint);
+    line-height: 14px;
+    text-align: center;
   }
   #editor a {
     color: var(--link);
@@ -275,9 +407,11 @@ function buildWebViewHtml({
   editor.setAttribute('data-placeholder', ${safePlaceholder});
 
   var URL_RE = /((?:https?:\\/\\/|www\\.)[^\\s<>"'\`]+[^\\s<>"'\`.,!?;:)\\]}])/gi;
+  var SAFE_COLOR_RE = /^(?:#[0-9a-f]{3}|#[0-9a-f]{6}|rgb\\(\\s*\\d{1,3}\\s*,\\s*\\d{1,3}\\s*,\\s*\\d{1,3}\\s*\\)|rgba\\(\\s*\\d{1,3}\\s*,\\s*\\d{1,3}\\s*,\\s*\\d{1,3}\\s*,\\s*(?:0|1|0?\\.\\d+)\\s*\\)|transparent)$/i;
   var ALLOWED_TAGS = {
     A: 1, B: 1, STRONG: 1, I: 1, EM: 1, U: 1, S: 1, STRIKE: 1, DEL: 1,
-    BR: 1, DIV: 1, P: 1, SPAN: 1, UL: 1, OL: 1, LI: 1, FONT: 1
+    BR: 1, DIV: 1, P: 1, SPAN: 1, UL: 1, OL: 1, LI: 1, FONT: 1,
+    H1: 1, H2: 1, H3: 1, BLOCKQUOTE: 1
   };
 
   function post(payload) {
@@ -313,72 +447,120 @@ function buildWebViewHtml({
         dstEl.style.fontStyle = val;
       } else if ((prop === 'text-decoration' || prop === 'text-decoration-line') && /^(none|underline|line-through)(\\s+(underline|line-through))*$/i.test(val)) {
         dstEl.style.textDecoration = val;
+      } else if (prop === 'color' && SAFE_COLOR_RE.test(val)) {
+        dstEl.style.color = val;
+      } else if (prop === 'background-color' && SAFE_COLOR_RE.test(val)) {
+        dstEl.style.backgroundColor = val;
+      } else if (prop === 'text-align' && /^(left|center|right|justify)$/i.test(val)) {
+        dstEl.style.textAlign = val.toLowerCase();
+      } else if ((prop === 'margin-left' || prop === 'padding-left') && /^\\d{1,3}(\\.\\d+)?px$/i.test(val)) {
+        var px = parseFloat(val);
+        if (px >= 0 && px <= 200) dstEl.style[prop === 'margin-left' ? 'marginLeft' : 'paddingLeft'] = Math.round(px) + 'px';
       }
     }
   }
 
   function cloneSafeNode(node) {
-    if (node.nodeType === 3) {
-      return document.createTextNode(node.nodeValue || '');
-    }
+    if (node.nodeType === 3) return document.createTextNode(node.nodeValue || '');
     if (node.nodeType !== 1) return null;
     var tag = node.tagName.toUpperCase();
     if (!ALLOWED_TAGS[tag]) {
-      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'IFRAME' || tag === 'OBJECT' || tag === 'EMBED' || tag === 'SVG' || tag === 'MATH') {
-        return null;
-      }
       var unwrapFrag = document.createDocumentFragment();
-      for (var j = 0; j < node.childNodes.length; j++) {
-        var childCopy = cloneSafeNode(node.childNodes[j]);
+      for (var u = 0; u < node.childNodes.length; u++) {
+        var childCopy = cloneSafeNode(node.childNodes[u]);
         if (childCopy) unwrapFrag.appendChild(childCopy);
       }
       return unwrapFrag;
     }
     var el = document.createElement(tag.toLowerCase());
     if (tag === 'A') {
-      var safeHref = toSafeUrl(node.getAttribute('href'));
-      if (!safeHref) {
-        var txt = document.createTextNode(node.textContent || '');
-        return txt;
-      }
-      el.setAttribute('href', safeHref);
+      var href = toSafeUrl(node.getAttribute('href') || '');
+      if (href) el.setAttribute('href', href);
+    }
+    if (tag === 'UL' && node.getAttribute('data-checklist') === 'true') {
+      el.setAttribute('data-checklist', 'true');
+    }
+    if (tag === 'LI') {
+      var chk = node.getAttribute('data-checked');
+      if (chk === 'true' || chk === 'false') el.setAttribute('data-checked', chk);
+    }
+    if (tag === 'DIV' && node.getAttribute('data-textbox') === 'true') {
+      el.setAttribute('data-textbox', 'true');
     }
     applySafeStyles(node, el);
-    for (var k = 0; k < node.childNodes.length; k++) {
-      var copied = cloneSafeNode(node.childNodes[k]);
+    for (var i = 0; i < node.childNodes.length; i++) {
+      var copied = cloneSafeNode(node.childNodes[i]);
       if (copied) el.appendChild(copied);
     }
     return el;
   }
 
-  function renderSanitizedHtml(target, rawHtml) {
-    target.replaceChildren();
-    if (!rawHtml) return;
-    var doc = new DOMParser().parseFromString(rawHtml, 'text/html');
+  function setSafeHtml(target, rawHtml) {
+    var parser = new DOMParser();
+    var parsed = parser.parseFromString(rawHtml || '', 'text/html');
     var frag = document.createDocumentFragment();
-    for (var i = 0; i < doc.body.childNodes.length; i++) {
-      var safeNode = cloneSafeNode(doc.body.childNodes[i]);
+    for (var i = 0; i < parsed.body.childNodes.length; i++) {
+      var safeNode = cloneSafeNode(parsed.body.childNodes[i]);
       if (safeNode) frag.appendChild(safeNode);
     }
-    target.appendChild(frag);
+    target.replaceChildren(frag);
   }
 
-  renderSanitizedHtml(editor, ${safeInitial});
+  setSafeHtml(editor, ${safeInitial});
 
   function updateEmptyClass() {
-    var text = (editor.innerText || '').replace(/\\u200B/g, '').trim();
-    if (!text) editor.classList.add('is-empty');
+    var text = (editor.textContent || '').replace(/\\u200B/g, '').trim();
+    var hasBox = editor.querySelector('ul[data-checklist="true"], div[data-textbox="true"]');
+    if (!text && !hasBox) editor.classList.add('is-empty');
     else editor.classList.remove('is-empty');
+  }
+
+  function ensureSelectionInEditor() {
+    var sel = window.getSelection();
+    if (!sel) return null;
+    if (sel.rangeCount === 0 || !editor.contains(sel.anchorNode)) {
+      var r = document.createRange();
+      r.selectNodeContents(editor);
+      r.collapse(false);
+      sel.removeAllRanges();
+      sel.addRange(r);
+    }
+    return sel;
   }
 
   function currentFontSizePx() {
     var sel = window.getSelection();
-    var node = sel && sel.anchorNode ? sel.anchorNode : null;
+    if (!sel || sel.rangeCount === 0) return 16;
+    var node = sel.anchorNode;
     if (node && node.nodeType === 3) node = node.parentElement;
     if (!node || !editor.contains(node)) return 16;
     var computed = window.getComputedStyle(node).fontSize;
-    var parsed = parseFloat(computed);
-    return Number.isFinite(parsed) ? Math.round(parsed) : 16;
+    var px = parseFloat(computed);
+    return isFinite(px) ? Math.round(px) : 16;
+  }
+
+  function currentBlockInfo() {
+    var sel = window.getSelection();
+    var blockStyle = 'p';
+    var checklist = false;
+    var align = 'left';
+    if (!sel || sel.rangeCount === 0) return { blockStyle: blockStyle, checklist: checklist, align: align };
+    var node = sel.anchorNode;
+    if (node && node.nodeType === 3) node = node.parentElement;
+    if (node && editor.contains(node)) {
+      if (node.closest && node.closest('ul[data-checklist="true"]')) checklist = true;
+      var block = node.closest ? node.closest('h1, h2, h3, blockquote, p, div, li') : null;
+      if (block && editor.contains(block)) {
+        var t = block.tagName.toLowerCase();
+        if (t === 'h1') blockStyle = 'h1';
+        else if (t === 'h2' || t === 'h3') blockStyle = 'h2';
+        else if (t === 'blockquote') blockStyle = 'blockquote';
+        var ta = window.getComputedStyle(block).textAlign;
+        if (ta === 'center') align = 'center';
+        else if (ta === 'right') align = 'right';
+      }
+    }
+    return { blockStyle: blockStyle, checklist: checklist, align: align };
   }
 
   function emitState() {
@@ -391,14 +573,18 @@ function buildWebViewHtml({
       ul = document.queryCommandState('insertUnorderedList');
       ol = document.queryCommandState('insertOrderedList');
     } catch (e) {}
+    var info = currentBlockInfo();
     post({
       type: 'state',
       bold: bold,
       italic: italic,
       underline: underline,
       strike: strike,
-      unorderedList: ul,
+      unorderedList: ul && !info.checklist,
       orderedList: ol,
+      checklist: info.checklist,
+      align: info.align,
+      blockStyle: info.blockStyle,
       fontSize: currentFontSizePx()
     });
   }
@@ -406,14 +592,15 @@ function buildWebViewHtml({
   var changeTimer = null;
   function emitChange(immediate) {
     updateEmptyClass();
-    if (changeTimer) clearTimeout(changeTimer);
     if (immediate) {
+      if (changeTimer) clearTimeout(changeTimer);
       post({ type: 'change', html: editor.innerHTML });
       return;
     }
+    if (changeTimer) clearTimeout(changeTimer);
     changeTimer = setTimeout(function() {
       post({ type: 'change', html: editor.innerHTML });
-    }, 80);
+    }, 120);
   }
 
   function linkifyCurrentTextNode() {
@@ -428,7 +615,7 @@ function buildWebViewHtml({
     var ch = text.charAt(offset - 1);
     if (ch !== ' ' && ch !== '\\u00A0') return;
     var before = text.slice(0, offset - 1);
-    var m = before.match(/(?:^|\\s)((?:https?:\\/\\/|www\\.)[^\\s<>"'\`]+[^\\s<>"'\`.,!?;:)\\]}])$/i);
+    var m = /(?:^|\\s)((?:https?:\\/\\/|www\\.)[^\\s<>"'\`]+[^\\s<>"'\`.,!?;:)\\]}])$/i.exec(before);
     if (!m) return;
     var rawUrl = m[1];
     var safeUrl = toSafeUrl(rawUrl);
@@ -440,7 +627,7 @@ function buildWebViewHtml({
     if (!parent) return;
     if (prefix) parent.insertBefore(document.createTextNode(prefix), node);
     var a = document.createElement('a');
-    a.href = safeUrl;
+    a.setAttribute('href', safeUrl);
     a.textContent = rawUrl;
     parent.insertBefore(a, node);
     var afterNode = document.createTextNode(suffix);
@@ -457,14 +644,8 @@ function buildWebViewHtml({
     var safeUrl = toSafeUrl(url);
     if (!safeUrl) return;
     editor.focus();
-    var sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0 || !editor.contains(sel.anchorNode)) {
-      var r = document.createRange();
-      r.selectNodeContents(editor);
-      r.collapse(false);
-      sel.removeAllRanges();
-      sel.addRange(r);
-    }
+    var sel = ensureSelectionInEditor();
+    if (!sel) return;
     var range = sel.getRangeAt(0);
     var selectedText = range.toString().trim();
     var display = (label && label.trim()) || selectedText || safeUrl;
@@ -484,14 +665,8 @@ function buildWebViewHtml({
 
   function applyFontSize(px) {
     editor.focus();
-    var sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0) {
-      var r = document.createRange();
-      r.selectNodeContents(editor);
-      r.collapse(false);
-      sel.removeAllRanges();
-      sel.addRange(r);
-    }
+    var sel = ensureSelectionInEditor();
+    if (!sel) return;
     var range = sel.getRangeAt(0);
     if (range.collapsed) {
       var span = document.createElement('span');
@@ -517,18 +692,104 @@ function buildWebViewHtml({
     }
   }
 
+  function toggleChecklist() {
+    editor.focus();
+    var sel = ensureSelectionInEditor();
+    if (!sel) return;
+    var node = sel.anchorNode;
+    if (node && node.nodeType === 3) node = node.parentElement;
+    var existingUl = node && node.closest ? node.closest('ul[data-checklist="true"]') : null;
+    if (existingUl) {
+      var li = node.closest('li');
+      if (li) {
+        var p = document.createElement('div');
+        p.innerHTML = li.innerHTML || '<br>';
+        existingUl.parentNode.insertBefore(p, existingUl.nextSibling);
+        li.parentNode.removeChild(li);
+        if (!existingUl.children.length) existingUl.parentNode.removeChild(existingUl);
+        var r = document.createRange();
+        r.selectNodeContents(p);
+        r.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      }
+      return;
+    }
+    var range = sel.getRangeAt(0);
+    var selectedText = range.toString().trim();
+    range.deleteContents();
+    var ul = document.createElement('ul');
+    ul.setAttribute('data-checklist', 'true');
+    var liNew = document.createElement('li');
+    liNew.setAttribute('data-checked', 'false');
+    if (selectedText) {
+      liNew.textContent = selectedText;
+    } else {
+      liNew.appendChild(document.createTextNode('\\u200B'));
+    }
+    ul.appendChild(liNew);
+    range.insertNode(ul);
+    var nr = document.createRange();
+    nr.selectNodeContents(liNew);
+    nr.collapse(false);
+    sel.removeAllRanges();
+    sel.addRange(nr);
+  }
+
+  function insertTextBox() {
+    editor.focus();
+    var sel = ensureSelectionInEditor();
+    if (!sel) return;
+    var range = sel.getRangeAt(0);
+    var selectedText = range.toString().trim();
+    range.deleteContents();
+    var box = document.createElement('div');
+    box.setAttribute('data-textbox', 'true');
+    if (selectedText) {
+      box.textContent = selectedText;
+    } else {
+      box.appendChild(document.createTextNode('\\u200B'));
+    }
+    var after = document.createElement('div');
+    after.appendChild(document.createElement('br'));
+    range.insertNode(after);
+    range.insertNode(box);
+    var nr = document.createRange();
+    nr.selectNodeContents(box);
+    nr.collapse(false);
+    sel.removeAllRanges();
+    sel.addRange(nr);
+  }
+
   window.__mrExec = function(cmd) {
     editor.focus();
-    if (cmd.type === 'bold') document.execCommand('bold', false);
+    try { document.execCommand('styleWithCSS', false, 'true'); } catch (e) {}
+    if (cmd.type === 'undo') document.execCommand('undo', false);
+    else if (cmd.type === 'redo') document.execCommand('redo', false);
+    else if (cmd.type === 'bold') document.execCommand('bold', false);
     else if (cmd.type === 'italic') document.execCommand('italic', false);
     else if (cmd.type === 'underline') document.execCommand('underline', false);
     else if (cmd.type === 'strike') document.execCommand('strikeThrough', false);
     else if (cmd.type === 'unorderedList') document.execCommand('insertUnorderedList', false);
     else if (cmd.type === 'orderedList') document.execCommand('insertOrderedList', false);
+    else if (cmd.type === 'checklist') toggleChecklist();
     else if (cmd.type === 'fontSize') applyFontSize(cmd.px);
+    else if (cmd.type === 'foreColor') {
+      document.execCommand('foreColor', false, cmd.color || getComputedStyle(document.documentElement).getPropertyValue('--fg').trim() || '#FFFFFF');
+    } else if (cmd.type === 'hiliteColor') {
+      document.execCommand('hiliteColor', false, cmd.color || 'transparent');
+    } else if (cmd.type === 'blockStyle') {
+      document.execCommand('formatBlock', false, cmd.style === 'p' ? 'div' : cmd.style);
+    } else if (cmd.type === 'align') {
+      var alignCmd = cmd.align === 'center' ? 'justifyCenter' : cmd.align === 'right' ? 'justifyRight' : 'justifyLeft';
+      document.execCommand(alignCmd, false);
+    } else if (cmd.type === 'indent') document.execCommand('indent', false);
+    else if (cmd.type === 'outdent') document.execCommand('outdent', false);
+    else if (cmd.type === 'insertTextBox') insertTextBox();
     else if (cmd.type === 'insertLink') insertLink(cmd.url, cmd.label);
     else if (cmd.type === 'clear') {
       document.execCommand('removeFormat', false);
+      document.execCommand('formatBlock', false, 'div');
       applyFontSize(16);
     }
     emitChange(true);
@@ -544,6 +805,9 @@ function buildWebViewHtml({
     root.setProperty('--link', t.linkColor);
     root.setProperty('--link-bg', t.linkBg);
     root.setProperty('--link-border', t.linkBorder);
+    root.setProperty('--box-bg', t.boxBg);
+    root.setProperty('--box-border', t.boxBorder);
+    root.setProperty('--quote-border', t.quoteBorder);
   };
 
   editor.addEventListener('click', function(e) {
@@ -553,6 +817,37 @@ function buildWebViewHtml({
       e.stopPropagation();
       var href = anchor.getAttribute('href');
       if (href) post({ type: 'openLink', url: href });
+      return;
+    }
+    var checkLi = e.target && e.target.closest ? e.target.closest('ul[data-checklist="true"] > li') : null;
+    if (checkLi) {
+      var rect = checkLi.getBoundingClientRect();
+      if (e.clientX <= rect.left + 28) {
+        e.preventDefault();
+        var next = checkLi.getAttribute('data-checked') === 'true' ? 'false' : 'true';
+        checkLi.setAttribute('data-checked', next);
+        emitChange(true);
+        emitState();
+      }
+    }
+  });
+
+  editor.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') {
+      var sel = window.getSelection();
+      var node = sel && sel.anchorNode ? (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode) : null;
+      var checkLi = node && node.closest ? node.closest('ul[data-checklist="true"] > li') : null;
+      if (checkLi) {
+        setTimeout(function() {
+          var s2 = window.getSelection();
+          var n2 = s2 && s2.anchorNode ? (s2.anchorNode.nodeType === 3 ? s2.anchorNode.parentElement : s2.anchorNode) : null;
+          var newLi = n2 && n2.closest ? n2.closest('ul[data-checklist="true"] > li') : null;
+          if (newLi && newLi !== checkLi) {
+            newLi.setAttribute('data-checked', 'false');
+            emitChange(true);
+          }
+        }, 0);
+      }
     }
   });
 
@@ -560,14 +855,8 @@ function buildWebViewHtml({
     var text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
     e.preventDefault();
     if (!text) return;
-    var sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0 || !editor.contains(sel.anchorNode)) {
-      var r = document.createRange();
-      r.selectNodeContents(editor);
-      r.collapse(false);
-      sel.removeAllRanges();
-      sel.addRange(r);
-    }
+    var sel = ensureSelectionInEditor();
+    if (!sel) return;
     var range = sel.getRangeAt(0);
     range.deleteContents();
     var frag = document.createDocumentFragment();
@@ -639,8 +928,9 @@ function buildWebViewHtml({
 }
 
 /**
- * 웹/네이티브 공용 리치 텍스트 메모 에디터.
- * 글자 크기(작게·보통·크게·제목), 볼드, 기울임, 밑줄, 취소선, 목록, 하이퍼링크, 서식 지우기를 지원한다.
+ * 웹/네이티브 공용 리치 텍스트 메모 에디터 (삼성 노트 스타일 텍스트 툴바).
+ * 체크리스트, 글자색, 형광펜, 스타일(Aa), 글자 크기, Undo/Redo, 볼드/기울임/밑줄/취소선,
+ * 목록, 정렬, 들여쓰기/내어쓰기, 텍스트 상자, 하이퍼링크, 서식 지우기를 지원한다.
  */
 export function NoteRichEditor({
   initialBody,
@@ -657,10 +947,12 @@ export function NoteRichEditor({
   const scheme = useColorScheme();
   const { isGlass } = useThemeMode();
   const glassCard = isGlass ? getGlassSurfaceStyle(scheme, 'card') : null;
-  const glassModal = isGlass ? getGlassSurfaceStyle(scheme, 'modal') : null;
   const editorBg = isGlass ? 'transparent' : theme.background;
   const linkColors = linkPalette(scheme);
   const [format, setFormat] = useState<FormatState>(DEFAULT_FORMAT_STATE);
+  const [activeTray, setActiveTray] = useState<ActiveTray>(null);
+  const [selectedTextColor, setSelectedTextColor] = useState<string | null>(null);
+  const [selectedHighlight, setSelectedHighlight] = useState<string | null>(null);
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
   const [linkLabel, setLinkLabel] = useState('');
@@ -689,6 +981,9 @@ export function NoteRichEditor({
       linkColor: linkColors.color,
       linkBg: linkColors.bg,
       linkBorder: linkColors.border,
+      boxBg: linkColors.boxBg,
+      boxBorder: linkColors.boxBorder,
+      quoteBorder: linkColors.quoteBorder,
       autoFocus,
     }),
   );
@@ -704,6 +999,9 @@ export function NoteRichEditor({
       linkColor: linkColors.color,
       linkBg: linkColors.bg,
       linkBorder: linkColors.border,
+      boxBg: linkColors.boxBg,
+      boxBorder: linkColors.boxBorder,
+      quoteBorder: linkColors.quoteBorder,
     });
     webViewRef.current?.injectJavaScript(
       `window.__mrSetTheme && window.__mrSetTheme(${payload}); true;`,
@@ -712,13 +1010,16 @@ export function NoteRichEditor({
     editorBg,
     linkColors.bg,
     linkColors.border,
+    linkColors.boxBg,
+    linkColors.boxBorder,
     linkColors.color,
+    linkColors.quoteBorder,
     theme.text,
     theme.textSecondary,
     theme.tint,
   ]);
 
-  // 웹 환경에서도 동일한 하이퍼링크 필 디자인과 placeholder 스타일을 주입한다.
+  // 웹 환경에서도 동일한 체크리스트·제목·인용구·텍스트 상자·하이퍼링크 스타일을 주입한다.
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     let styleEl = document.getElementById(WEB_STYLE_ID) as HTMLStyleElement | null;
@@ -733,6 +1034,62 @@ export function NoteRichEditor({
         color: ${theme.textSecondary};
         pointer-events: none;
         display: block;
+      }
+      [data-mr-editor="true"] h1 { font-size: 24px; font-weight: 700; line-height: 1.35; margin: 10px 0 6px 0; }
+      [data-mr-editor="true"] h2 { font-size: 20px; font-weight: 700; line-height: 1.4; margin: 8px 0 4px 0; }
+      [data-mr-editor="true"] h3 { font-size: 17px; font-weight: 700; line-height: 1.45; margin: 6px 0 4px 0; }
+      [data-mr-editor="true"] blockquote {
+        margin: 8px 0;
+        padding: 6px 12px;
+        border-left: 3px solid ${linkColors.quoteBorder};
+        color: ${theme.textSecondary};
+      }
+      [data-mr-editor="true"] div[data-textbox="true"] {
+        margin: 8px 0;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid ${linkColors.boxBorder};
+        background: ${linkColors.boxBg};
+      }
+      [data-mr-editor="true"] ul[data-checklist="true"] {
+        list-style: none;
+        padding-left: 4px;
+        margin: 6px 0;
+      }
+      [data-mr-editor="true"] ul[data-checklist="true"] li {
+        position: relative;
+        padding-left: 26px;
+        margin: 5px 0;
+        min-height: 24px;
+      }
+      [data-mr-editor="true"] ul[data-checklist="true"] li::before {
+        content: "";
+        position: absolute;
+        left: 2px;
+        top: 4px;
+        width: 16px;
+        height: 16px;
+        border-radius: 4px;
+        border: 1.8px solid ${theme.textSecondary};
+        box-sizing: border-box;
+        cursor: pointer;
+      }
+      [data-mr-editor="true"] ul[data-checklist="true"] li[data-checked="true"] {
+        text-decoration: line-through;
+        color: ${theme.textSecondary};
+      }
+      [data-mr-editor="true"] ul[data-checklist="true"] li[data-checked="true"]::before {
+        content: "\\2713";
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        font-weight: 700;
+        color: ${theme.onTint};
+        background: ${theme.tint};
+        border-color: ${theme.tint};
+        line-height: 14px;
+        text-align: center;
       }
       [data-mr-editor="true"] a {
         color: ${linkColors.color};
@@ -754,28 +1111,57 @@ export function NoteRichEditor({
         text-decoration: none;
       }
     `;
-  }, [linkColors.bg, linkColors.border, linkColors.color, theme.textSecondary]);
+  }, [
+    linkColors.bg,
+    linkColors.border,
+    linkColors.boxBg,
+    linkColors.boxBorder,
+    linkColors.color,
+    linkColors.quoteBorder,
+    theme.onTint,
+    theme.textSecondary,
+    theme.tint,
+  ]);
 
   const readWebFormatState = useCallback(() => {
     if (Platform.OS !== 'web') return;
     const el = webDivRef.current;
     if (!el) return;
     let fontSizePx = 16;
+    let checklist = false;
+    let blockStyle: NoteBlockStyle = 'p';
+    let align: NoteTextAlign = 'left';
+
     const sel = typeof window !== 'undefined' ? window.getSelection() : null;
     let node: Node | null = sel?.anchorNode ?? null;
     if (node && node.nodeType === 3) node = node.parentElement;
     if (node instanceof HTMLElement && el.contains(node)) {
       const parsed = parseFloat(window.getComputedStyle(node).fontSize);
       if (Number.isFinite(parsed)) fontSizePx = Math.round(parsed);
+      if (node.closest('ul[data-checklist="true"]')) checklist = true;
+      const block = node.closest('h1, h2, h3, blockquote, p, div, li');
+      if (block instanceof HTMLElement && el.contains(block)) {
+        const t = block.tagName.toLowerCase();
+        if (t === 'h1') blockStyle = 'h1';
+        else if (t === 'h2' || t === 'h3') blockStyle = 'h2';
+        else if (t === 'blockquote') blockStyle = 'blockquote';
+        const ta = window.getComputedStyle(block).textAlign;
+        if (ta === 'center') align = 'center';
+        else if (ta === 'right') align = 'right';
+      }
     }
     try {
+      const ul = document.queryCommandState('insertUnorderedList');
       setFormat({
         bold: document.queryCommandState('bold'),
         italic: document.queryCommandState('italic'),
         underline: document.queryCommandState('underline'),
         strike: document.queryCommandState('strikeThrough'),
-        unorderedList: document.queryCommandState('insertUnorderedList'),
+        unorderedList: ul && !checklist,
         orderedList: document.queryCommandState('insertOrderedList'),
+        checklist,
+        align,
+        blockStyle,
         fontSize: nearestFontSize(fontSizePx),
       });
     } catch {
@@ -803,73 +1189,143 @@ export function NoteRichEditor({
     };
   }, [autoFocus, initialHtml, readWebFormatState]);
 
-  const execWebFontSize = useCallback((px: NoteFontSizePx) => {
+  const ensureWebSelection = useCallback((el: HTMLDivElement) => {
+    const sel = window.getSelection();
+    if (!sel) return null;
+    if (sel.rangeCount === 0 || !el.contains(sel.anchorNode)) {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      r.collapse(false);
+      sel.removeAllRanges();
+      sel.addRange(r);
+    }
+    return sel;
+  }, []);
+
+  const execWebFontSize = useCallback(
+    (px: NoteFontSizePx) => {
+      const el = webDivRef.current;
+      if (!el) return;
+      el.focus();
+      const sel = ensureWebSelection(el);
+      if (!sel) return;
+      const range = sel.getRangeAt(0);
+      if (range.collapsed) {
+        const span = document.createElement('span');
+        span.style.fontSize = `${px}px`;
+        const zwsp = document.createTextNode('\u200B');
+        span.appendChild(zwsp);
+        range.insertNode(span);
+        const nextRange = document.createRange();
+        nextRange.setStart(zwsp, 1);
+        nextRange.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(nextRange);
+      } else {
+        document.execCommand('fontSize', false, '7');
+        const fonts = el.querySelectorAll('font[size="7"]');
+        fonts.forEach((fontEl) => {
+          const span = document.createElement('span');
+          span.style.fontSize = `${px}px`;
+          while (fontEl.firstChild) span.appendChild(fontEl.firstChild);
+          fontEl.parentNode?.replaceChild(span, fontEl);
+        });
+      }
+    },
+    [ensureWebSelection],
+  );
+
+  const execWebChecklist = useCallback(() => {
     const el = webDivRef.current;
     if (!el) return;
     el.focus();
-    const sel = window.getSelection();
+    const sel = ensureWebSelection(el);
     if (!sel) return;
-    if (sel.rangeCount === 0 || !el.contains(sel.anchorNode)) {
-      const r = document.createRange();
-      r.selectNodeContents(el);
-      r.collapse(false);
-      sel.removeAllRanges();
-      sel.addRange(r);
-    }
-    const range = sel.getRangeAt(0);
-    if (range.collapsed) {
-      const span = document.createElement('span');
-      span.style.fontSize = `${px}px`;
-      const zwsp = document.createTextNode('\u200B');
-      span.appendChild(zwsp);
-      range.insertNode(span);
-      const nextRange = document.createRange();
-      nextRange.setStart(zwsp, 1);
-      nextRange.collapse(true);
-      sel.removeAllRanges();
-      sel.addRange(nextRange);
-    } else {
-      document.execCommand('fontSize', false, '7');
-      const fonts = el.querySelectorAll('font[size="7"]');
-      fonts.forEach((fontEl) => {
-        const span = document.createElement('span');
-        span.style.fontSize = `${px}px`;
-        while (fontEl.firstChild) span.appendChild(fontEl.firstChild);
-        fontEl.parentNode?.replaceChild(span, fontEl);
-      });
-    }
-  }, []);
-
-  const execWebInsertLink = useCallback((url: string, label: string) => {
-    const safeUrl = normalizeSafeUrl(url);
-    const el = webDivRef.current;
-    if (!safeUrl || !el) return;
-    el.focus();
-    const sel = window.getSelection();
-    if (!sel) return;
-    if (sel.rangeCount === 0 || !el.contains(sel.anchorNode)) {
-      const r = document.createRange();
-      r.selectNodeContents(el);
-      r.collapse(false);
-      sel.removeAllRanges();
-      sel.addRange(r);
+    const node =
+      sel.anchorNode?.nodeType === 3 ? sel.anchorNode.parentElement : (sel.anchorNode as HTMLElement | null);
+    const existingUl = node?.closest?.('ul[data-checklist="true"]') ?? null;
+    if (existingUl) {
+      const li = node?.closest?.('li');
+      if (li && existingUl.parentNode) {
+        const div = document.createElement('div');
+        div.innerHTML = li.innerHTML || '<br>';
+        existingUl.parentNode.insertBefore(div, existingUl.nextSibling);
+        li.parentNode?.removeChild(li);
+        if (!existingUl.children.length) existingUl.parentNode.removeChild(existingUl);
+        const r = document.createRange();
+        r.selectNodeContents(div);
+        r.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      }
+      return;
     }
     const range = sel.getRangeAt(0);
     const selectedText = range.toString().trim();
-    const display = label.trim() || selectedText || safeUrl;
     range.deleteContents();
-    const a = document.createElement('a');
-    a.href = safeUrl;
-    a.textContent = display;
-    const space = document.createTextNode('\u00A0');
-    range.insertNode(space);
-    range.insertNode(a);
-    const nextRange = document.createRange();
-    nextRange.setStartAfter(space);
-    nextRange.collapse(true);
+    const ul = document.createElement('ul');
+    ul.setAttribute('data-checklist', 'true');
+    const li = document.createElement('li');
+    li.setAttribute('data-checked', 'false');
+    li.textContent = selectedText || '\u200B';
+    ul.appendChild(li);
+    range.insertNode(ul);
+    const nr = document.createRange();
+    nr.selectNodeContents(li);
+    nr.collapse(false);
     sel.removeAllRanges();
-    sel.addRange(nextRange);
-  }, []);
+    sel.addRange(nr);
+  }, [ensureWebSelection]);
+
+  const execWebTextBox = useCallback(() => {
+    const el = webDivRef.current;
+    if (!el) return;
+    el.focus();
+    const sel = ensureWebSelection(el);
+    if (!sel) return;
+    const range = sel.getRangeAt(0);
+    const selectedText = range.toString().trim();
+    range.deleteContents();
+    const box = document.createElement('div');
+    box.setAttribute('data-textbox', 'true');
+    box.textContent = selectedText || '\u200B';
+    const after = document.createElement('div');
+    after.appendChild(document.createElement('br'));
+    range.insertNode(after);
+    range.insertNode(box);
+    const nr = document.createRange();
+    nr.selectNodeContents(box);
+    nr.collapse(false);
+    sel.removeAllRanges();
+    sel.addRange(nr);
+  }, [ensureWebSelection]);
+
+  const execWebInsertLink = useCallback(
+    (url: string, label: string) => {
+      const safeUrl = normalizeSafeUrl(url);
+      const el = webDivRef.current;
+      if (!safeUrl || !el) return;
+      el.focus();
+      const sel = ensureWebSelection(el);
+      if (!sel) return;
+      const range = sel.getRangeAt(0);
+      const selectedText = range.toString().trim();
+      const display = label.trim() || selectedText || safeUrl;
+      range.deleteContents();
+      const a = document.createElement('a');
+      a.href = safeUrl;
+      a.textContent = display;
+      const space = document.createTextNode('\u00A0');
+      range.insertNode(space);
+      range.insertNode(a);
+      const nextRange = document.createRange();
+      nextRange.setStartAfter(space);
+      nextRange.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(nextRange);
+    },
+    [ensureWebSelection],
+  );
 
   const linkifyWebCurrentNode = useCallback(() => {
     const sel = typeof window !== 'undefined' ? window.getSelection() : null;
@@ -913,16 +1369,42 @@ export function NoteRichEditor({
         const el = webDivRef.current;
         if (!el) return;
         el.focus();
-        if (cmd.type === 'bold') document.execCommand('bold', false);
+        try {
+          document.execCommand('styleWithCSS', false, 'true');
+        } catch {
+          // ignore
+        }
+        if (cmd.type === 'undo') document.execCommand('undo', false);
+        else if (cmd.type === 'redo') document.execCommand('redo', false);
+        else if (cmd.type === 'bold') document.execCommand('bold', false);
         else if (cmd.type === 'italic') document.execCommand('italic', false);
         else if (cmd.type === 'underline') document.execCommand('underline', false);
         else if (cmd.type === 'strike') document.execCommand('strikeThrough', false);
         else if (cmd.type === 'unorderedList') document.execCommand('insertUnorderedList', false);
         else if (cmd.type === 'orderedList') document.execCommand('insertOrderedList', false);
+        else if (cmd.type === 'checklist') execWebChecklist();
         else if (cmd.type === 'fontSize') execWebFontSize(cmd.px);
+        else if (cmd.type === 'foreColor') {
+          document.execCommand('foreColor', false, cmd.color ?? theme.text);
+        } else if (cmd.type === 'hiliteColor') {
+          document.execCommand('hiliteColor', false, cmd.color ?? 'transparent');
+        } else if (cmd.type === 'blockStyle') {
+          document.execCommand('formatBlock', false, cmd.style === 'p' ? 'div' : cmd.style);
+        } else if (cmd.type === 'align') {
+          const alignCmd =
+            cmd.align === 'center'
+              ? 'justifyCenter'
+              : cmd.align === 'right'
+                ? 'justifyRight'
+                : 'justifyLeft';
+          document.execCommand(alignCmd, false);
+        } else if (cmd.type === 'indent') document.execCommand('indent', false);
+        else if (cmd.type === 'outdent') document.execCommand('outdent', false);
+        else if (cmd.type === 'insertTextBox') execWebTextBox();
         else if (cmd.type === 'insertLink') execWebInsertLink(cmd.url, cmd.label);
         else if (cmd.type === 'clear') {
           document.execCommand('removeFormat', false);
+          document.execCommand('formatBlock', false, 'div');
           execWebFontSize(16);
         }
         onChangeRef.current(fromEditorHtml(el.innerHTML));
@@ -934,7 +1416,14 @@ export function NoteRichEditor({
         `window.__mrExec && window.__mrExec(${JSON.stringify(cmd)}); true;`,
       );
     },
-    [execWebFontSize, execWebInsertLink, readWebFormatState],
+    [
+      execWebChecklist,
+      execWebFontSize,
+      execWebInsertLink,
+      execWebTextBox,
+      readWebFormatState,
+      theme.text,
+    ],
   );
 
   const handleWebViewMessage = useCallback((event: WebViewMessageEvent) => {
@@ -945,6 +1434,12 @@ export function NoteRichEditor({
       } else if (msg.type === 'openLink' && typeof msg.url === 'string') {
         openExternalLink(msg.url);
       } else if (msg.type === 'state') {
+        const align: NoteTextAlign =
+          msg.align === 'center' || msg.align === 'right' ? msg.align : 'left';
+        const blockStyle: NoteBlockStyle =
+          msg.blockStyle === 'h1' || msg.blockStyle === 'h2' || msg.blockStyle === 'blockquote'
+            ? msg.blockStyle
+            : 'p';
         setFormat({
           bold: Boolean(msg.bold),
           italic: Boolean(msg.italic),
@@ -952,6 +1447,9 @@ export function NoteRichEditor({
           strike: Boolean(msg.strike),
           unorderedList: Boolean(msg.unorderedList),
           orderedList: Boolean(msg.orderedList),
+          checklist: Boolean(msg.checklist),
+          align,
+          blockStyle,
           fontSize: nearestFontSize(typeof msg.fontSize === 'number' ? msg.fontSize : 16),
         });
       }
@@ -960,8 +1458,13 @@ export function NoteRichEditor({
     }
   }, []);
 
+  function toggleTray(next: Exclude<ActiveTray, null>) {
+    setActiveTray((prev) => (prev === next ? null : next));
+  }
+
   function openLinkModal() {
     Keyboard.dismiss();
+    setActiveTray(null);
     setLinkUrl('');
     setLinkLabel('');
     setLinkError(null);
@@ -978,9 +1481,16 @@ export function NoteRichEditor({
     runCommand({ type: 'insertLink', url: safe, label: linkLabel.trim() });
   }
 
+  const AlignIcon =
+    format.align === 'center'
+      ? AlignCenter
+      : format.align === 'right'
+        ? AlignRight
+        : AlignLeft;
+
   return (
     <View style={styles.root}>
-      {/* 서식 툴바: 글자 크기 + 볼드/기울임/밑줄/취소선/목록/링크/서식 지우기 */}
+      {/* 삼성 노트 스타일 서식 툴바 + 인라인 서브 트레이 */}
       <View
         style={[
           styles.toolbarWrap,
@@ -997,30 +1507,126 @@ export function NoteRichEditor({
           showsHorizontalScrollIndicator={false}
           keyboardShouldPersistTaps="always"
           contentContainerStyle={styles.toolbarContent}>
+          {/* 1. 실행 취소 / 다시 실행 */}
           <View style={styles.group}>
-            {NOTE_FONT_SIZES.map((size) => {
-              const active = format.fontSize === size.px;
-              return (
-                <ToolbarButton
-                  key={size.key}
-                  active={active}
-                  accessibilityLabel={`글자 크기 ${size.label}`}
-                  onPress={() => runCommand({ type: 'fontSize', px: size.px })}>
-                  <ThemedText
-                    type="smallBold"
-                    style={{
-                      color: active ? theme.onTint : theme.text,
-                      fontSize: 12,
-                    }}>
-                    {size.label}
-                  </ThemedText>
-                </ToolbarButton>
-              );
-            })}
+            <ToolbarButton
+              active={false}
+              accessibilityLabel="실행 취소"
+              onPress={() => runCommand({ type: 'undo' })}>
+              <Undo2 size={15} color={theme.text} strokeWidth={2.1} />
+            </ToolbarButton>
+            <ToolbarButton
+              active={false}
+              accessibilityLabel="다시 실행"
+              onPress={() => runCommand({ type: 'redo' })}>
+              <Redo2 size={15} color={theme.text} strokeWidth={2.1} />
+            </ToolbarButton>
           </View>
 
           <View style={[styles.divider, { backgroundColor: theme.border }]} />
 
+          {/* 2. 체크리스트 · 글자색 · 형광펜 · 스타일(Aa) · 글자 크기 */}
+          <View style={styles.group}>
+            <ToolbarButton
+              active={format.checklist}
+              accessibilityLabel="체크리스트"
+              onPress={() => runCommand({ type: 'checklist' })}>
+              <CheckSquare
+                size={15}
+                color={format.checklist ? theme.onTint : theme.text}
+                strokeWidth={2.1}
+              />
+            </ToolbarButton>
+
+            <ToolbarButton
+              active={activeTray === 'textColor'}
+              accessibilityLabel="글자 색상"
+              onPress={() => toggleTray('textColor')}>
+              <View style={styles.colorIconWrap}>
+                <Type
+                  size={13}
+                  color={activeTray === 'textColor' ? theme.onTint : theme.text}
+                  strokeWidth={2.3}
+                />
+                <View
+                  style={[
+                    styles.colorBar,
+                    { backgroundColor: selectedTextColor ?? theme.tint },
+                  ]}
+                />
+              </View>
+            </ToolbarButton>
+
+            <ToolbarButton
+              active={activeTray === 'highlight'}
+              accessibilityLabel="글자 배경색 형광펜"
+              onPress={() => toggleTray('highlight')}>
+              <View style={styles.colorIconWrap}>
+                <Highlighter
+                  size={13}
+                  color={activeTray === 'highlight' ? theme.onTint : theme.text}
+                  strokeWidth={2.1}
+                />
+                <View
+                  style={[
+                    styles.colorBar,
+                    { backgroundColor: selectedHighlight ?? '#FACC15' },
+                  ]}
+                />
+              </View>
+            </ToolbarButton>
+
+            <ToolbarButton
+              active={activeTray === 'style' || format.blockStyle !== 'p'}
+              accessibilityLabel="텍스트 스타일"
+              onPress={() => toggleTray('style')}>
+              <View style={styles.dropdownBtn}>
+                <ThemedText
+                  type="smallBold"
+                  style={{
+                    fontSize: 12,
+                    color:
+                      activeTray === 'style' || format.blockStyle !== 'p'
+                        ? theme.onTint
+                        : theme.text,
+                  }}>
+                  Aa
+                </ThemedText>
+                <ChevronDown
+                  size={11}
+                  color={
+                    activeTray === 'style' || format.blockStyle !== 'p'
+                      ? theme.onTint
+                      : theme.textSecondary
+                  }
+                />
+              </View>
+            </ToolbarButton>
+
+            <ToolbarButton
+              active={activeTray === 'fontSize'}
+              accessibilityLabel="글자 크기"
+              onPress={() => toggleTray('fontSize')}>
+              <View style={styles.dropdownBtn}>
+                <ThemedText
+                  type="smallBold"
+                  style={{
+                    fontSize: 12,
+                    color: activeTray === 'fontSize' ? theme.onTint : theme.text,
+                  }}>
+                  {format.fontSize}
+                </ThemedText>
+                <ChevronDown
+                  size={11}
+                  color={activeTray === 'fontSize' ? theme.onTint : theme.textSecondary}
+                />
+              </View>
+            </ToolbarButton>
+          </View>
+
+          <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
+          {/* 3. 볼드 · 기울임 · 밑줄 · 취소선 */}
           <View style={styles.group}>
             <ToolbarButton
               active={format.bold}
@@ -1066,17 +1672,8 @@ export function NoteRichEditor({
 
           <View style={[styles.divider, { backgroundColor: theme.border }]} />
 
+          {/* 4. 번호 목록 · 글머리 기호 · 정렬 · 들여쓰기/내어쓰기 · 텍스트 상자 */}
           <View style={styles.group}>
-            <ToolbarButton
-              active={format.unorderedList}
-              accessibilityLabel="글머리 기호 목록"
-              onPress={() => runCommand({ type: 'unorderedList' })}>
-              <List
-                size={15}
-                color={format.unorderedList ? theme.onTint : theme.text}
-                strokeWidth={2.1}
-              />
-            </ToolbarButton>
             <ToolbarButton
               active={format.orderedList}
               accessibilityLabel="번호 목록"
@@ -1088,19 +1685,279 @@ export function NoteRichEditor({
               />
             </ToolbarButton>
             <ToolbarButton
+              active={format.unorderedList}
+              accessibilityLabel="글머리 기호 목록"
+              onPress={() => runCommand({ type: 'unorderedList' })}>
+              <List
+                size={15}
+                color={format.unorderedList ? theme.onTint : theme.text}
+                strokeWidth={2.1}
+              />
+            </ToolbarButton>
+            <ToolbarButton
+              active={activeTray === 'align' || format.align !== 'left'}
+              accessibilityLabel="문단 정렬"
+              onPress={() => toggleTray('align')}>
+              <View style={styles.dropdownBtn}>
+                <AlignIcon
+                  size={14}
+                  color={
+                    activeTray === 'align' || format.align !== 'left'
+                      ? theme.onTint
+                      : theme.text
+                  }
+                  strokeWidth={2.1}
+                />
+                <ChevronDown
+                  size={11}
+                  color={
+                    activeTray === 'align' || format.align !== 'left'
+                      ? theme.onTint
+                      : theme.textSecondary
+                  }
+                />
+              </View>
+            </ToolbarButton>
+            <ToolbarButton
               active={false}
-              accessibilityLabel="링크 추가"
-              onPress={openLinkModal}>
+              accessibilityLabel="들여쓰기"
+              onPress={() => runCommand({ type: 'indent' })}>
+              <IndentIncrease size={15} color={theme.text} strokeWidth={2.1} />
+            </ToolbarButton>
+            <ToolbarButton
+              active={false}
+              accessibilityLabel="내어쓰기"
+              onPress={() => runCommand({ type: 'outdent' })}>
+              <IndentDecrease size={15} color={theme.text} strokeWidth={2.1} />
+            </ToolbarButton>
+            <ToolbarButton
+              active={false}
+              accessibilityLabel="텍스트 상자 삽입"
+              onPress={() => runCommand({ type: 'insertTextBox' })}>
+              <TextQuote size={15} color={theme.text} strokeWidth={2.1} />
+            </ToolbarButton>
+          </View>
+
+          <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
+          {/* 5. 링크 · 서식 지우기 */}
+          <View style={styles.group}>
+            <ToolbarButton active={false} accessibilityLabel="링크 추가" onPress={openLinkModal}>
               <Link2 size={15} color={linkColors.color} strokeWidth={2.2} />
             </ToolbarButton>
             <ToolbarButton
               active={false}
               accessibilityLabel="서식 지우기"
-              onPress={() => runCommand({ type: 'clear' })}>
+              onPress={() => {
+                setSelectedTextColor(null);
+                setSelectedHighlight(null);
+                setActiveTray(null);
+                runCommand({ type: 'clear' });
+              }}>
               <RemoveFormatting size={15} color={theme.textSecondary} strokeWidth={2} />
             </ToolbarButton>
           </View>
         </ScrollView>
+
+        {/* 인라인 서브 트레이 (키보드 유지) */}
+        {activeTray === 'textColor' ? (
+          <View style={[styles.subTray, { borderTopColor: theme.border }]}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="always"
+              contentContainerStyle={styles.subTrayContent}>
+              <ToolbarButton
+                active={selectedTextColor === null}
+                accessibilityLabel="기본 글자색"
+                onPress={() => {
+                  setSelectedTextColor(null);
+                  runCommand({ type: 'foreColor', color: null });
+                  setActiveTray(null);
+                }}>
+                <ThemedText
+                  type="smallBold"
+                  style={{
+                    fontSize: 11,
+                    color: selectedTextColor === null ? theme.onTint : theme.text,
+                  }}>
+                  기본
+                </ThemedText>
+              </ToolbarButton>
+              {NOTE_TEXT_COLORS.map((c) => {
+                const picked = selectedTextColor === c.hex;
+                return (
+                  <Pressable
+                    key={c.key}
+                    accessibilityRole="button"
+                    accessibilityLabel={`글자색 ${c.label}`}
+                    onPress={() => {
+                      setSelectedTextColor(c.hex);
+                      runCommand({ type: 'foreColor', color: c.hex });
+                      setActiveTray(null);
+                    }}
+                    style={[
+                      styles.colorDotBtn,
+                      {
+                        backgroundColor: c.hex,
+                        borderColor: picked ? theme.text : 'transparent',
+                      },
+                    ]}
+                  />
+                );
+              })}
+            </ScrollView>
+          </View>
+        ) : null}
+
+        {activeTray === 'highlight' ? (
+          <View style={[styles.subTray, { borderTopColor: theme.border }]}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="always"
+              contentContainerStyle={styles.subTrayContent}>
+              <ToolbarButton
+                active={selectedHighlight === null}
+                accessibilityLabel="형광펜 없음"
+                onPress={() => {
+                  setSelectedHighlight(null);
+                  runCommand({ type: 'hiliteColor', color: null });
+                  setActiveTray(null);
+                }}>
+                <ThemedText
+                  type="smallBold"
+                  style={{
+                    fontSize: 11,
+                    color: selectedHighlight === null ? theme.onTint : theme.text,
+                  }}>
+                  없음
+                </ThemedText>
+              </ToolbarButton>
+              {NOTE_HIGHLIGHT_COLORS.map((c) => {
+                const picked = selectedHighlight === c.swatch;
+                return (
+                  <Pressable
+                    key={c.key}
+                    accessibilityRole="button"
+                    accessibilityLabel={`형광펜 ${c.label}`}
+                    onPress={() => {
+                      setSelectedHighlight(c.swatch);
+                      runCommand({ type: 'hiliteColor', color: c.bg });
+                      setActiveTray(null);
+                    }}
+                    style={[
+                      styles.colorDotBtn,
+                      {
+                        backgroundColor: c.swatch,
+                        borderColor: picked ? theme.text : 'transparent',
+                      },
+                    ]}
+                  />
+                );
+              })}
+            </ScrollView>
+          </View>
+        ) : null}
+
+        {activeTray === 'style' ? (
+          <View style={[styles.subTray, { borderTopColor: theme.border }]}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="always"
+              contentContainerStyle={styles.subTrayContent}>
+              {BLOCK_STYLE_OPTIONS.map((opt) => {
+                const active = format.blockStyle === opt.value;
+                return (
+                  <ToolbarButton
+                    key={opt.value}
+                    active={active}
+                    accessibilityLabel={`스타일 ${opt.label}`}
+                    onPress={() => {
+                      runCommand({ type: 'blockStyle', style: opt.value });
+                      setActiveTray(null);
+                    }}>
+                    <ThemedText
+                      type="smallBold"
+                      style={{
+                        fontSize: 12,
+                        color: active ? theme.onTint : theme.text,
+                      }}>
+                      {opt.label}
+                    </ThemedText>
+                  </ToolbarButton>
+                );
+              })}
+            </ScrollView>
+          </View>
+        ) : null}
+
+        {activeTray === 'fontSize' ? (
+          <View style={[styles.subTray, { borderTopColor: theme.border }]}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="always"
+              contentContainerStyle={styles.subTrayContent}>
+              {NOTE_FONT_SIZES.map((size) => {
+                const active = format.fontSize === size.px;
+                return (
+                  <ToolbarButton
+                    key={size.key}
+                    active={active}
+                    accessibilityLabel={`글자 크기 ${size.label}`}
+                    onPress={() => {
+                      runCommand({ type: 'fontSize', px: size.px });
+                      setActiveTray(null);
+                    }}>
+                    <ThemedText
+                      type="smallBold"
+                      style={{
+                        fontSize: 12,
+                        color: active ? theme.onTint : theme.text,
+                      }}>
+                      {size.label}
+                    </ThemedText>
+                  </ToolbarButton>
+                );
+              })}
+            </ScrollView>
+          </View>
+        ) : null}
+
+        {activeTray === 'align' ? (
+          <View style={[styles.subTray, { borderTopColor: theme.border }]}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="always"
+              contentContainerStyle={styles.subTrayContent}>
+              {ALIGN_OPTIONS.map((opt) => {
+                const active = format.align === opt.value;
+                return (
+                  <ToolbarButton
+                    key={opt.value}
+                    active={active}
+                    accessibilityLabel={`${opt.label} 정렬`}
+                    onPress={() => {
+                      runCommand({ type: 'align', align: opt.value });
+                      setActiveTray(null);
+                    }}>
+                    <ThemedText
+                      type="smallBold"
+                      style={{
+                        fontSize: 12,
+                        color: active ? theme.onTint : theme.text,
+                      }}>
+                      {opt.label}
+                    </ThemedText>
+                  </ToolbarButton>
+                );
+              })}
+            </ScrollView>
+          </View>
+        ) : null}
       </View>
 
       {/* 본문 편집 영역 */}
@@ -1125,12 +1982,56 @@ export function NoteRichEditor({
             aria-multiline
             aria-label="내용"
             data-placeholder={placeholder}
-            onClick={(e: { target: HTMLElement | null; preventDefault: () => void }) => {
+            onClick={(e: {
+              target: HTMLElement | null;
+              clientX: number;
+              preventDefault: () => void;
+            }) => {
               const anchor = e.target?.closest?.('a[href]') as HTMLAnchorElement | null;
               if (anchor) {
                 e.preventDefault();
                 const href = anchor.getAttribute('href');
                 if (href) openExternalLink(href);
+                return;
+              }
+              const checkLi = e.target?.closest?.(
+                'ul[data-checklist="true"] > li',
+              ) as HTMLLIElement | null;
+              if (checkLi) {
+                const rect = checkLi.getBoundingClientRect();
+                if (e.clientX <= rect.left + 28) {
+                  e.preventDefault();
+                  const next = checkLi.getAttribute('data-checked') === 'true' ? 'false' : 'true';
+                  checkLi.setAttribute('data-checked', next);
+                  const el = webDivRef.current;
+                  if (el) onChangeRef.current(fromEditorHtml(el.innerHTML));
+                  readWebFormatState();
+                }
+              }
+            }}
+            onKeyDown={(e: { key: string }) => {
+              if (e.key === 'Enter') {
+                const sel = window.getSelection();
+                const node =
+                  sel?.anchorNode?.nodeType === 3
+                    ? sel.anchorNode.parentElement
+                    : (sel?.anchorNode as HTMLElement | null);
+                const checkLi = node?.closest?.('ul[data-checklist="true"] > li');
+                if (checkLi) {
+                  setTimeout(() => {
+                    const s2 = window.getSelection();
+                    const n2 =
+                      s2?.anchorNode?.nodeType === 3
+                        ? s2.anchorNode.parentElement
+                        : (s2?.anchorNode as HTMLElement | null);
+                    const newLi = n2?.closest?.('ul[data-checklist="true"] > li');
+                    if (newLi && newLi !== checkLi) {
+                      newLi.setAttribute('data-checked', 'false');
+                      const el = webDivRef.current;
+                      if (el) onChangeRef.current(fromEditorHtml(el.innerHTML));
+                    }
+                  }, 0);
+                }
               }
             }}
             onPaste={(e: {
@@ -1141,15 +2042,8 @@ export function NoteRichEditor({
               e.preventDefault();
               const el = webDivRef.current;
               if (!text || !el) return;
-              const sel = window.getSelection();
+              const sel = ensureWebSelection(el);
               if (!sel) return;
-              if (sel.rangeCount === 0 || !el.contains(sel.anchorNode)) {
-                const r = document.createRange();
-                r.selectNodeContents(el);
-                r.collapse(false);
-                sel.removeAllRanges();
-                sel.addRange(r);
-              }
               const range = sel.getRangeAt(0);
               range.deleteContents();
               const frag = document.createDocumentFragment();
@@ -1243,76 +2137,47 @@ export function NoteRichEditor({
         )}
       </View>
 
-      {/* 링크 추가 팝업 */}
-      <Modal
+      {/* 링크 추가 팝업 (ThemedModal 통일 디자인) */}
+      <ThemedModal
         visible={linkModalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setLinkModalOpen(false)}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={[
-            styles.modalBackdrop,
-            { backgroundColor: getModalBackdropColor(scheme, isGlass, 0.64) },
-          ]}>
-          <GlassModalBackdrop />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="링크 추가 창 닫기"
-            style={StyleSheet.absoluteFill}
-            onPress={() => setLinkModalOpen(false)}
-          />
-          <View
-            accessibilityViewIsModal
-            style={[
-              styles.modalCard,
-              glassModal,
-              {
-                backgroundColor: glassModal?.backgroundColor ?? theme.backgroundElement,
-                borderColor: glassModal?.borderColor ?? theme.border,
-              },
-            ]}>
-            <ThemedText accessibilityRole="header" style={styles.modalTitle}>
-              링크 추가
-            </ThemedText>
-            <TextField
-              label="주소 (URL)"
-              value={linkUrl}
-              onChangeText={(text) => {
-                setLinkUrl(text);
-                setLinkError(null);
-              }}
-              placeholder="https://example.com"
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-              returnKeyType="next"
-            />
-            <TextField
-              label="표시할 이름 (비우면 주소 그대로)"
-              value={linkLabel}
-              onChangeText={setLinkLabel}
-              placeholder="예: 참고 사이트"
-              maxLength={100}
-              returnKeyType="done"
-              onSubmitEditing={submitLink}
-            />
-            {linkError ? (
-              <ThemedText type="small" themeColor="danger">
-                {linkError}
-              </ThemedText>
-            ) : null}
-            <View style={styles.modalFooter}>
-              <Button
-                label="취소"
-                variant="secondary"
-                onPress={() => setLinkModalOpen(false)}
-              />
-              <Button label="추가" onPress={submitLink} />
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+        onClose={() => setLinkModalOpen(false)}
+        maxWidth={400}
+        dismissOnBackdrop>
+        <ThemedText accessibilityRole="header" style={styles.modalTitle}>
+          링크 추가
+        </ThemedText>
+        <TextField
+          label="주소 (URL)"
+          value={linkUrl}
+          onChangeText={(text) => {
+            setLinkUrl(text);
+            setLinkError(null);
+          }}
+          placeholder="https://example.com"
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+          returnKeyType="next"
+        />
+        <TextField
+          label="표시할 이름 (비우면 주소 그대로)"
+          value={linkLabel}
+          onChangeText={setLinkLabel}
+          placeholder="예: 참고 사이트"
+          maxLength={100}
+          returnKeyType="done"
+          onSubmitEditing={submitLink}
+        />
+        {linkError ? (
+          <ThemedText type="small" themeColor="danger">
+            {linkError}
+          </ThemedText>
+        ) : null}
+        <View style={styles.modalFooter}>
+          <Button label="취소" variant="secondary" onPress={() => setLinkModalOpen(false)} />
+          <Button label="추가" onPress={submitLink} />
+        </View>
+      </ThemedModal>
     </View>
   );
 }
@@ -1364,6 +2229,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.medium,
     borderWidth: 1,
     paddingVertical: 5,
+    overflow: 'hidden',
   },
   toolbarWrapGlass: {
     borderRadius: 18,
@@ -1372,12 +2238,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: Spacing.two,
-    gap: 6,
+    gap: 5,
   },
   group: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 3,
   },
   divider: {
     width: 1,
@@ -1387,10 +2253,43 @@ const styles = StyleSheet.create({
   toolBtn: {
     minWidth: 32,
     height: 30,
-    paddingHorizontal: 8,
+    paddingHorizontal: 7,
     borderRadius: Radius.small,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  colorIconWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  colorBar: {
+    width: 14,
+    height: 2.5,
+    borderRadius: 2,
+  },
+  dropdownBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  subTray: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    marginTop: 5,
+    paddingTop: 6,
+    paddingBottom: 2,
+  },
+  subTrayContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.two,
+    gap: 8,
+  },
+  colorDotBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: Radius.full,
+    borderWidth: 2,
   },
   editorWrap: {
     flex: 1,
@@ -1404,26 +2303,6 @@ const styles = StyleSheet.create({
   },
   webView: {
     flex: 1,
-  },
-  modalBackdrop: {
-    flex: 1,
-    paddingHorizontal: Spacing.three,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.64)',
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: 400,
-    borderRadius: 20,
-    borderWidth: 1,
-    padding: Spacing.three,
-    gap: Spacing.three,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.25,
-    shadowRadius: 24,
-    elevation: 16,
   },
   modalTitle: {
     fontSize: 18,

@@ -65,15 +65,16 @@ coverage/
 # typescript
 *.tsbuildinfo
 
-example
-
 # generated native folders
 /ios
 /android
 
-# Local Expo modules build artifacts
+# Local Expo / CMake / Gradle build artifacts
 .gradle/
+.cxx/
 modules/*/android/build/
+*.tmp
 
-# Local build scripts
+# Local build scripts & one-off tools
 build-preview-apk.bat
+tools/

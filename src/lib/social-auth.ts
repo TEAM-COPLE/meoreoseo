@@ -218,6 +218,11 @@ async function startGoogleLogin(returnTo: string): Promise<{ url: string } | { e
 let pendingUrl: string | null = null;
 let pendingPromise: Promise<string | null> | null = null;
 
+/** 방금 처리를 끝낸 주소와 그 결과. 같은 주소가 늦게 한 번 더 들어올 때 다시 처리하지 않으려고 잠깐 기억한다. */
+let finished: { url: string; result: string | null; at: number } | null = null;
+/** 끝낸 주소를 기억하는 시간 */
+const FINISHED_MEMORY_MS = 2 * 60_000;
+
 /**
  * 로그인 후 돌아온 주소에서 인증 코드 또는 토큰을 꺼내 로그인 상태를 만든다.
  * @returns 실패했으면 보여줄 오류 문장, 성공했거나 할 일이 없으면 null
@@ -225,6 +230,11 @@ let pendingPromise: Promise<string | null> | null = null;
 export async function completeSignInFromUrl(url: string): Promise<string | null> {
   if (!isAllowedCallbackUrl(url)) return null;
   if (url === pendingUrl && pendingPromise) return pendingPromise;
+  // 방금 끝낸 주소가 다시 들어오면(안드로이드에서 로그인 창과 /auth-callback 화면이 같은 주소를 받는 경우)
+  // 다시 처리하지 않고 그때 결과를 돌려준다. 다시 처리하면 일회용 nonce 가 이미 지워져 오류가 난다.
+  if (finished && finished.url === url && Date.now() - finished.at < FINISHED_MEMORY_MS) {
+    return finished.result;
+  }
 
   pendingUrl = url;
   const currentPromise = (async () => {
@@ -273,7 +283,10 @@ export async function completeSignInFromUrl(url: string): Promise<string | null>
     } catch {
       return '로그인 처리 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.';
     }
-  })().finally(() => {
+  })();
+  // (안의 async 함수는 오류를 모두 잡아서 문장으로 돌려주므로 거절(reject)되지 않는다.)
+  void currentPromise.then((result) => {
+    finished = { url, result, at: Date.now() };
     if (pendingPromise === currentPromise) {
       pendingUrl = null;
       pendingPromise = null;

@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { BarChart3, Timer, Trophy, User, Users } from 'lucide-react-native';
+import { BarChart3, CalendarDays, Timer, Trophy, User, Users } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 
@@ -12,6 +12,7 @@ import {
   openSpaceTimerModal,
 } from '@/components/study/study-modal-host';
 import { StudyTimerPanel } from '@/components/study/timer-panel';
+import { TimetablePanel } from '@/components/study/timetable-panel';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { Card, Screen } from '@/components/ui/screen';
@@ -21,10 +22,11 @@ import { useStudyProfile } from '@/hooks/use-study';
 import { useAuth } from '@/lib/auth';
 import { queryClient } from '@/lib/query';
 
-type Section = 'timer' | 'records' | 'groups' | 'ranking';
+type Section = 'timer' | 'timetable' | 'records' | 'groups' | 'ranking';
 
 const SECTIONS = [
   { value: 'timer', label: '타이머', icon: Timer },
+  { value: 'timetable', label: '시간표', icon: CalendarDays },
   { value: 'records', label: '기록', icon: BarChart3 },
   { value: 'groups', label: '그룹', icon: Users },
   { value: 'ranking', label: '랭킹', icon: Trophy },
@@ -44,6 +46,7 @@ export default function StudyScreen() {
   const { launch } = useLocalSearchParams<{ launch?: string }>();
   const profile = useStudyProfile();
   const [section, setSection] = useState<Section>('timer');
+  const [initialTimerSubjectId, setInitialTimerSubjectId] = useState<string | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
 
   // 위젯 등 외부 딥링크(?launch=flight|space)로 진입 시 해당 테마 타이머 모달을 즉시 연다.
@@ -61,7 +64,7 @@ export default function StudyScreen() {
   return (
     <Screen
       title="공부"
-      wide={isWideWeb && section === 'timer'}
+      wide={isWideWeb && (section === 'timer' || section === 'timetable')}
       onRefresh={() =>
         Promise.all([
           queryClient.invalidateQueries({ queryKey: ['study-sessions'] }),
@@ -116,7 +119,20 @@ export default function StudyScreen() {
         </Card>
       ) : null}
 
-      {section === 'timer' ? <StudyTimerPanel profile={profile.data} /> : null}
+      {section === 'timer' ? (
+        <StudyTimerPanel
+          profile={profile.data}
+          initialSubjectId={initialTimerSubjectId}
+        />
+      ) : null}
+      {section === 'timetable' ? (
+        <TimetablePanel
+          onOpenTimer={(subjectId) => {
+            if (subjectId) setInitialTimerSubjectId(subjectId);
+            setSection('timer');
+          }}
+        />
+      ) : null}
       {section === 'records' ? <StudyRecordsPanel profile={profile.data} /> : null}
       {section === 'groups' && session && profile.data ? <StudyGroupsPanel /> : null}
       {section === 'ranking' && session && profile.data ? <StudyRankingPanel profile={profile.data} /> : null}

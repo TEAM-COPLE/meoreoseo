@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -9,7 +10,7 @@ import { GlassBackdrop } from '@/components/ui/glass-surface';
 import { GoogleIcon, KakaoIcon } from '@/components/ui/social-icons';
 import { COPYRIGHT_TEXT } from '@/constants/legal';
 import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useColorScheme, useTheme } from '@/hooks/use-theme';
 import { enterOfflineMode, useAuth } from '@/lib/auth';
 import { errorMessage } from '@/lib/format';
 import { signInWith, type SocialProvider } from '@/lib/social-auth';
@@ -20,7 +21,12 @@ const KAKAO_COLORS = { background: '#FEE500', text: '#191919' };
 
 export default function SignInScreen() {
   const theme = useTheme();
+  const scheme = useColorScheme();
   const insets = useSafeAreaInsets();
+  const logoSource =
+    scheme === 'dark'
+      ? require('@/assets/images/meoreoseo-white-logo.png')
+      : require('@/assets/images/meoreoseo-black-logo.png');
   const { session, isDevMode } = useAuth();
   // 지금 로그인을 진행 중인 서비스. 아무것도 안 하고 있으면 null.
   const [busy, setBusy] = useState<SocialProvider | 'offline' | null>(null);
@@ -65,6 +71,7 @@ export default function SignInScreen() {
       <GlassBackdrop />
       <View style={styles.content}>
         <View style={styles.heading}>
+          <Image source={logoSource} style={styles.brandLogo} contentFit="contain" />
           <ThemedText accessibilityRole="header" style={styles.brand}>
             멀어서
           </ThemedText>
@@ -153,6 +160,11 @@ const styles = StyleSheet.create({
   },
   heading: {
     gap: Spacing.two,
+  },
+  brandLogo: {
+    width: 52,
+    height: 52,
+    marginBottom: Spacing.one,
   },
   brand: {
     fontSize: 36,

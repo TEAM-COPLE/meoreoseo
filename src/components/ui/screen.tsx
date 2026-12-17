@@ -9,13 +9,11 @@ import {
     type Ref,
 } from "react";
 import {
-    Animated,
     Platform,
     Pressable,
     RefreshControl,
     ScrollView,
     StyleSheet,
-    useWindowDimensions,
     View,
     type GestureResponderEvent,
     type LayoutChangeEvent,
@@ -34,6 +32,7 @@ import {
     Radius,
     Spacing,
 } from "@/constants/theme";
+import { useResponsive } from "@/hooks/use-responsive";
 import { useTheme, useThemeMode } from "@/hooks/use-theme";
 import { setSwipeLocked } from "@/lib/swipe-navigation";
 import { setTabBarVisible } from "@/lib/tab-bar-visibility";
@@ -112,63 +111,20 @@ export function Screen({
   const hasSharedGlassBackdrop = useHasSharedGlassBackdrop();
   const useTransparentGlassRoot = isGlass && hasSharedGlassBackdrop;
   const [refreshing, setRefreshing] = useState(false);
-  const { width } = useWindowDimensions();
+  const responsive = useResponsive();
   const insets = useSafeAreaInsets();
   const bottomInset = onBack ? Spacing.four : BottomTabInset + Spacing.four;
   const pathname = usePathname();
-  const isDesktopWeb = Platform.OS === "web" && width >= 960;
+  const isDesktopWeb = responsive.isDesktopWeb;
   const isSidebarTopLevel = isDesktopWeb && SIDEBAR_TOP_LEVEL_PATHS.has(pathname);
-  const maxWidth = wide && isDesktopWeb ? 1160 : MaxContentWidth;
+  const maxWidth = wide && isDesktopWeb ? responsive.wideMaxWidth : responsive.maxWidth;
   const showBackButton = Boolean(onBack) && !isSidebarTopLevel;
   const showSettingsButton = !hideSettings && !isDesktopWeb;
   const isNative = Platform.OS !== "web";
 
-  // 모바일 전용 커스텀 플로팅 스크롤바 상태
-  const [viewportHeight, setViewportHeight] = useState(0);
-  const [contentHeight, setContentHeight] = useState(0);
-  const [thumbTranslateY] = useState(() => new Animated.Value(0));
-  const [scrollbarOpacity] = useState(() => new Animated.Value(0));
-  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastScrollYRef = useRef(0);
   const scrollDirectionDeltaRef = useRef(0);
   const managesTabBar = isNative && !onBack;
-
-  const trackTop = insets.top + Spacing.two;
-  const trackBottom = insets.bottom + bottomInset + (overlay ? 76 : 0);
-  const trackHeight = Math.max(0, viewportHeight - trackTop - trackBottom);
-  const scrollableDistance = Math.max(0, contentHeight - viewportHeight);
-  const showCustomScrollbar =
-    isNative && scrollableDistance > 24 && trackHeight > 48;
-  const thumbHeight = showCustomScrollbar
-    ? Math.max(
-        32,
-        Math.min(110, (viewportHeight / contentHeight) * trackHeight),
-      )
-    : 0;
-  const maxThumbOffset = Math.max(0, trackHeight - thumbHeight);
-
-  useEffect(() => {
-    return () => {
-      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-    };
-  }, []);
-
-  function revealScrollbar() {
-    if (!showCustomScrollbar) return;
-    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-    Animated.timing(scrollbarOpacity, {
-      toValue: 1,
-      duration: 120,
-      useNativeDriver: true,
-    }).start();
-    hideTimerRef.current = setTimeout(() => {
-      Animated.timing(scrollbarOpacity, {
-        toValue: 0,
-        duration: 380,
-        useNativeDriver: true,
-      }).start();
-    }, 750);
-  }
 
   function handleInternalScroll(
     event: NativeSyntheticEvent<NativeScrollEvent>,
@@ -210,24 +166,14 @@ export function Screen({
         }
       }
     }
-
-    if (!showCustomScrollbar) return;
-    const ratio =
-      scrollableDistance > 0
-        ? Math.min(1, Math.max(0, y / scrollableDistance))
-        : 0;
-    thumbTranslateY.setValue(ratio * maxThumbOffset);
-    revealScrollbar();
   }
 
   function handleInternalContentSizeChange(w: number, h: number) {
     onContentSizeChange?.(w, h);
-    if (isNative) setContentHeight(h);
   }
 
   function handleInternalLayout(event: LayoutChangeEvent) {
     onScrollLayout?.(event);
-    if (isNative) setViewportHeight(event.nativeEvent.layout.height);
   }
 
   useEffect(() => {
@@ -261,7 +207,7 @@ export function Screen({
       <ScrollView
         ref={scrollRef}
         scrollEnabled={scrollEnabled}
-        showsVerticalScrollIndicator={!isNative}
+        showsVerticalScrollIndicator={false}
         showsHorizontalScrollIndicator={false}
         onScroll={isNative || onScroll ? handleInternalScroll : undefined}
         scrollEventThrottle={isNative || onScroll ? 16 : undefined}
@@ -282,8 +228,9 @@ export function Screen({
           styles.content,
           {
             maxWidth,
-            paddingHorizontal: isDesktopWeb ? Spacing.four : Spacing.three,
-            paddingTop: insets.top + (isDesktopWeb ? Spacing.four : Spacing.three),
+            gap: responsive.sectionGap,
+            paddingHorizontal: responsive.pagePaddingH,
+            paddingTop: insets.top + responsive.pagePaddingTop,
             paddingBottom: insets.bottom + bottomInset + (overlay ? 76 : 0),
           },
         ]}
@@ -312,7 +259,16 @@ export function Screen({
               <ChevronLeft size={18} color={theme.text} strokeWidth={2} />
             </Pressable>
           ) : null}
-          <ThemedText accessibilityRole="header" style={styles.title}>
+          <ThemedText
+            accessibilityRole="header"
+            style={[
+              styles.title,
+              {
+                fontSize: responsive.titleSize,
+                lineHeight: responsive.titleLineHeight,
+              },
+            ]}
+          >
             {title}
           </ThemedText>
           {action}
@@ -346,31 +302,6 @@ export function Screen({
         {children}
       </ScrollView>
 
-      {showCustomScrollbar ? (
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.scrollbarTrack,
-            {
-              top: trackTop,
-              bottom: trackBottom,
-              opacity: scrollbarOpacity,
-            },
-          ]}
-        >
-          <Animated.View
-            style={[
-              styles.scrollbarThumb,
-              {
-                height: thumbHeight,
-                backgroundColor: theme.tint,
-                transform: [{ translateY: thumbTranslateY }],
-              },
-            ]}
-          />
-        </Animated.View>
-      ) : null}
-
       {overlay ? (
         <View
           pointerEvents="box-none"
@@ -388,7 +319,7 @@ export function Screen({
               styles.overlayInner,
               {
                 maxWidth,
-                paddingHorizontal: isDesktopWeb ? Spacing.four : Spacing.three,
+                paddingHorizontal: responsive.pagePaddingH,
               },
             ]}
           >
@@ -470,6 +401,7 @@ export function Card({
   style?: StyleProp<ViewStyle>;
 }>) {
   const theme = useTheme();
+  const responsive = useResponsive();
   const { resolvedScheme, isGlass } = useThemeMode();
   const isLight = resolvedScheme === "light";
   const glassStyle = isGlass
@@ -478,6 +410,10 @@ export function Card({
   const cardRadius = isGlass ? 22 : 16;
   const baseStyle = [
     styles.card,
+    {
+      padding: responsive.cardPadding,
+      gap: responsive.cardGap,
+    },
     isGlass && styles.cardGlass,
     glassStyle,
     {
@@ -532,17 +468,6 @@ export function Card({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-  },
-  scrollbarTrack: {
-    position: "absolute",
-    right: 4,
-    width: 4,
-    borderRadius: Radius.full,
-  },
-  scrollbarThumb: {
-    width: 4,
-    borderRadius: Radius.full,
-    opacity: 0.55,
   },
   content: {
     width: "100%",

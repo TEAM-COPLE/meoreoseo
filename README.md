@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="./assets/images/logo-mark.png" alt="멀어서 로고" width="84" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/images/meoreoseo-white-logo.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./assets/images/meoreoseo-black-logo.png" />
+    <img src="./assets/images/meoreoseo-black-logo.png" alt="멀어서 로고" width="84" />
+  </picture>
 </p>
 
 <h1 align="center">멀어서 (meoreoseo)</h1>
@@ -9,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-v1.0.1%20Nuevo-111318?style=for-the-badge" alt="v1.0.1 Nuevo" />
+  <img src="https://img.shields.io/badge/version-v1.1.0%20Nuevo-111318?style=for-the-badge" alt="v1.1.0 Nuevo" />
   <img src="https://img.shields.io/badge/Android-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android" />
   <a href="https://meoreoseo.vercel.app">
     <img src="https://img.shields.io/badge/Web%20(PWA)-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Web (PWA)" />
@@ -64,8 +68,10 @@
 
 ---
 
-### 3. 공부 타이머 & 3D 집중 테마 (비행기 · 우주선)
-- **과목별 집중 타이머 & 뽀모도로**: 과목별 RGB 색상 관리, 일일 목표 달성률 진행바, 뽀모도로 집중·휴식 사이클(25/5 · 50/10 · 15/3 · 직접 설정)을 제공합니다.
+### 3. 공부 타이머 · 과목 릴레이 · 대학교 시간표
+- **과목별 집중 타이머 & 뽀모도로**: 10색 팔레트 과목 관리(시간표 미등록 과목 1탭 바로 추가 지원), 일일 목표 달성률 진행바, 뽀모도로 집중·휴식 사이클(25/5 · 50/10 · 15/3 · 직접 설정)을 제공합니다.
+- **과목 릴레이 시스템**: 현재 과목 → 쉬는 시간 → 다음 과목 순서와 각 구간 시간을 사용자가 자유롭게 코스로 커스터마이징해 저장하고, 구간 종료 시 공부 기록 자동 저장 후 다음 단계로 이어집니다.
+- **대학교 시간표 & 학점 평점 계산기 (모바일 & PC 웹)**: 학기별 시간표 관리, **AI 프롬프트 기반 JSON 일괄 가져오기(앱 10색 팔레트 근접 색 자동 매핑)**, 과목 직접 추가, 12시간/24시간 전환, 과목 선택(멀티) 삭제, 시간표 연동 타이머 바로 시작, **학기별 학점 평점 계산기(4.5 / 4.3 만점 · 전체/전공 평점 · 누적 취득 학점)** 및 모바일 강의 알림을 제공합니다.
 - **3D 비행기 모드**: 3D 지구본 위에서 출발·도착 공항을 선택하고 실제 비행 경로와 기내 앰비언트 오디오·여권 스탬프와 함께 집중합니다.
 - **3D 우주선 탐사 모드**: 실시간 자전하는 3D 태양계(태양·8개 행성·달·토성/천왕성 고리) 위를 호만 전이 궤도로 비행하며 공부 시간을 채웁니다.
 - **기록 · 스터디 그룹 · 랭킹**: 일/주/월 공부 그래프, 친구와 함께하는 스터디 그룹 실시간 현황, 전체 랭킹을 지원합니다.
@@ -85,7 +91,7 @@
 ---
 
 ### 4. 리치 텍스트 메모 & 주간·월간 리포트
-- **메모**: 글자 크기·굵게·기울임·밑줄·취소선·목록 등 리치 텍스트 서식, 자동 URL/하이퍼링크 인식, 상단 고정, 실시간 자동 저장, 전문 검색을 지원합니다. PC 웹에서는 좌측 메모 목록 + 우측 고정 미리보기의 2단 분할 화면을 제공합니다.
+- **리치 텍스트 메모**: 체크리스트, 글자색(8색), 형광펜(6색), 텍스트 스타일(`Aa`: 본문·제목 1·2·인용구), 글자 크기(13~28px), 실행 취소/다시 실행, 볼드·기울임·밑줄·취소선, 번호·글머리 목록, 문단 정렬(좌·가운데·우), 들여쓰기/내어쓰기, 텍스트 상자, 자동 URL/하이퍼링크 인식, 상단 고정, 실시간 자동 저장 및 전문 검색을 지원합니다. PC 웹에서는 좌측 메모 목록 + 우측 고정 미리보기의 2단 분할 화면을 제공합니다.
 - **주간·월간 통합 리포트**: 할 일 완료율, 공부 시간, 습관 달성률, 루틴 실행률을 한눈에 회고할 수 있는 통합 리포트를 제공합니다.
 - **맞춤 설정**: 다크·라이트·기기 설정, 기본/글래스모피즘 디자인, 프로필 아이콘 16종 선택, 하단/사이드바 탭 표시 커스터마이징, 전체 데이터 JSON 백업을 지원합니다.
 
@@ -117,6 +123,7 @@
 - **할 일 마감 알림 (오전 9:00)** — 마감 당일 미완료 항목 리마인드
 - **일정 알림** — 시간 지정 일정은 시작 10분 전, 종일 일정은 당일 오전 9:00 안내
 - **습관 리마인드 (오후 9:00)** — 당일 미완료 습관이 남아 있을 때만 알림 발송
+- **대학교 시간표 강의 알림** — 매일 지정 시각에 오늘의 강의를 한 번에 요약하고, 다음 강의 시작 전(10분~3시간 전) 과목명·강의실을 미리 안내
 
 ---
 
@@ -141,7 +148,10 @@
 
 ### <img src="https://cdn.simpleicons.org/android/3DDC84" width="18" height="18" alt="Android" /> Android 앱
 
-홈 화면 위젯(30종), 로컬 알림, 진동 피드백 기능을 모두 사용하려면 Android 앱(APK)을 설치해 주세요.
+홈 화면 위젯(30종), 로컬 알림, 진동 피드백 기능을 모두 사용하려면 [GitHub Releases](https://github.com/TEAM-COPLE/meoreoseo/releases/latest)에서 최신 Android 앱(`arm64-v8a` APK)을 설치해 주세요.
+
+- **최소 지원 버전**: Android 7.0 (API 24) 이상 · 64비트(`arm64-v8a`) 기기
+- **업데이트**: 설정의 **최신 버전 확인**으로 EAS Update를 즉시 적용하며, 네이티브 변경이 포함된 상위 버전은 최신 GitHub Releases 페이지로 안내합니다.
 
 ---
 

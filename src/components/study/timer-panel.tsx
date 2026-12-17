@@ -51,6 +51,7 @@ import { useTimerVibration, vibrateTimer } from "@/lib/timer-haptics";
 
 import { ProgressBar, SubjectDot, useNow } from "./common";
 import { PomodoroCard } from "./pomodoro-card";
+import { StudyRelayCard } from "./relay-card";
 import { openFlightTimerModal, openSpaceTimerModal } from "./study-modal-host";
 import { StudySubjectForm } from "./subject-form";
 
@@ -75,8 +76,10 @@ function timeOfDay(iso: string): string {
  */
 export function StudyTimerPanel({
   profile,
+  initialSubjectId = null,
 }: {
   profile: StudyProfile | null | undefined;
+  initialSubjectId?: string | null;
 }) {
   const theme = useTheme();
   const scheme = useColorScheme();
@@ -89,7 +92,7 @@ export function StudyTimerPanel({
   const subjects = useStudySubjects();
   const addSamples = useAddStudySubjects();
   const removeSession = useDeleteStudySession();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialSubjectId);
   const [editing, setEditing] = useState<StudySubject | "new" | null>(null);
   const [vibrationOn, setVibrationOn] = useTimerVibration();
   const [busy, setBusy] = useState(false);
@@ -239,7 +242,7 @@ export function StudyTimerPanel({
 
   const subjectColor = activeSubject
     ? tagColorValue(activeSubject.color, scheme)
-    : theme.tint;
+    : running?.subjectColor || theme.tint;
 
   const lightUnassigned = scheme === "light" && needsSubject;
   const startBtnBg =
@@ -571,6 +574,8 @@ export function StudyTimerPanel({
             : null
         }
       />
+
+      <StudyRelayCard subjects={subjectList} />
 
       {breakdown.length > 0 ? (
         <Card>
