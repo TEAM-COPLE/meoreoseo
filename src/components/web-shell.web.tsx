@@ -4,7 +4,6 @@ import {
   BarChart3,
   Calendar,
   CheckSquare,
-  Flame,
   ListChecks,
   PanelLeftClose,
   PanelLeftOpen,
@@ -73,8 +72,13 @@ const NAV_ITEMS: NavItem[] = [
     Icon: StickyNote,
     match: (p) => p === '/notes' || p.startsWith('/note/'),
   },
-  { href: '/habits', label: '습관', Icon: Flame, match: (p) => p === '/habits' },
-  { href: '/routines', label: '루틴', Icon: ListChecks, match: (p) => p === '/routines' },
+  // 습관과 루틴은 한 메뉴로 묶는다. 화면 위쪽 버튼(루틴 / 습관)으로 서로 오간다.
+  {
+    href: '/routines',
+    label: '루틴·습관',
+    Icon: ListChecks,
+    match: (p) => p === '/routines' || p === '/habits',
+  },
   { href: '/report', label: '리포트', Icon: BarChart3, match: (p) => p === '/report' },
 ];
 
