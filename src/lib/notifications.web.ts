@@ -25,3 +25,8 @@ export async function replaceReminders(_reminders: Reminder[]): Promise<number> 
 export async function showErrorNotification(_title: string, _body: string): Promise<boolean> {
   return false;
 }
+
+/** 웹에는 휴대폰 알림이 없으므로 아무 일도 하지 않는다. */
+export function onReminderOpened(_open: (url: string) => void): () => void {
+  return () => {};
+}

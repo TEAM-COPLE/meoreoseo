@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { router, type Href } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
@@ -13,6 +14,7 @@ import { todayISO } from '@/lib/dates';
 import {
   cancelAllReminders,
   hasNotificationPermission,
+  onReminderOpened,
   replaceReminders,
 } from '@/lib/notifications';
 import { buildReminders, EVENT_DAYS_AHEAD } from '@/lib/reminders';
@@ -26,6 +28,10 @@ import { loadTimetableStore } from '@/lib/timetable';
  */
 export function NotificationSync() {
   const { userId } = useAuth();
+
+  // 알림을 눌러 앱을 열면, 알림에 담긴 화면(예: 아침 뉴스 → 뉴스 화면)으로 간다.
+  useEffect(() => onReminderOpened((url) => router.push(url as Href)), []);
+
   const settings = useNotificationSettings().data;
   const enabled = Boolean(settings?.enabled);
   const todosQuery = useTodos(enabled);

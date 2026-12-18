@@ -11,7 +11,8 @@ export type TodaySectionId =
   | 'todos'
   | 'events'
   | 'study'
-  | 'habits';
+  | 'habits'
+  | 'news';
 
 export const DEFAULT_TODAY_ORDER: readonly TodaySectionId[] = [
   'weather',
@@ -20,6 +21,7 @@ export const DEFAULT_TODAY_ORDER: readonly TodaySectionId[] = [
   'events',
   'study',
   'habits',
+  'news',
 ];
 
 /** 웹 데스크톱 기본 순서: 좌측(할 일·일정·하루 루틴 4×1) + 우측(날씨 2×3) · 하단(공부 타이머 3×1 + 습관 3×1) */
@@ -30,6 +32,7 @@ export const DEFAULT_WEB_TODAY_ORDER: readonly TodaySectionId[] = [
   'routines',
   'study',
   'habits',
+  'news',
 ];
 
 const INITIAL_ORDER: readonly TodaySectionId[] =
@@ -42,6 +45,7 @@ export const TODAY_SECTION_LABELS: Record<TodaySectionId, string> = {
   events: '일정',
   study: '공부 타이머',
   habits: '습관',
+  news: '오늘의 뉴스',
 };
 
 export type TodayGridSize = {
@@ -65,6 +69,7 @@ export const DEFAULT_WEB_GRID: Record<TodaySectionId, TodayGridSize> = {
   routines: { colSpan: 4, rowSpan: 1 },
   study: { colSpan: 3, rowSpan: 1 },
   habits: { colSpan: 3, rowSpan: 1 },
+  news: { colSpan: 6, rowSpan: 1 },
 };
 
 type TodayLayoutState = {
@@ -97,7 +102,8 @@ function isSectionId(value: unknown): value is TodaySectionId {
     value === 'todos' ||
     value === 'events' ||
     value === 'study' ||
-    value === 'habits'
+    value === 'habits' ||
+    value === 'news'
   );
 }
 
