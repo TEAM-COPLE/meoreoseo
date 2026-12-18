@@ -32,6 +32,10 @@ export type NotificationSettings = {
   briefingMinute: number;
   /** 하루 루틴: 루틴마다 정한 시각에 알림. "아침 브리핑" 루틴이 있으면 위의 아침 브리핑 대신 그 시각에 보낸다. */
   routines: boolean;
+  /** 아침 뉴스: 매일 정한 시각에 "오늘의 이슈 뉴스" 알림. 누르면 뉴스 화면이 열린다. */
+  news: boolean;
+  newsHour: number;
+  newsMinute: number;
   /** 할 일 마감일 알림 시각 */
   todoHour: number;
   todoMinute: number;
@@ -54,6 +58,13 @@ export type NotificationSettings = {
 
 /** 아침 브리핑을 보내는 기본 시각(오전 7시) */
 export const BRIEFING_HOUR = 7;
+/** 아침 뉴스 알림 기본 시각(오전 7시 10분). 아침 브리핑(7시)과 겹치지 않게 조금 뒤로 둔다. */
+export const NEWS_HOUR = 7;
+export const NEWS_MINUTE = 10;
+/** 아침 뉴스 알림을 며칠 치 미리 예약해 둘지. 앱을 열 때마다 다시 채워진다. */
+const NEWS_DAYS_AHEAD = 7;
+/** 뉴스 알림을 누르면 열 화면 */
+export const NEWS_PATH = '/news';
 /** 아침 브리핑을 며칠 치 미리 예약해 둘지. 날씨 예보가 3일치라 3일로 맞춘다. */
 const BRIEFING_DAYS_AHEAD = 3;
 /** 비 올 확률이 이 값 이상이면 우산을 챙기라고 알려준다. */
@@ -75,6 +86,9 @@ export const DEFAULT_SETTINGS: NotificationSettings = {
   briefingHour: BRIEFING_HOUR,
   briefingMinute: 0,
   routines: true,
+  news: true,
+  newsHour: NEWS_HOUR,
+  newsMinute: NEWS_MINUTE,
   todoHour: MORNING_HOUR,
   todoMinute: 0,
   habitHour: HABIT_HOUR,
@@ -108,6 +122,8 @@ export type Reminder = {
   at: Date;
   title: string;
   body: string;
+  /** 알림을 누르면 열 앱 화면 주소(예: '/news'). 없으면 앱만 열린다. */
+  url?: string;
 };
 
 export type ReminderData = {
@@ -256,6 +272,20 @@ export function buildReminders(
       const date = addDays(today, offset);
       if (hasRoutineBriefing(date)) continue;
       reminders.push(briefingFor(date, data, briefingHour, briefingMinute));
+    }
+  }
+
+  if (settings.news) {
+    // 뉴스 제목은 미리 알 수 없으므로(알림은 휴대폰이 미리 예약해 둔다), 알림을 누르면 그때 최신 뉴스를 보여 준다.
+    const newsHour = settings.newsHour ?? NEWS_HOUR;
+    const newsMinute = settings.newsMinute ?? NEWS_MINUTE;
+    for (let offset = 0; offset < NEWS_DAYS_AHEAD; offset++) {
+      reminders.push({
+        at: at(addDays(today, offset), newsHour, newsMinute),
+        title: '📰 오늘의 이슈 뉴스',
+        body: '지금 가장 많이 보는 주요 뉴스를 확인해 보세요.',
+        url: NEWS_PATH,
+      });
     }
   }
 

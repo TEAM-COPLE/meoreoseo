@@ -216,6 +216,8 @@ function ThemedRootNavigator() {
                   <Stack.Screen name="routines" />
                   {/* 주간·월간 통합 회고 리포트. */}
                   <Stack.Screen name="report" />
+                  {/* 오늘의 이슈 뉴스. 아침 뉴스 알림이나 오늘 화면 뉴스 카드에서 연다. */}
+                  <Stack.Screen name="news" />
                   {/* 스터디 그룹 자세히 보기. 공부 탭에서 연다. */}
                   <Stack.Screen name="study-group/[id]" />
                   {/* 설정 화면. 자체 헤더와 뒤로 가기 버튼을 사용해 웹 새로고침 후에도 유지된다. */}

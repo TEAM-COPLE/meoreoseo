@@ -9,6 +9,7 @@ import {
   Clock,
   Flame,
   GraduationCap,
+  Newspaper,
   Repeat,
   Sun,
 } from 'lucide-react-native';
@@ -33,6 +34,7 @@ import { type NotificationSettings } from '@/lib/reminders';
 
 type EditingTarget =
   | 'briefing'
+  | 'news'
   | 'todos'
   | 'events'
   | 'habits'
@@ -104,6 +106,7 @@ export function NotificationSettingsCard() {
 
   const activeCount = [
     settings.briefing,
+    settings.news,
     settings.routines,
     settings.todos,
     settings.events,
@@ -207,6 +210,15 @@ export function NotificationSettingsCard() {
               timeText={`매일 ${timeLabel(settings.briefingHour, settings.briefingMinute)}`}
               onEditTime={() => setEditing('briefing')}
               isFirst
+            />
+            <Row
+              icon={<Newspaper size={15} color={settings.news ? theme.tint : theme.textSecondary} />}
+              label="아침 뉴스"
+              description="오늘의 이슈 뉴스 알림, 누르면 최신 뉴스 보기"
+              value={settings.news}
+              onChange={(news) => update({ news })}
+              timeText={`매일 ${timeLabel(settings.newsHour, settings.newsMinute)}`}
+              onEditTime={() => setEditing('news')}
             />
             <Row
               icon={<Repeat size={15} color={settings.routines ? theme.tint : theme.textSecondary} />}
@@ -452,6 +464,7 @@ function Row({
 
 const TARGET_TITLES: Record<Exclude<EditingTarget, null>, string> = {
   briefing: '아침 브리핑 알림 시각',
+  news: '아침 뉴스 알림 시각',
   todos: '할 일 알림 시각',
   events: '일정 알림 설정',
   habits: '습관 알림 시각',
@@ -473,7 +486,9 @@ function NotificationTimeModal({
   const initialHour =
     target === 'briefing'
       ? settings.briefingHour
-      : target === 'todos'
+      : target === 'news'
+        ? settings.newsHour
+        : target === 'todos'
         ? settings.todoHour
         : target === 'habits'
           ? settings.habitHour
@@ -483,7 +498,9 @@ function NotificationTimeModal({
   const initialMinute =
     target === 'briefing'
       ? settings.briefingMinute
-      : target === 'todos'
+      : target === 'news'
+        ? settings.newsMinute
+        : target === 'todos'
         ? settings.todoMinute
         : target === 'habits'
           ? settings.habitMinute
@@ -499,6 +516,8 @@ function NotificationTimeModal({
   function handleSave() {
     if (target === 'briefing') {
       onSave({ briefingHour: hour, briefingMinute: minute });
+    } else if (target === 'news') {
+      onSave({ newsHour: hour, newsMinute: minute });
     } else if (target === 'todos') {
       onSave({ todoHour: hour, todoMinute: minute });
     } else if (target === 'habits') {

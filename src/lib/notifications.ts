@@ -151,7 +151,12 @@ export function replaceReminders(reminders: Reminder[]): Promise<number> {
       await Promise.all(
         batch.map((reminder) =>
           mod.scheduleNotificationAsync({
-            content: { title: reminder.title, body: reminder.body },
+            content: {
+              title: reminder.title,
+              body: reminder.body,
+              // 누르면 열 화면. onReminderOpened 가 꺼내 쓴다.
+              data: reminder.url ? { url: reminder.url } : {},
+            },
             trigger: {
               type: mod.SchedulableTriggerInputTypes.DATE,
               date: reminder.at,
@@ -163,4 +168,37 @@ export function replaceReminders(reminders: Reminder[]): Promise<number> {
     }
     return reminders.length;
   });
+}
+
+/** 알림에 담긴 화면 주소를 꺼낸다. 앱 안 주소('/'로 시작)만 받는다. */
+function urlOf(response: NotificationsModule.NotificationResponse | null | undefined): string | null {
+  const url = response?.notification.request.content.data?.url;
+  return typeof url === 'string' && url.startsWith('/') && !url.startsWith('//') ? url : null;
+}
+
+/**
+ * 사용자가 알림을 눌러 앱을 열면 `open(주소)` 를 부른다.
+ * 앱이 꺼져 있다가 알림으로 켜진 경우도 처리한다(마지막으로 누른 알림을 한 번 확인).
+ * @returns 그만 듣기 함수
+ */
+export function onReminderOpened(open: (url: string) => void): () => void {
+  if (!Notifications) return () => {};
+  const mod = Notifications;
+  let active = true;
+  const handled = new Set<string>();
+  const handle = (response: NotificationsModule.NotificationResponse | null | undefined) => {
+    const url = urlOf(response);
+    const id = response?.notification.request.identifier;
+    if (!active || !url || !id || handled.has(id)) return;
+    handled.add(id);
+    // 같은 알림으로 다시 열리지 않게 지운다.
+    mod.clearLastNotificationResponse();
+    open(url);
+  };
+  mod.getLastNotificationResponseAsync().then(handle).catch(() => {});
+  const subscription = mod.addNotificationResponseReceivedListener(handle);
+  return () => {
+    active = false;
+    subscription.remove();
+  };
 }

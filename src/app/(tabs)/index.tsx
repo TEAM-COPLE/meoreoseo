@@ -12,6 +12,7 @@ import {
     Clock,
     CloudSun,
     Flame,
+    Newspaper,
     Pause,
     Plane,
     Play,
@@ -77,6 +78,7 @@ import {
     WeatherBackdrop,
 } from "@/components/weather-backdrop";
 import { WeatherCityPicker } from "@/components/weather-city-picker";
+import { NewsList } from "@/components/news-list";
 import { WeatherIcon } from "@/components/weather-icon";
 import { Radius, Spacing } from "@/constants/theme";
 import { timeLabel, useEvents } from "@/hooks/use-events";
@@ -99,6 +101,7 @@ import {
 } from "@/hooks/use-study";
 import { useTagColorOf } from "@/hooks/use-tags";
 import { useColorScheme, useTheme, useThemeMode } from "@/hooks/use-theme";
+import { useNews } from "@/hooks/use-news";
 import { useTodayISO } from "@/hooks/use-today";
 import { useTodayLayout, type TodaySectionId } from "@/hooks/use-today-layout";
 import { useTodos, useToggleTodo, type Todo } from "@/hooks/use-todos";
@@ -254,6 +257,14 @@ export default function TodayScreen() {
           <HabitSection
             key={id}
             today={today}
+            index={index}
+            collapsed={isCollapsed}
+            onToggleCollapse={onToggleCollapse}
+          />
+        );      case "news":
+        return (
+          <NewsSection
+            key={id}
             index={index}
             collapsed={isCollapsed}
             onToggleCollapse={onToggleCollapse}
@@ -1378,6 +1389,47 @@ function EventSection({
           </ThemedText>
         </View>
       ))}
+    </Section>
+  );
+}
+
+/** 오늘의 이슈 뉴스 카드: 주요 뉴스 5개. "더보기"를 누르면 뉴스 화면(src/app/news.tsx)으로 간다. */
+function NewsSection({
+  index,
+  collapsed,
+  onToggleCollapse,
+}: {
+  index: number;
+  collapsed: boolean;
+  onToggleCollapse: () => void;
+}) {
+  // 접혀 있으면 뉴스를 받아 오지 않는다(쓸데없는 인터넷 사용을 줄인다).
+  const news = useNews(!collapsed);
+  const items = news.data?.items ?? [];
+
+  return (
+    <Section
+      index={index}
+      collapsed={collapsed}
+      onToggleCollapse={onToggleCollapse}
+      title="오늘의 뉴스"
+      icon={Newspaper}
+      linkLabel="더보기"
+      onLink={() => router.push("/news")}
+    >
+      <SectionStatus
+        loading={news.isPending && !collapsed}
+        error={news.error}
+        errorText="뉴스를 불러오지 못했습니다."
+        onRetry={() => news.refetch()}
+        variant="list"
+      />
+      {news.data && items.length === 0 ? (
+        <ThemedText type="small" themeColor="textSecondary">
+          지금은 보여 줄 뉴스가 없습니다.
+        </ThemedText>
+      ) : null}
+      {items.length > 0 ? <NewsList items={items} limit={5} /> : null}
     </Section>
   );
 }
