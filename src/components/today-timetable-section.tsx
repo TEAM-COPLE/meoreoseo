@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { useNow } from '@/components/study/common';
 import { ThemedText } from '@/components/themed-text';
+import { SectionSkeleton } from '@/components/ui/loading-animation';
 import { PanelTransition } from '@/components/ui/panel-transition';
 import { Radius, Spacing } from '@/constants/theme';
 import { useStudySubjects } from '@/hooks/use-study';
@@ -119,11 +120,7 @@ export function TodayTimetableBody() {
   }, [startHour, endHour]);
 
   if (timetable.isPending) {
-    return (
-      <ThemedText type="small" themeColor="textSecondary">
-        시간표를 불러오는 중…
-      </ThemedText>
-    );
+    return <SectionSkeleton variant="list" />;
   }
 
   if (semesterCourses.length === 0) {

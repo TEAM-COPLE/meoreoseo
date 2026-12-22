@@ -271,6 +271,101 @@ export function SkeletonList({ count = 4 }: { count?: number }) {
 }
 
 /**
+ * 시간표 탭 로딩 중 보여주는 주간 그리드 스켈레톤 애니메이션.
+ */
+export function TimetableSkeleton() {
+  const theme = useTheme();
+  const cols = [
+    [
+      { top: 0, height: 68 },
+      { top: 92, height: 52 },
+    ],
+    [
+      { top: 28, height: 80 },
+      { top: 140, height: 56 },
+    ],
+    [
+      { top: 0, height: 56 },
+      { top: 112, height: 74 },
+    ],
+    [
+      { top: 44, height: 64 },
+      { top: 132, height: 52 },
+    ],
+    [
+      { top: 16, height: 76 },
+    ],
+  ] as const;
+
+  return (
+    <View
+      style={styles.timetableWrap}
+      accessibilityLabel="시간표를 불러오는 중"
+    >
+      {/* 상단 학기명 · 버튼 줄 */}
+      <View style={styles.timetableHeaderRow}>
+        <View style={styles.timetableTitleCol}>
+          <ShimmerBlock width={128} height={18} borderRadius={6} />
+          <ShimmerBlock width={86} height={12} borderRadius={5} />
+        </View>
+        <View style={styles.timetableActionRow}>
+          <ShimmerBlock width={58} height={32} borderRadius={Radius.small + 2} />
+          <ShimmerBlock width={32} height={32} borderRadius={Radius.small + 2} />
+          <ShimmerBlock width={32} height={32} borderRadius={Radius.small + 2} />
+        </View>
+      </View>
+
+      {/* 요일 헤더 */}
+      <View
+        style={[
+          styles.timetableDayHeader,
+          { borderBottomColor: theme.border },
+        ]}
+      >
+        <View style={styles.timetableTimeGutter} />
+        {cols.map((_, idx) => (
+          <View key={idx} style={styles.timetableDayCol}>
+            <ShimmerBlock width={18} height={12} borderRadius={4} />
+          </View>
+        ))}
+      </View>
+
+      {/* 주간 시간표 그리드 스켈레톤 */}
+      <View style={styles.timetableGrid}>
+        <View style={styles.timetableTimeCol}>
+          {[0, 1, 2, 3, 4].map((row) => (
+            <ShimmerBlock key={row} width={16} height={10} borderRadius={3} />
+          ))}
+        </View>
+        {cols.map((blocks, colIdx) => (
+          <View
+            key={colIdx}
+            style={[
+              styles.timetableGridCol,
+              { borderLeftColor: theme.border },
+            ]}
+          >
+            {blocks.map((block, bIdx) => (
+              <StaggeredReveal
+                key={bIdx}
+                index={colIdx + bIdx}
+                style={[styles.timetableBlockWrap, { top: block.top }]}
+              >
+                <ShimmerBlock
+                  width="100%"
+                  height={block.height}
+                  borderRadius={Radius.small + 2}
+                />
+              </StaggeredReveal>
+            ))}
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/**
  * 단일 메모 로딩 중 보여주는 스켈레톤 화면.
  */
 export function NoteSkeleton() {
@@ -1281,5 +1376,55 @@ const styles = StyleSheet.create({
   },
   webTopBarBrand: {
     marginRight: "auto",
+  },
+  timetableWrap: {
+    gap: Spacing.three,
+  },
+  timetableHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: Spacing.two,
+  },
+  timetableTitleCol: {
+    gap: 6,
+  },
+  timetableActionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  timetableDayHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingBottom: Spacing.two,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  timetableTimeGutter: {
+    width: 26,
+  },
+  timetableDayCol: {
+    flex: 1,
+    alignItems: "center",
+  },
+  timetableGrid: {
+    flexDirection: "row",
+    height: 224,
+  },
+  timetableTimeCol: {
+    width: 26,
+    justifyContent: "space-between",
+    paddingVertical: 4,
+  },
+  timetableGridCol: {
+    flex: 1,
+    position: "relative",
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 3,
+  },
+  timetableBlockWrap: {
+    position: "absolute",
+    left: 3,
+    right: 3,
   },
 });
