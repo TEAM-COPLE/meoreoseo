@@ -23,7 +23,7 @@ export function StudyGroupsPanel() {
   const list = groups.data ?? [];
 
   return (
-    <>
+    <View style={styles.container}>
       <View style={styles.actions}>
         <Button label="+ 그룹 만들기" size="small" onPress={() => setForm('create')} style={styles.flex} />
         <Button
@@ -72,7 +72,7 @@ export function StudyGroupsPanel() {
 
       {form === 'create' ? <CreateGroupForm onClose={() => setForm(null)} /> : null}
       {form === 'join' ? <JoinGroupForm onClose={() => setForm(null)} /> : null}
-    </>
+    </View>
   );
 }
 
@@ -175,6 +175,9 @@ function JoinGroupForm({ onClose }: { onClose: () => void }) {
 }
 
 const styles = StyleSheet.create({
+  container: {
+    gap: Spacing.three,
+  },
   flex: { flex: 1 },
   actions: {
     flexDirection: 'row',

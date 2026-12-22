@@ -34,6 +34,7 @@ import {
 import { GpaCalculatorModal } from "@/components/study/gpa-calculator-modal";
 import { ThemedText } from "@/components/themed-text";
 import { Button } from "@/components/ui/button";
+import { TimetableSkeleton } from "@/components/ui/loading-animation";
 import { Card } from "@/components/ui/screen";
 import { ModalHeader, ThemedModal } from "@/components/ui/themed-modal";
 import { Radius, Spacing } from "@/constants/theme";
@@ -591,9 +592,7 @@ export function TimetablePanel({
   if (!store || !activeSemester) {
     return (
       <Card>
-        <ThemedText type="small" themeColor="textSecondary">
-          시간표를 불러오는 중…
-        </ThemedText>
+        <TimetableSkeleton />
       </Card>
     );
   }
