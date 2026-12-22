@@ -353,16 +353,55 @@ export default function WidgetSettingsScreen() {
             } as object)
           : { backgroundColor: '#2B4C8C' };
 
+  if (Platform.OS === 'web') {
+    return (
+      <View
+        style={[
+          styles.root,
+          {
+            backgroundColor: isGlass ? 'transparent' : theme.background,
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: Spacing.four,
+          },
+        ]}>
+        <View
+          style={[
+            surfaceStyle,
+            {
+              width: '100%',
+              maxWidth: 400,
+              borderRadius: Radius.large,
+              padding: Spacing.four,
+              alignItems: 'center',
+              gap: Spacing.three,
+            },
+          ]}>
+          <Smartphone size={26} color={theme.textSecondary} strokeWidth={1.8} />
+          <View style={{ alignItems: 'center', gap: 6 }}>
+            <ThemedText type="default" style={{ fontSize: 16, fontWeight: '700' }}>
+              모바일 앱 전용 기능
+            </ThemedText>
+            <ThemedText type="small" themeColor="textSecondary" style={{ textAlign: 'center' }}>
+              홈 화면 위젯 디자인 설정은 Android·iOS 앱에서만 이용할 수 있어요.
+            </ThemedText>
+          </View>
+          <Button label="설정으로 돌아가기" variant="secondary" size="small" onPress={closeScreen} />
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View
       style={[
         styles.root,
         {
-          backgroundColor: isGlass && Platform.OS === 'web' ? 'transparent' : theme.background,
+          backgroundColor: theme.background,
           paddingTop: insets.top,
         },
       ]}>
-      {isGlass && Platform.OS !== 'web' ? <GlassBackdrop /> : null}
+      {isGlass ? <GlassBackdrop /> : null}
 
       {/* 상단 바 — 사진처럼 깔끔한 '위젯 설정' + 닫기(X) */}
       <View style={[styles.header, { borderBottomColor: theme.border }]}>

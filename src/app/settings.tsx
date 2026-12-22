@@ -649,58 +649,60 @@ export default function SettingsScreen() {
               </View>
             </Card>
 
-            <Card>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="홈 화면 위젯 설정 열기"
-                onPress={() => router.push("/widget-settings")}
-                style={({ pressed }) => [
-                  styles.legalRow,
-                  { opacity: pressed ? 0.72 : 1 },
-                ]}
-              >
-                <View style={{ flex: 1, gap: 3 }}>
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 6,
-                    }}
-                  >
-                    <Smartphone
-                      size={15}
-                      color={theme.textSecondary}
-                      strokeWidth={2}
-                    />
-                    <ThemedText type="default" style={styles.cardTitle}>
-                      홈 화면 위젯 디자인
+            {Platform.OS !== "web" ? (
+              <Card>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="홈 화면 위젯 설정 열기"
+                  onPress={() => router.push("/widget-settings")}
+                  style={({ pressed }) => [
+                    styles.legalRow,
+                    { opacity: pressed ? 0.72 : 1 },
+                  ]}
+                >
+                  <View style={{ flex: 1, gap: 3 }}>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 6,
+                      }}
+                    >
+                      <Smartphone
+                        size={15}
+                        color={theme.textSecondary}
+                        strokeWidth={2}
+                      />
+                      <ThemedText type="default" style={styles.cardTitle}>
+                        홈 화면 위젯 디자인
+                      </ThemedText>
+                    </View>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      {`배경 ${
+                        widgetSettings.backgroundMode === "dark"
+                          ? "다크"
+                          : widgetSettings.backgroundMode === "light"
+                            ? "라이트"
+                            : widgetSettings.backgroundMode === "weather"
+                              ? "날씨"
+                              : "시스템"
+                      } · 투명도 ${widgetSettings.transparency}% · 글자 ${
+                        widgetSettings.textColorMode === "white"
+                          ? "흰색"
+                          : widgetSettings.textColorMode === "black"
+                            ? "검은색"
+                            : "자동"
+                      }`}
                     </ThemedText>
                   </View>
-                  <ThemedText type="small" themeColor="textSecondary">
-                    {`배경 ${
-                      widgetSettings.backgroundMode === "dark"
-                        ? "다크"
-                        : widgetSettings.backgroundMode === "light"
-                          ? "라이트"
-                          : widgetSettings.backgroundMode === "weather"
-                            ? "날씨"
-                            : "시스템"
-                    } · 투명도 ${widgetSettings.transparency}% · 글자 ${
-                      widgetSettings.textColorMode === "white"
-                        ? "흰색"
-                        : widgetSettings.textColorMode === "black"
-                          ? "검은색"
-                          : "자동"
-                    }`}
-                  </ThemedText>
-                </View>
-                <ChevronRight
-                  size={16}
-                  color={theme.textSecondary}
-                  strokeWidth={2}
-                />
-              </Pressable>
-            </Card>
+                  <ChevronRight
+                    size={16}
+                    color={theme.textSecondary}
+                    strokeWidth={2}
+                  />
+                </Pressable>
+              </Card>
+            ) : null}
 
             <Card>
               <View style={styles.tabHeaderRow}>
