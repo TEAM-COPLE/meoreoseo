@@ -8,6 +8,7 @@ import { useNow } from '@/components/study/common';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { FormModal } from '@/components/ui/form-modal';
+import { PanelTransition } from '@/components/ui/panel-transition';
 import { Card, ListStatus, Screen } from '@/components/ui/screen';
 import { Segmented } from '@/components/ui/segmented';
 import { TextField } from '@/components/ui/text-field';
@@ -195,6 +196,10 @@ export default function StudyGroupScreen() {
 
       <Segmented options={PERIOD_OPTIONS} value={period} onChange={setPeriod} />
 
+      <PanelTransition
+        transitionKey={period}
+        orderedKeys={['day', 'week', 'month']}
+        style={styles.list}>
       <ListStatus
         loading={groups.isPending || board.isPending}
         error={board.error}
@@ -220,6 +225,7 @@ export default function StudyGroupScreen() {
           />
         ))}
       </View>
+      </PanelTransition>
 
       <ThemedText type="small" themeColor="textSecondary" style={styles.footnote}>
         30초마다 새로 고쳐지고, 공부 중인 사람의 시간은 실시간으로 올라가요.

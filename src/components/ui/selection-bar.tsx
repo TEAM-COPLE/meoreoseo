@@ -46,9 +46,21 @@ export function SelectionHeaderActions({
   return (
     <View style={styles.headerActions}>
       {canSelect ? (
-        <Button label="선택" variant="secondary" size="small" onPress={onStartSelect} />
+        <Button
+          label="선택"
+          variant="secondary"
+          size="small"
+          onPress={onStartSelect}
+          style={styles.headerActionBtn}
+        />
       ) : null}
-      <Button label={addLabel} icon={addIcon} size="small" onPress={onAdd} />
+      <Button
+        label={addLabel}
+        icon={addIcon}
+        size="small"
+        onPress={onAdd}
+        style={styles.headerActionBtn}
+      />
     </View>
   );
 }
@@ -194,6 +206,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
+  },
+  headerActionBtn: {
+    minWidth: 78,
+    height: 34,
   },
   indicator: {
     width: 24,

@@ -1,5 +1,12 @@
 import type { PropsWithChildren } from 'react';
-import { KeyboardAvoidingView, Modal, ScrollView, StyleSheet, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -7,15 +14,22 @@ import { Spacing } from '@/constants/theme';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
 
 import { Button } from './button';
+import { ConfirmOverlaySlot, dismissActiveConfirm } from './confirm-modal';
+import { DatePickerOverlaySlot, dismissActiveDatePicker } from './date-picker-modal';
 import {
   GlassEffectLayer,
   GlassModalBackdrop,
   getGlassSurfaceStyle,
   getModalBackdropColor,
 } from './glass-surface';
-import { ConfirmOverlaySlot, dismissActiveConfirm } from './confirm-modal';
-import { DatePickerOverlaySlot, dismissActiveDatePicker } from './date-picker-modal';
 import { dismissActiveTagEditor, TagEditorOverlaySlot } from './tag-editor-modal';
+import {
+  AnimatedModalCard,
+  MODAL_BACKDROP_ALPHA,
+  MODAL_PADDING,
+  MODAL_RADIUS,
+  ModalHeader,
+} from './themed-modal';
 import { dismissActiveTimePicker, TimePickerOverlaySlot } from './time-picker-modal';
 
 type Props = PropsWithChildren<{
@@ -32,7 +46,7 @@ type Props = PropsWithChildren<{
   scrollEnabled?: boolean;
 }>;
 
-/** 추가·수정 양식을 화면 위에 띄우는 창. */
+/** 추가·수정 양식을 화면 위에 띄우는 통합 팝업 창. */
 export function FormModal({
   title,
   onClose,
@@ -61,7 +75,7 @@ export function FormModal({
         if (dismissActiveDatePicker()) return;
         if (dismissActiveTimePicker()) return;
         if (dismissActiveTagEditor()) return;
-        onClose();
+        if (!submitting) onClose();
       }}>
       <View style={styles.modalRoot}>
         <KeyboardAvoidingView
@@ -70,24 +84,33 @@ export function FormModal({
           style={[
             styles.backdrop,
             {
-              backgroundColor: getModalBackdropColor(resolvedScheme, isGlass, 0.56),
+              backgroundColor: getModalBackdropColor(
+                resolvedScheme,
+                isGlass,
+                MODAL_BACKDROP_ALPHA,
+              ),
               paddingTop: insets.top + Spacing.three,
               paddingBottom: insets.bottom + Spacing.three,
             },
           ]}>
           <GlassModalBackdrop />
-          <View
-            accessibilityViewIsModal
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="팝업 닫기"
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              if (!submitting) onClose();
+            }}
+          />
+          <AnimatedModalCard
             style={[
               styles.card,
               glassCard,
               !isGlass && { backgroundColor: theme.backgroundElement, borderColor: theme.border },
               !isGlass && resolvedScheme === 'light' && styles.cardShadowLight,
             ]}>
-            <GlassEffectLayer borderRadius={18} variant="modal" />
-            <ThemedText type="default" style={styles.title}>
-              {title}
-            </ThemedText>
+            <GlassEffectLayer borderRadius={MODAL_RADIUS} variant="modal" />
+            <ModalHeader title={title} onClose={onClose} closeDisabled={submitting} />
 
             <ScrollView
               scrollEnabled={scrollEnabled}
@@ -104,7 +127,7 @@ export function FormModal({
               ) : null}
             </ScrollView>
 
-            <View style={styles.footer}>
+            <View style={[styles.footer, { borderTopColor: theme.border }]}>
               {onDelete ? (
                 <Button label="삭제" variant="danger" onPress={onDelete} disabled={submitting} />
               ) : null}
@@ -112,7 +135,7 @@ export function FormModal({
               <Button label="취소" variant="secondary" onPress={onClose} disabled={submitting} />
               <Button label={submitLabel} onPress={onSubmit} loading={submitting} />
             </View>
-          </View>
+          </AnimatedModalCard>
         </KeyboardAvoidingView>
         <TagEditorOverlaySlot />
         <TimePickerOverlaySlot />
@@ -132,16 +155,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.three,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.78)',
   },
   card: {
     width: '100%',
     maxWidth: 480,
     maxHeight: '100%',
-    borderRadius: 18,
+    borderRadius: MODAL_RADIUS,
     borderWidth: 1,
-    padding: Spacing.three,
+    padding: MODAL_PADDING,
     gap: Spacing.three,
+    overflow: 'hidden',
   },
   cardShadowLight: {
     shadowColor: '#0F172A',
@@ -149,10 +172,6 @@ const styles = StyleSheet.create({
     shadowRadius: 28,
     shadowOffset: { width: 0, height: 12 },
     elevation: 12,
-  },
-  title: {
-    fontSize: 18,
-    fontWeight: 700,
   },
   scroll: {
     flexGrow: 0,
@@ -164,6 +183,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
+    paddingTop: Spacing.two,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   spacer: {
     flex: 1,

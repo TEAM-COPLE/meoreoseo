@@ -6,7 +6,6 @@ import {
   Plus,
   RotateCcw,
   Trash2,
-  X,
 } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import {
@@ -20,7 +19,7 @@ import {
 import { ThemedText } from "@/components/themed-text";
 import { Button } from "@/components/ui/button";
 import { getGlassSurfaceStyle } from "@/components/ui/glass-surface";
-import { ThemedModal } from "@/components/ui/themed-modal";
+import { ModalHeader, ThemedModal } from "@/components/ui/themed-modal";
 import { Radius, Spacing } from "@/constants/theme";
 import { useTheme, useThemeMode } from "@/hooks/use-theme";
 import {
@@ -212,14 +211,10 @@ export function GpaCalculatorModal({
   return (
     <ThemedModal visible={visible} onClose={onClose} maxWidth={520}>
           {/* 모달 헤더 */}
-          <View style={styles.header}>
-            <View style={styles.headerTitleRow}>
-              <GraduationCap size={18} color={theme.tint} />
-              <ThemedText type="smallBold" style={{ fontSize: 16 }}>
-                학점 평점 계산기
-              </ThemedText>
-            </View>
-            <View style={styles.headerRight}>
+          <ModalHeader
+            title="학점 평점 계산기"
+            icon={<GraduationCap size={18} color={theme.tint} />}
+            right={
               <View
                 style={[
                   styles.scaleToggle,
@@ -253,11 +248,9 @@ export function GpaCalculatorModal({
                   );
                 })}
               </View>
-              <Pressable onPress={onClose} hitSlop={8}>
-                <X size={20} color={theme.textSecondary} />
-              </Pressable>
-            </View>
-          </View>
+            }
+            onClose={onClose}
+          />
 
           <ScrollView
             style={styles.scroll}
@@ -1150,33 +1143,17 @@ const styles = StyleSheet.create({
   scroll: {
     flexShrink: 1,
   },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: Spacing.two,
-  },
-  headerTitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  headerRight: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Spacing.two,
-  },
   scaleToggle: {
     flexDirection: "row",
-    borderRadius: Radius.full,
+    borderRadius: Radius.medium,
     borderWidth: 1,
-    padding: 2,
+    padding: 3,
     gap: 2,
   },
   scaleBtn: {
     paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
   },
   scrollContent: {
     gap: Spacing.three,
@@ -1231,7 +1208,7 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     borderWidth: 1,
   },
   semesterCard: {
@@ -1265,9 +1242,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    paddingHorizontal: 9,
+    paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     borderWidth: 1,
   },
   extraForm: {
@@ -1322,7 +1299,7 @@ const styles = StyleSheet.create({
   majorPill: {
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small,
     borderWidth: 1,
   },
   gradeBadge: {

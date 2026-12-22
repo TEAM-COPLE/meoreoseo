@@ -16,19 +16,25 @@ import { INITIAL_NOTES_WIDGET_PROPS, type NotesWidgetProps } from './types';
 function NotesWidgetLayout(props: NotesWidgetProps, environment: WidgetEnvironment) {
   'widget';
 
-  const c = {
-    bg: '#0E0E11',
-    surface: '#1A1A20',
+  const fallback = {
+    bg: '#0A0A0BFF',
+    surface: '#18181DFF',
+    headerBg: '#00000000',
+    checkEmpty: '#FFFFFF33',
     text: '#FFFFFF',
-    textSecondary: '#8E8E9A',
-    tint: '#FFFFFF',
-    tintSoft: '#24242C',
-    onTint: '#0E0E11',
+    textSecondary: '#A1A1AA',
+    tint: '#F4F4F5',
+    tintSoft: '#27272EFF',
+    onTint: '#09090B',
     success: '#4ADE80',
-    warm: '#FBBF24',
-    danger: '#FF6B78',
-    dangerSoft: '#2B1418',
+    warm: '#FCD34D',
+    danger: '#FF7B89',
+    dangerSoft: '#3B151BFF',
   };
+  const c =
+    (props.useSystemTheme && environment?.colorScheme === 'light'
+      ? props.themeLight
+      : props.themeDark) ?? fallback;
 
   const maxItems = environment.widgetFamily === 'systemLarge' ? 4 : 2;
 
@@ -68,7 +74,7 @@ function NotesWidgetLayout(props: NotesWidgetProps, environment: WidgetEnvironme
               foregroundStyle(c.tint),
               padding({ horizontal: 9, vertical: 4 }),
               background(c.tintSoft),
-              cornerRadius(99),
+              cornerRadius(8),
             ]}>
             + 새 메모
           </Text>
@@ -100,7 +106,8 @@ function NotesWidgetLayout(props: NotesWidgetProps, environment: WidgetEnvironme
                   cornerRadius(10),
                 ]}>
                 <HStack>
-                  <Text modifiers={[font({ size: 13, weight: 'semibold' }), foregroundStyle(c.text)]}>
+                  <Text
+                    modifiers={[font({ size: 13, weight: 'semibold' }), foregroundStyle(c.text)]}>
                     {item.pinned ? `📌 ${item.title}` : item.title}
                   </Text>
                   <Spacer />

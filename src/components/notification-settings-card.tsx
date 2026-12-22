@@ -21,7 +21,7 @@ import { Button } from '@/components/ui/button';
 import { getGlassSurfaceStyle } from '@/components/ui/glass-surface';
 import { Card } from '@/components/ui/screen';
 import { Segmented } from '@/components/ui/segmented';
-import { ThemedModal } from '@/components/ui/themed-modal';
+import { ModalHeader, ThemedModal } from '@/components/ui/themed-modal';
 import { TimeDialPicker } from '@/components/ui/time-dial-picker';
 import { Radius, Spacing } from '@/constants/theme';
 import {
@@ -537,9 +537,7 @@ function NotificationTimeModal({
 
   return (
     <ThemedModal visible onClose={onClose} maxWidth={380} dismissOnBackdrop>
-      <ThemedText type="default" style={styles.modalTitle}>
-        {TARGET_TITLES[target]}
-      </ThemedText>
+      <ModalHeader title={TARGET_TITLES[target]} onClose={onClose} />
 
       {target === 'events' ? (
         <Segmented

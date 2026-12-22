@@ -83,6 +83,7 @@ export function TagPicker({ value, onChange }: Props) {
         })}
         <Chip
           label="＋ 새 태그"
+          roundedRect
           onPress={() => handleOpenEditor(null)}
           background={neutralBg}
           borderColor={neutralBorder}
@@ -108,6 +109,7 @@ function Chip({
   textColor,
   selected,
   dot,
+  roundedRect = false,
   accessibilityHint,
 }: {
   label: string;
@@ -119,6 +121,8 @@ function Chip({
   selected?: boolean;
   /** 이름 앞에 찍을 색 점 */
   dot?: string;
+  /** 액션 버튼(예: ＋ 새 태그)용 라운드 사각형 스타일 */
+  roundedRect?: boolean;
   accessibilityHint?: string;
 }) {
   return (
@@ -132,6 +136,7 @@ function Chip({
       delayLongPress={350}
       style={({ pressed }) => [
         styles.chip,
+        roundedRect && styles.actionChip,
         {
           backgroundColor: background,
           borderColor: borderColor ?? 'transparent',
@@ -164,6 +169,9 @@ const styles = StyleSheet.create({
     gap: Spacing.one + 2,
     paddingHorizontal: Spacing.three - 2,
     borderRadius: Radius.full,
+  },
+  actionChip: {
+    borderRadius: Radius.small + 2,
   },
   dot: {
     width: 10,

@@ -15,13 +15,13 @@ import {
   SkipForward,
   Sparkles,
   Trash2,
-  X,
 } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -34,7 +34,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { getGlassSurfaceStyle } from '@/components/ui/glass-surface';
 import { Card } from '@/components/ui/screen';
-import { ThemedModal } from '@/components/ui/themed-modal';
+import { MODAL_PADDING, ModalHeader, ThemedModal } from '@/components/ui/themed-modal';
 import { Radius, Spacing } from '@/constants/theme';
 import { useColorScheme, useTheme, useThemeMode } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth';
@@ -770,7 +770,16 @@ function RelayCourseEditorModal({
   onDelete: () => void;
 }) {
   const theme = useTheme();
+  const { resolvedScheme } = useThemeMode();
   const scheme = useColorScheme();
+  const isDark = resolvedScheme === 'dark';
+  const onThumbColor = isDark ? '#FFFFFF' : '#111114';
+  const offThumbColor = isDark ? '#A1A1AA' : '#FFFFFF';
+  const onTrackColor = isDark ? '#52525B' : '#C8C8D2';
+  const webSwitchProps =
+    Platform.OS === 'web'
+      ? ({ activeThumbColor: onThumbColor } as Record<string, string>)
+      : {};
   const [name, setName] = useState(course.name);
   const [autoAdvance, setAutoAdvance] = useState(course.autoAdvance);
   const [steps, setSteps] = useState<RelayStep[]>(course.steps);
@@ -847,12 +856,7 @@ function RelayCourseEditorModal({
   return (
     <ThemedModal visible onClose={onClose} maxWidth={540} cardStyle={{ padding: 0, gap: 0 }}>
       <View style={styles.modalHeader}>
-        <ThemedText type="smallBold" style={{ fontSize: 17 }}>
-          릴레이 코스 커스터마이징
-        </ThemedText>
-        <Pressable onPress={onClose} hitSlop={8}>
-          <X size={20} color={theme.textSecondary} />
-        </Pressable>
+        <ModalHeader title="릴레이 코스 커스터마이징" onClose={onClose} />
       </View>
 
       <ScrollView
@@ -887,7 +891,15 @@ function RelayCourseEditorModal({
                   끄면 전환 화면에서 터치 후 다음 과목/휴식을 시작해요
                 </ThemedText>
               </View>
-              <Switch value={autoAdvance} onValueChange={setAutoAdvance} />
+              <Switch
+                accessibilityLabel="구간 종료 시 자동 전환"
+                value={autoAdvance}
+                onValueChange={setAutoAdvance}
+                trackColor={{ true: onTrackColor, false: theme.border }}
+                thumbColor={autoAdvance ? onThumbColor : offThumbColor}
+                ios_backgroundColor={theme.border}
+                {...webSwitchProps}
+              />
             </View>
 
             {/* 요약 배지 */}
@@ -1148,10 +1160,12 @@ const styles = StyleSheet.create({
   miniBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 4,
+    minHeight: 32,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     borderWidth: 1,
   },
   courseChipRow: {
@@ -1210,20 +1224,23 @@ const styles = StyleSheet.create({
   primaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
+    height: 34,
     paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: Radius.full,
+    borderRadius: Radius.medium,
   },
   iconTextBtn: {
+    height: 34,
     paddingHorizontal: 10,
-    paddingVertical: 9,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   iconBtn: {
     width: 34,
     height: 34,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1286,17 +1303,16 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.75)',
   },
   modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: Spacing.four,
+    paddingHorizontal: MODAL_PADDING,
+    paddingTop: MODAL_PADDING,
+    paddingBottom: Spacing.three,
   },
   modalScroll: {
     flexShrink: 1,
   },
   modalBody: {
-    paddingHorizontal: Spacing.four,
-    paddingBottom: Spacing.four,
+    paddingHorizontal: MODAL_PADDING,
+    paddingBottom: MODAL_PADDING,
     gap: Spacing.three,
   },
   field: {

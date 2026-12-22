@@ -30,6 +30,7 @@ import Animated, {
     runOnJS,
     useAnimatedStyle,
     useSharedValue,
+    withSequence,
     withSpring,
     withTiming,
     type SharedValue,
@@ -261,8 +262,8 @@ export default function AppTabs() {
       withTiming(
         -step * width,
         {
-          duration: Math.abs(step) > 1 ? 240 : 170,
-          easing: Easing.out(Easing.cubic),
+          duration: Math.abs(step) > 1 ? 260 : 210,
+          easing: Easing.bezier(0.22, 1, 0.36, 1),
         },
         (finished) => {
           "worklet";
@@ -300,7 +301,7 @@ export default function AppTabs() {
         dragX.set(
           withTiming(
             -step * width,
-            { duration: 150, easing: Easing.out(Easing.cubic) },
+            { duration: 190, easing: Easing.bezier(0.22, 1, 0.36, 1) },
             (finished) => {
               "worklet";
               if (finished) {
@@ -464,19 +465,23 @@ export default function AppTabs() {
             isGlass
               ? [
                   getGlassSurfaceStyle(scheme, "dock"),
-                  Platform.OS !== "web" && styles.dockNativeBlur,
+                  Platform.OS !== "web" && {
+                    backgroundColor:
+                      scheme === "dark"
+                        ? "rgba(14, 14, 18, 0.86)"
+                        : "rgba(252, 252, 254, 0.90)",
+                  },
                 ]
               : {
-                  backgroundColor:
-                    scheme === "dark" ? "#0F0F12" : colors.backgroundElement,
+                  backgroundColor: colors.backgroundElement,
                   borderColor: colors.border,
-                  shadowColor: scheme === "dark" ? "#000000" : "#0F172A",
-                  shadowOpacity: scheme === "dark" ? 0.24 : 0.1,
+                  shadowColor: scheme === "dark" ? "#000000" : "#09090B",
+                  shadowOpacity: scheme === "dark" ? 0.32 : 0.1,
                 },
           ]}
         >
           <GlassEffectLayer
-            borderRadius={Radius.full}
+            borderRadius={Radius.large}
             variant="dock"
             blurTarget={blurTargetRef}
           />
@@ -487,18 +492,14 @@ export default function AppTabs() {
                 {
                   backgroundColor: isGlass
                     ? scheme === "dark"
-                      ? "rgba(255, 255, 255, 0.16)"
-                      : "rgba(15, 23, 42, 0.09)"
-                    : scheme === "dark"
-                      ? "#1E1E24"
-                      : "#EDEEF2",
+                      ? "rgba(255, 255, 255, 0.13)"
+                      : "rgba(9, 9, 11, 0.08)"
+                    : colors.backgroundSelected,
                   borderColor: isGlass
                     ? scheme === "dark"
-                      ? "rgba(255, 255, 255, 0.28)"
-                      : "rgba(15, 23, 42, 0.14)"
-                    : scheme === "dark"
-                      ? "#2C2C34"
-                      : "#DCDDE5",
+                      ? "rgba(255, 255, 255, 0.18)"
+                      : "rgba(9, 9, 11, 0.10)"
+                    : colors.border,
                   borderWidth: 1,
                 },
                 indicatorAnimatedStyle,
@@ -508,49 +509,89 @@ export default function AppTabs() {
 
           {visibleTabs.map((tab, index) => {
             const selected = index === safeActiveIndex;
-            const activeColor = scheme === "dark" ? "#FFFFFF" : colors.tint;
-            const TabIcon = tab.Icon;
+            const activeColor = scheme === "dark" ? colors.text : colors.tint;
             return (
-              <Pressable
+              <DockTabButton
                 key={tab.path}
-                accessibilityRole="tab"
-                accessibilityState={{ selected }}
-                accessibilityLabel={tab.label}
+                tab={tab}
+                selected={selected}
+                activeColor={activeColor}
+                inactiveColor={colors.textSecondary}
+                dotColor={colors.tint}
                 onPress={() => handleTabPress(index)}
-                style={({ pressed }) => [
-                  styles.tabItem,
-                  pressed && styles.tabPressed,
-                ]}
-              >
-                <TabIcon
-                  size={19}
-                  color={selected ? activeColor : colors.textSecondary}
-                  strokeWidth={selected ? 2.1 : 1.75}
-                />
-                <ThemedText
-                  type="small"
-                  style={[
-                    styles.tabLabel,
-                    { color: selected ? activeColor : colors.textSecondary },
-                    selected && styles.tabLabelSelected,
-                  ]}
-                >
-                  {tab.label}
-                </ThemedText>
-                {selected ? (
-                  <View
-                    style={[
-                      styles.activeDot,
-                      { backgroundColor: colors.tint },
-                    ]}
-                  />
-                ) : null}
-              </Pressable>
+              />
             );
           })}
         </View>
       </Animated.View>
     </View>
+  );
+}
+
+function DockTabButton({
+  tab,
+  selected,
+  activeColor,
+  inactiveColor,
+  dotColor,
+  onPress,
+}: {
+  tab: TabDefinition;
+  selected: boolean;
+  activeColor: string;
+  inactiveColor: string;
+  dotColor: string;
+  onPress: () => void;
+}) {
+  const TabIcon = tab.Icon;
+  const iconScale = useSharedValue(1);
+
+  useEffect(() => {
+    if (!selected) return;
+    iconScale.set(
+      withSequence(
+        withTiming(0.88, { duration: 70 }),
+        withSpring(1, { damping: 14, stiffness: 360, mass: 0.7 }),
+      ),
+    );
+  }, [selected, iconScale]);
+
+  const iconAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: iconScale.get() }],
+  }));
+
+  return (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityState={{ selected }}
+      accessibilityLabel={tab.label}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.tabItem,
+        pressed && styles.tabPressed,
+      ]}
+    >
+      <Animated.View style={iconAnimatedStyle}>
+        <TabIcon
+          size={19}
+          color={selected ? activeColor : inactiveColor}
+          strokeWidth={selected ? 2.1 : 1.75}
+        />
+      </Animated.View>
+      <ThemedText
+        type="small"
+        style={[
+          styles.tabLabel,
+          { color: selected ? activeColor : inactiveColor },
+          selected && styles.tabLabelSelected,
+        ]}
+      >
+        {tab.label}
+      </ThemedText>
+      {selected ? (
+        <View style={[styles.activeDot, { backgroundColor: dotColor }]} />
+      ) : null}
+    </Pressable>
   );
 }
 
@@ -575,8 +616,24 @@ function PagerPage({
     const half = Math.floor(tabCount / 2);
     if (delta > half) delta -= tabCount;
     if (delta < -half) delta += tabCount;
+    const safeWidth = Math.max(width, 1);
+    const offset = delta + dragX.get() / safeWidth;
+    const absOffset = Math.abs(offset);
+    const scale = interpolate(
+      absOffset,
+      [0, 1],
+      [1, 0.968],
+      Extrapolation.CLAMP,
+    );
+    const opacity = interpolate(
+      absOffset,
+      [0, 0.85, 1.2],
+      [1, 0.86, 0.7],
+      Extrapolation.CLAMP,
+    );
     return {
-      transform: [{ translateX: delta * width + dragX.get() }],
+      opacity,
+      transform: [{ translateX: delta * width + dragX.get() }, { scale }],
     };
   });
 
@@ -613,18 +670,14 @@ const styles = StyleSheet.create({
     maxWidth: 460,
     height: DOCK_HEIGHT,
     padding: DOCK_PADDING,
-    borderRadius: Radius.full,
+    borderRadius: Radius.large,
     borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
     shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.24,
+    shadowOpacity: 0.28,
     shadowRadius: 20,
     elevation: 10,
-  },
-  dockNativeBlur: {
-    backgroundColor: "transparent",
-    elevation: 0,
   },
   pillClip: {
     position: "absolute",
@@ -632,12 +685,12 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    borderRadius: Radius.full,
+    borderRadius: Radius.large,
     overflow: "hidden",
   },
   activePill: {
     position: "absolute",
-    borderRadius: Radius.full,
+    borderRadius: Radius.medium,
   },
   tabItem: {
     flex: 1,

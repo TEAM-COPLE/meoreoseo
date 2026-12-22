@@ -15,6 +15,12 @@ import {
   getGlassSurfaceStyle,
   getModalBackdropColor,
 } from '@/components/ui/glass-surface';
+import {
+  AnimatedModalCard,
+  MODAL_BACKDROP_ALPHA,
+  MODAL_PADDING,
+  MODAL_RADIUS,
+} from '@/components/ui/themed-modal';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
 
@@ -181,7 +187,7 @@ function ConfirmBackdrop({ confirm }: { confirm: ActiveConfirm }) {
       style={[
         styles.backdrop,
         {
-          backgroundColor: getModalBackdropColor(resolvedScheme, isGlass, 0.56),
+          backgroundColor: getModalBackdropColor(resolvedScheme, isGlass, MODAL_BACKDROP_ALPHA),
           paddingTop: insets.top + Spacing.three,
           paddingBottom: insets.bottom + Spacing.three,
         },
@@ -194,22 +200,21 @@ function ConfirmBackdrop({ confirm }: { confirm: ActiveConfirm }) {
         onPress={() => finishConfirm(false)}
       />
 
-      <View
-        accessibilityViewIsModal
+      <AnimatedModalCard
         style={[
           styles.dialog,
           glassDialog,
           !isGlass && {
-            backgroundColor:
-              resolvedScheme === 'light' ? theme.backgroundElement : theme.background,
+            backgroundColor: theme.backgroundElement,
             borderColor: theme.border,
           },
-          resolvedScheme === 'light' && {
-            shadowColor: '#0F172A',
-            shadowOpacity: 0.14,
-          },
+          !isGlass &&
+            resolvedScheme === 'light' && {
+              shadowColor: '#0F172A',
+              shadowOpacity: 0.14,
+            },
         ]}>
-        <GlassEffectLayer borderRadius={22} variant="modal" />
+        <GlassEffectLayer borderRadius={MODAL_RADIUS} variant="modal" />
         <View style={[styles.iconBadge, { backgroundColor: softBg }]}>
           {confirm.destructive ? (
             <TrashGlyph color={accentColor} surfaceColor={softBg} />
@@ -234,8 +239,7 @@ function ConfirmBackdrop({ confirm }: { confirm: ActiveConfirm }) {
             style={({ pressed }) => [
               styles.actionButton,
               {
-                backgroundColor:
-                  resolvedScheme === 'light' ? theme.backgroundSelected : theme.backgroundElement,
+                backgroundColor: theme.backgroundSelected,
                 opacity: pressed ? 0.72 : 1,
               },
             ]}>
@@ -259,7 +263,7 @@ function ConfirmBackdrop({ confirm }: { confirm: ActiveConfirm }) {
             </ThemedText>
           </Pressable>
         </View>
-      </View>
+      </AnimatedModalCard>
     </View>
   );
 }
@@ -302,13 +306,14 @@ const styles = StyleSheet.create({
   dialog: {
     width: '100%',
     maxWidth: 340,
-    borderRadius: 22,
+    borderRadius: MODAL_RADIUS,
     borderWidth: 1,
-    paddingHorizontal: 22,
-    paddingTop: 24,
-    paddingBottom: 20,
+    paddingHorizontal: MODAL_PADDING,
+    paddingTop: MODAL_PADDING + 4,
+    paddingBottom: MODAL_PADDING,
     alignItems: 'center',
     gap: Spacing.three,
+    overflow: 'hidden',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.22,

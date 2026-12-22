@@ -61,7 +61,7 @@ const styles = StyleSheet.create({
   button: {
     width: 36,
     height: 36,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -803,9 +803,9 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   presetChip: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: Radius.full,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: Radius.small + 2,
     borderWidth: 1,
   },
   customChip: {
@@ -836,7 +836,7 @@ const styles = StyleSheet.create({
   stepBtn: {
     width: 28,
     height: 28,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -875,7 +875,7 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 12,
     height: 34,
-    borderRadius: Radius.full,
+    borderRadius: Radius.medium,
   },
   resetBtn: {
     flexDirection: 'row',
@@ -883,12 +883,12 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 10,
     height: 34,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
   },
   iconBtn: {
     width: 34,
     height: 34,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -957,7 +957,7 @@ const styles = StyleSheet.create({
     gap: 8,
     height: 48,
     paddingHorizontal: Spacing.four,
-    borderRadius: Radius.full,
+    borderRadius: Radius.medium,
     backgroundColor: '#FFFFFF',
   },
   savedPill: {

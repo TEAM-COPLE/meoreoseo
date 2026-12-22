@@ -10,26 +10,32 @@ import {
   size,
   width,
 } from '@expo/ui/jetpack-compose/modifiers';
-import { createWidget } from 'expo-widgets';
+import { createWidget, type WidgetEnvironment } from 'expo-widgets';
 
 import { INITIAL_DASHBOARD_WIDGET_PROPS, type DashboardWidgetProps } from './types';
 
-function DashboardWidgetLayout(props: DashboardWidgetProps) {
+function DashboardWidgetLayout(props: DashboardWidgetProps, environment: WidgetEnvironment) {
   'widget';
 
-  const c = {
-    bg: '#0E0E11',
-    surface: '#1A1A20',
+  const fallback = {
+    bg: '#0A0A0BFF',
+    surface: '#18181DFF',
+    headerBg: '#00000000',
+    checkEmpty: '#FFFFFF33',
     text: '#FFFFFF',
-    textSecondary: '#8E8E9A',
-    tint: '#FFFFFF',
-    tintSoft: '#24242C',
-    onTint: '#0E0E11',
+    textSecondary: '#A1A1AA',
+    tint: '#F4F4F5',
+    tintSoft: '#27272EFF',
+    onTint: '#09090B',
     success: '#4ADE80',
-    warm: '#FBBF24',
-    danger: '#FF6B78',
-    dangerSoft: '#2B1418',
+    warm: '#FCD34D',
+    danger: '#FF7B89',
+    dangerSoft: '#3B151BFF',
   };
+  const c =
+    (props.useSystemTheme && environment?.colorScheme === 'light'
+      ? props.themeLight
+      : props.themeDark) ?? fallback;
 
   const firstRoutine = props.routines.find((r) => !r.done) ?? props.routines[0] ?? null;
   const firstHabit = props.habits.find((h) => !h.done) ?? props.habits[0] ?? null;
@@ -41,7 +47,7 @@ function DashboardWidgetLayout(props: DashboardWidgetProps) {
         <Box contentAlignment="centerStart" modifiers={[fillMaxWidth()]}>
           <Button
             {...({ target: 'open:/' } as object)}
-            colors={{ containerColor: c.bg, contentColor: c.text }}
+            colors={{ containerColor: c.headerBg, contentColor: c.text }}
             contentPadding={{ start: 0, top: 0, end: 0, bottom: 0 }}>
             <Row verticalAlignment="center">
               <Box modifiers={[size(8, 8), background(c.tint), cornerRadius(99)]} />
@@ -69,7 +75,7 @@ function DashboardWidgetLayout(props: DashboardWidgetProps) {
           {...({ target: 'open:/todos?add=1' } as object)}
           colors={{ containerColor: c.tintSoft, contentColor: c.tint }}
           contentPadding={{ start: 7, top: 4, end: 7, bottom: 4 }}
-          modifiers={[cornerRadius(99)]}>
+          modifiers={[cornerRadius(8)]}>
           <Box contentAlignment="center">
             <Text color={c.tint} style={{ fontSize: 10, fontWeight: '700' }}>
               + 할 일
@@ -81,7 +87,7 @@ function DashboardWidgetLayout(props: DashboardWidgetProps) {
           {...({ target: 'open:/calendar?add=1' } as object)}
           colors={{ containerColor: c.tintSoft, contentColor: c.tint }}
           contentPadding={{ start: 7, top: 4, end: 7, bottom: 4 }}
-          modifiers={[cornerRadius(99)]}>
+          modifiers={[cornerRadius(8)]}>
           <Box contentAlignment="center">
             <Text color={c.tint} style={{ fontSize: 10, fontWeight: '700' }}>
               + 일정
@@ -93,7 +99,7 @@ function DashboardWidgetLayout(props: DashboardWidgetProps) {
           {...({ target: 'open:/study' } as object)}
           colors={{ containerColor: c.tintSoft, contentColor: c.tint }}
           contentPadding={{ start: 7, top: 4, end: 7, bottom: 4 }}
-          modifiers={[cornerRadius(99)]}>
+          modifiers={[cornerRadius(8)]}>
           <Box contentAlignment="center">
             <Text color={c.tint} style={{ fontSize: 10, fontWeight: '700' }}>
               ▶ 공부
@@ -105,7 +111,7 @@ function DashboardWidgetLayout(props: DashboardWidgetProps) {
           {...({ target: 'open:/note/new' } as object)}
           colors={{ containerColor: c.tintSoft, contentColor: c.tint }}
           contentPadding={{ start: 7, top: 4, end: 7, bottom: 4 }}
-          modifiers={[cornerRadius(99)]}>
+          modifiers={[cornerRadius(8)]}>
           <Box contentAlignment="center">
             <Text color={c.tint} style={{ fontSize: 10, fontWeight: '700' }}>
               + 메모
@@ -163,7 +169,7 @@ function DashboardWidgetLayout(props: DashboardWidgetProps) {
       <Column modifiers={[fillMaxWidth(), background(c.surface), cornerRadius(10), paddingAll(8)]}>
         <Button
           {...({ target: 'open:/todos' } as object)}
-          colors={{ containerColor: c.surface, contentColor: c.tint }}
+          colors={{ containerColor: c.headerBg, contentColor: c.tint }}
           contentPadding={{ start: 2, top: 0, end: 2, bottom: 0 }}
           modifiers={[fillMaxWidth()]}>
           <Box modifiers={[fillMaxWidth()]}>
@@ -201,7 +207,7 @@ function DashboardWidgetLayout(props: DashboardWidgetProps) {
                   };
                 },
               } as object)}
-              colors={{ containerColor: c.surface, contentColor: c.text }}
+              colors={{ containerColor: c.headerBg, contentColor: c.text }}
               contentPadding={{ start: 2, top: 2, end: 2, bottom: 2 }}
               modifiers={[fillMaxWidth()]}>
               <Row verticalAlignment="center" modifiers={[fillMaxWidth()]}>
@@ -209,7 +215,7 @@ function DashboardWidgetLayout(props: DashboardWidgetProps) {
                   contentAlignment="center"
                   modifiers={[
                     size(15, 15),
-                    background(todo.done ? c.tint : c.bg),
+                    background(todo.done ? c.tint : c.checkEmpty),
                     cornerRadius(4),
                   ]}>
                   <Text
@@ -276,7 +282,11 @@ function DashboardWidgetLayout(props: DashboardWidgetProps) {
                 공부
               </Text>
               <Spacer modifiers={[width(8)]} />
-              <Text color={c.text} maxLines={1} overflow="ellipsis" style={{ fontSize: 12, fontWeight: '700' }}>
+              <Text
+                color={c.text}
+                maxLines={1}
+                overflow="ellipsis"
+                style={{ fontSize: 12, fontWeight: '700' }}>
                 {props.studyDurationLabel}
               </Text>
             </Row>

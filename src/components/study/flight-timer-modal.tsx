@@ -892,7 +892,6 @@ export function FlightTimerModal({
         onPress={() => setShowAtc((prev) => !prev)}
         style={({ pressed }) => [
           styles.topPillBtn,
-          styles.atcToggleBtn,
           !showAtc && glassPill,
           {
             backgroundColor: showAtc
@@ -1058,9 +1057,10 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   topPillBtn: {
-    minHeight: 32,
+    height: 34,
+    minWidth: 96,
     paddingHorizontal: 10,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -1068,13 +1068,10 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     gap: 4,
   },
-  atcToggleBtn: {
-    minWidth: 82,
-  },
   closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: Radius.full,
+    width: 34,
+    height: 34,
+    borderRadius: Radius.small + 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1167,7 +1164,7 @@ const styles = StyleSheet.create({
   zoomBtn: {
     width: 32,
     height: 32,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     backgroundColor: 'rgba(10, 14, 24, 0.8)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.16)',
@@ -1298,7 +1295,7 @@ const styles = StyleSheet.create({
   regionChip: {
     minHeight: 30,
     paddingHorizontal: 11,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1353,10 +1350,10 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   actionBtn: {
-    minHeight: 52,
+    minHeight: 50,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two + 2,
-    borderRadius: Radius.large,
+    borderRadius: Radius.medium,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',

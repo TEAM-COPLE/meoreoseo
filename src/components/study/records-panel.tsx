@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, Flame, type LucideIcon } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { MonthSwitcher } from '@/components/ui/month-switcher';
@@ -44,6 +44,8 @@ function compact(seconds: number): string {
 export function StudyRecordsPanel({ profile }: { profile: StudyProfile | null | undefined }) {
   const theme = useTheme();
   const scheme = useColorScheme();
+  const { width } = useWindowDimensions();
+  const isWideWeb = width >= 960;
   const today = useTodayISO();
   const [weekFrom, setWeekFrom] = useState(() => weekStart(today));
   const [month, setMonth] = useState<YearMonth>(() => yearMonthOf(today));
@@ -139,15 +141,25 @@ export function StudyRecordsPanel({ profile }: { profile: StudyProfile | null | 
   const pickedSeconds = picked ? (monthTotals.get(picked) ?? 0) : 0;
 
   return (
-    <>
+    <View style={styles.stackCol}>
       <View style={styles.tiles}>
-        <Tile label="연속 공부" value={`${streak}일`} icon={Flame} />
-        <Tile label="이번 주" value={formatDuration(thisWeekSum)} />
-        <Tile label="하루 평균 (이번 주)" value={formatDuration(Math.floor(thisWeekSum / thisWeekDays))} />
-        <Tile label="최고 기록 (120일)" value={bestSeconds > 0 ? formatDuration(bestSeconds) : '-'} />
+        <Tile label="연속 공부" value={`${streak}일`} icon={Flame} wide={isWideWeb} />
+        <Tile label="이번 주" value={formatDuration(thisWeekSum)} wide={isWideWeb} />
+        <Tile
+          label="하루 평균 (이번 주)"
+          value={formatDuration(Math.floor(thisWeekSum / thisWeekDays))}
+          wide={isWideWeb}
+        />
+        <Tile
+          label="최고 기록 (120일)"
+          value={bestSeconds > 0 ? formatDuration(bestSeconds) : '-'}
+          wide={isWideWeb}
+        />
       </View>
 
-      <Card>
+      <View style={isWideWeb ? styles.webColumns : styles.stackCol}>
+        <View style={isWideWeb ? styles.webCol : styles.stackCol}>
+          <Card>
         <View style={styles.rowBetween}>
           <ArrowButton label="이전 주" Icon={ChevronLeft} onPress={() => setWeekFrom(addDays(weekFrom, -7))} />
           <ThemedText type="smallBold">
@@ -201,6 +213,34 @@ export function StudyRecordsPanel({ profile }: { profile: StudyProfile | null | 
         </ThemedText>
       </Card>
 
+      {monthSubjects.length > 0 ? (
+        <Card>
+          <ThemedText type="smallBold">이번 달 과목별</ThemedText>
+          {monthSubjects.map(({ subjectId, seconds }) => {
+            const subject = subjectById.get(subjectId) ?? null;
+            return (
+              <View key={subjectId || 'none'} style={styles.gapSmall}>
+                <View style={styles.rowBetween}>
+                  <View style={styles.rowCenter}>
+                    <SubjectDot color={subject?.color ?? null} />
+                    <ThemedText type="small">{subject?.name ?? '과목 없음'}</ThemedText>
+                  </View>
+                  <ThemedText type="small">
+                    {formatDuration(seconds)} · {Math.round((seconds / Math.max(monthSum, 1)) * 100)}%
+                  </ThemedText>
+                </View>
+                <ProgressBar
+                  ratio={seconds / Math.max(monthSum, 1)}
+                  color={subject ? tagColorValue(subject.color, scheme) : theme.textSecondary}
+                />
+              </View>
+            );
+          })}
+        </Card>
+      ) : null}
+        </View>
+
+        <View style={isWideWeb ? styles.webCol : styles.stackCol}>
       <Card>
         <MonthSwitcher month={month} onChange={setMonth} />
         <ThemedText type="small" themeColor="textSecondary" style={styles.centerText}>
@@ -256,40 +296,31 @@ export function StudyRecordsPanel({ profile }: { profile: StudyProfile | null | 
           </ThemedText>
         )}
       </Card>
-
-      {monthSubjects.length > 0 ? (
-        <Card>
-          <ThemedText type="smallBold">이번 달 과목별</ThemedText>
-          {monthSubjects.map(({ subjectId, seconds }) => {
-            const subject = subjectById.get(subjectId) ?? null;
-            return (
-              <View key={subjectId || 'none'} style={styles.gapSmall}>
-                <View style={styles.rowBetween}>
-                  <View style={styles.rowCenter}>
-                    <SubjectDot color={subject?.color ?? null} />
-                    <ThemedText type="small">{subject?.name ?? '과목 없음'}</ThemedText>
-                  </View>
-                  <ThemedText type="small">
-                    {formatDuration(seconds)} · {Math.round((seconds / Math.max(monthSum, 1)) * 100)}%
-                  </ThemedText>
-                </View>
-                <ProgressBar
-                  ratio={seconds / Math.max(monthSum, 1)}
-                  color={subject ? tagColorValue(subject.color, scheme) : theme.textSecondary}
-                />
-              </View>
-            );
-          })}
-        </Card>
-      ) : null}
-    </>
+        </View>
+      </View>
+    </View>
   );
 }
 
-function Tile({ label, value, icon: Icon }: { label: string; value: string; icon?: LucideIcon }) {
+function Tile({
+  label,
+  value,
+  icon: Icon,
+  wide = false,
+}: {
+  label: string;
+  value: string;
+  icon?: LucideIcon;
+  wide?: boolean;
+}) {
   const theme = useTheme();
   return (
-    <View style={[styles.tile, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+    <View
+      style={[
+        styles.tile,
+        wide && styles.tileWide,
+        { backgroundColor: theme.backgroundElement, borderColor: theme.border },
+      ]}>
       <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
         {label}
       </ThemedText>
@@ -329,6 +360,19 @@ function ArrowButton({
 }
 
 const styles = StyleSheet.create({
+  stackCol: {
+    gap: Spacing.three,
+  },
+  webColumns: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.three,
+  },
+  webCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: Spacing.three,
+  },
   tiles: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -341,6 +385,9 @@ const styles = StyleSheet.create({
     borderRadius: Radius.large,
     borderWidth: 1,
     gap: 2,
+  },
+  tileWide: {
+    flexBasis: '22%',
   },
   tileValueRow: {
     flexDirection: 'row',
@@ -365,7 +412,7 @@ const styles = StyleSheet.create({
   arrow: {
     width: 32,
     height: 32,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     alignItems: 'center',
     justifyContent: 'center',
   },

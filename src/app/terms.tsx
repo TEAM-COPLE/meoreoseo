@@ -26,7 +26,7 @@ export default function TermsScreen() {
         <ThemedText type="small" themeColor="textSecondary">
           시행일: {LEGAL_EFFECTIVE_DATE}
         </ThemedText>
-        <ThemedText type="small" style={styles.body}>
+        <ThemedText type="small" selectable style={styles.body}>
           멀어서 앱 및 웹 서비스를 이용하실 때 적용되는 기본 약속과 안내 사항입니다.
         </ThemedText>
       </Card>
@@ -36,7 +36,12 @@ export default function TermsScreen() {
           <ThemedText type="smallBold">{section.title}</ThemedText>
           <View style={styles.paragraphs}>
             {section.paragraphs.map((text, idx) => (
-              <ThemedText key={idx} type="small" themeColor="textSecondary" style={styles.body}>
+              <ThemedText
+                key={idx}
+                type="small"
+                selectable
+                themeColor="textSecondary"
+                style={styles.body}>
                 {text}
               </ThemedText>
             ))}

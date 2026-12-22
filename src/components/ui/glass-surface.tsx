@@ -110,9 +110,8 @@ export function SafeBlurTargetView({
 }
 
 const BACKDROP_GRADIENT: Record<ResolvedColorScheme, string> = {
-  dark: "linear-gradient(150deg, #050507 0%, #111116 36%, #0B0B0F 68%, #030305 100%)",
-  light:
-    "linear-gradient(150deg, #DCE1EA 0%, #E8ECF3 38%, #D7DDE8 70%, #E4E8F0 100%)",
+  dark: "linear-gradient(150deg, #09090B 0%, #111114 48%, #09090B 100%)",
+  light: "linear-gradient(150deg, #E4E4E7 0%, #F4F4F5 50%, #E4E4E7 100%)",
 };
 
 const ORB_GRADIENTS: Record<
@@ -226,27 +225,44 @@ export function GlassEffectLayer({
   if (!isGlass || Platform.OS === "web" || variant === "modal") return null;
 
   if (NATIVE_LIQUID_GLASS) {
+    const isDock = variant === "dock";
     const tintColor =
       resolvedScheme === "dark"
-        ? variant === "dock"
-          ? "rgba(18, 18, 22, 0.22)"
-          : "rgba(255, 255, 255, 0.07)"
-        : variant === "dock"
-          ? "rgba(255, 255, 255, 0.28)"
-          : "rgba(255, 255, 255, 0.42)";
+        ? isDock
+          ? "rgba(14, 14, 18, 0.82)"
+          : "rgba(24, 24, 27, 0.36)"
+        : isDock
+          ? "rgba(252, 252, 254, 0.86)"
+          : "rgba(255, 255, 255, 0.52)";
 
     return (
-      <GlassView
+      <View
         pointerEvents="none"
-        glassEffectStyle={
-          variant === "pill" || variant === "input" || variant === "dock"
-            ? "clear"
-            : "regular"
-        }
-        colorScheme={resolvedScheme}
-        tintColor={tintColor}
-        style={[StyleSheet.absoluteFill, { borderRadius }]}
-      />
+        style={[StyleSheet.absoluteFill, { borderRadius, overflow: "hidden" }]}
+      >
+        <GlassView
+          pointerEvents="none"
+          glassEffectStyle={
+            variant === "pill" || variant === "input" ? "clear" : "regular"
+          }
+          colorScheme={resolvedScheme}
+          tintColor={tintColor}
+          style={[StyleSheet.absoluteFill, { borderRadius }]}
+        />
+        {isDock ? (
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                backgroundColor:
+                  resolvedScheme === "dark"
+                    ? "rgba(14, 14, 18, 0.72)"
+                    : "rgba(252, 252, 254, 0.78)",
+              },
+            ]}
+          />
+        ) : null}
+      </View>
     );
   }
 
@@ -263,15 +279,15 @@ export function GlassEffectLayer({
   const veilColor =
     resolvedScheme === "dark"
       ? isDock
-        ? "rgba(14, 14, 18, 0.24)"
+        ? "rgba(14, 14, 18, 0.84)"
         : isDockOrElevated
-          ? "rgba(16, 16, 20, 0.42)"
-          : "rgba(255, 255, 255, 0.08)"
+          ? "rgba(18, 18, 22, 0.72)"
+          : "rgba(24, 24, 27, 0.44)"
       : isDock
-        ? "rgba(255, 255, 255, 0.28)"
+        ? "rgba(252, 252, 254, 0.88)"
         : isDockOrElevated
-          ? "rgba(255, 255, 255, 0.46)"
-          : "rgba(255, 255, 255, 0.38)";
+          ? "rgba(255, 255, 255, 0.78)"
+          : "rgba(255, 255, 255, 0.54)";
 
   return (
     <View
@@ -285,12 +301,12 @@ export function GlassEffectLayer({
         intensity={
           Platform.OS === "ios"
             ? isDock
-              ? 55
+              ? 86
               : isDockOrElevated
                 ? 76
                 : 45
             : isDock
-              ? 52
+              ? 82
               : isDockOrElevated
                 ? 70
                 : 40
@@ -409,9 +425,9 @@ export function getGlassSurfaceStyle(
     return {
       backgroundColor: solid.backgroundElement,
       borderColor: solid.border,
-      shadowColor: isDark ? "#000000" : "#0F172A",
+      shadowColor: isDark ? "#000000" : "#09090B",
       shadowOffset: { width: 0, height: 10 },
-      shadowOpacity: isDark ? 0.34 : 0.14,
+      shadowOpacity: isDark ? 0.34 : 0.12,
       shadowRadius: 24,
       elevation: 12,
     };
@@ -423,94 +439,100 @@ export function getGlassSurfaceStyle(
   > = {
     card: isDark
       ? {
-          bg: "rgba(255, 255, 255, 0.095)",
-          border: "rgba(255, 255, 255, 0.19)",
-          blur: 24,
-          saturate: 140,
+          bg: "rgba(24, 24, 27, 0.55)",
+          border: "rgba(255, 255, 255, 0.14)",
+          blur: 16,
+          saturate: 130,
         }
       : {
-          bg: "rgba(255, 255, 255, 0.56)",
-          border: "rgba(255, 255, 255, 0.84)",
-          blur: 24,
-          saturate: 160,
+          bg: "rgba(255, 255, 255, 0.65)",
+          border: "rgba(9, 9, 11, 0.08)",
+          blur: 16,
+          saturate: 140,
         },
     elevated: isDark
       ? {
-          bg: "rgba(22, 22, 28, 0.72)",
-          border: "rgba(255, 255, 255, 0.22)",
-          blur: 28,
-          saturate: 150,
+          bg: "rgba(24, 24, 27, 0.72)",
+          border: "rgba(255, 255, 255, 0.16)",
+          blur: 20,
+          saturate: 135,
         }
       : {
-          bg: "rgba(255, 255, 255, 0.76)",
-          border: "rgba(255, 255, 255, 0.92)",
-          blur: 26,
-          saturate: 165,
+          bg: "rgba(255, 255, 255, 0.78)",
+          border: "rgba(9, 9, 11, 0.10)",
+          blur: 20,
+          saturate: 145,
         },
     dock: isDark
       ? {
-          bg: "rgba(18, 18, 24, 0.50)",
-          border: "rgba(255, 255, 255, 0.20)",
-          blur: 28,
-          saturate: 160,
+          bg:
+            Platform.OS === "web"
+              ? "rgba(18, 18, 22, 0.78)"
+              : "rgba(14, 14, 18, 0.90)",
+          border: "rgba(255, 255, 255, 0.16)",
+          blur: 20,
+          saturate: 135,
         }
       : {
-          bg: "rgba(255, 255, 255, 0.52)",
-          border: "rgba(255, 255, 255, 0.86)",
-          blur: 28,
-          saturate: 175,
+          bg:
+            Platform.OS === "web"
+              ? "rgba(255, 255, 255, 0.82)"
+              : "rgba(252, 252, 254, 0.93)",
+          border: "rgba(9, 9, 11, 0.10)",
+          blur: 20,
+          saturate: 145,
         },
     header: isDark
       ? {
-          bg: "rgba(12, 12, 16, 0.68)",
-          border: "rgba(255, 255, 255, 0.15)",
-          blur: 24,
-          saturate: 145,
+          bg: "rgba(15, 15, 18, 0.62)",
+          border: "rgba(255, 255, 255, 0.12)",
+          blur: 16,
+          saturate: 130,
         }
       : {
-          bg: "rgba(235, 239, 246, 0.72)",
-          border: "rgba(15, 23, 42, 0.09)",
-          blur: 24,
-          saturate: 160,
+          bg: "rgba(244, 244, 245, 0.72)",
+          border: "rgba(9, 9, 11, 0.08)",
+          blur: 16,
+          saturate: 140,
         },
     modal: isDark
       ? {
-          bg: "rgba(14, 14, 18, 0.95)",
-          border: "rgba(255, 255, 255, 0.18)",
-          blur: 32,
-          saturate: 145,
+          bg: "rgba(18, 18, 20, 0.94)",
+          border: "rgba(255, 255, 255, 0.14)",
+          blur: 24,
+          saturate: 135,
         }
       : {
           bg: "rgba(255, 255, 255, 0.96)",
-          border: "rgba(17, 19, 24, 0.10)",
-          blur: 32,
+          border: "rgba(9, 9, 11, 0.08)",
+          blur: 24,
           saturate: 140,
         },
     pill: isDark
       ? {
-          bg: "rgba(255, 255, 255, 0.11)",
-          border: "rgba(255, 255, 255, 0.20)",
-          blur: 18,
-          saturate: 135,
+          bg: "rgba(24, 24, 27, 0.55)",
+          border: "rgba(255, 255, 255, 0.14)",
+          blur: 16,
+          saturate: 130,
         }
       : {
-          bg: "rgba(255, 255, 255, 0.62)",
-          border: "rgba(15, 23, 42, 0.10)",
-          blur: 18,
-          saturate: 155,
+          bg: "rgba(255, 255, 255, 0.65)",
+          border: "rgba(9, 9, 11, 0.08)",
+          blur: 16,
+          saturate: 140,
         },
     input: isDark
       ? {
-          bg: "rgba(255, 255, 255, 0.075)",
-          border: "rgba(255, 255, 255, 0.18)",
+          bg: "rgba(24, 24, 27, 0.50)",
+          border: "rgba(255, 255, 255, 0.14)",
           blur: 16,
-          saturate: 135,
+          saturate: 130,
         }
       : {
           bg: "rgba(255, 255, 255, 0.72)",
-          border: "rgba(15, 23, 42, 0.12)",
+          border: "rgba(9, 9, 11, 0.10)",
           blur: 16,
-          saturate: 150,
+          saturate: 140,
         },
   };
 
@@ -522,8 +544,8 @@ export function getGlassSurfaceStyle(
 
   if (Platform.OS === "web") {
     const innerGlow = isDark
-      ? "inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(255, 255, 255, 0.05)"
-      : "inset 0 1px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(15, 23, 42, 0.06)";
+      ? "inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 -1px 0 rgba(255, 255, 255, 0.04)"
+      : "inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -1px 0 rgba(9, 9, 11, 0.05)";
     const outerShadow =
       variant === "dock" || variant === "elevated"
         ? isDark

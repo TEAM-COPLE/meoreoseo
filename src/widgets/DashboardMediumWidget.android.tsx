@@ -10,28 +10,35 @@ import {
   size,
   width,
 } from '@expo/ui/jetpack-compose/modifiers';
-import { createWidget } from 'expo-widgets';
+import { createWidget, type WidgetEnvironment } from 'expo-widgets';
 
 import { INITIAL_DASHBOARD_WIDGET_PROPS, type DashboardWidgetProps } from './types';
 
 function DashboardMediumWidgetLayout(
-  props: DashboardWidgetProps
+  props: DashboardWidgetProps,
+  environment: WidgetEnvironment,
 ) {
   'widget';
 
-  const c = {
-    bg: '#0E0E11',
-    surface: '#1A1A20',
+  const fallback = {
+    bg: '#0A0A0BFF',
+    surface: '#18181DFF',
+    headerBg: '#00000000',
+    checkEmpty: '#FFFFFF33',
     text: '#FFFFFF',
-    textSecondary: '#8E8E9A',
-    tint: '#FFFFFF',
-    tintSoft: '#24242C',
-    onTint: '#0E0E11',
+    textSecondary: '#A1A1AA',
+    tint: '#F4F4F5',
+    tintSoft: '#27272EFF',
+    onTint: '#09090B',
     success: '#4ADE80',
-    warm: '#FBBF24',
-    danger: '#FF6B78',
-    dangerSoft: '#2B1418',
+    warm: '#FCD34D',
+    danger: '#FF7B89',
+    dangerSoft: '#3B151BFF',
   };
+  const c =
+    (props.useSystemTheme && environment?.colorScheme === 'light'
+      ? props.themeLight
+      : props.themeDark) ?? fallback;
 
   const firstTodo = props.todos.find((t) => !t.done) ?? props.todos[0] ?? null;
   const firstEvent = props.events[0] ?? null;
@@ -42,7 +49,7 @@ function DashboardMediumWidgetLayout(
         <Box contentAlignment="centerStart" modifiers={[fillMaxWidth()]}>
           <Button
             {...({ target: 'open:/' } as object)}
-            colors={{ containerColor: c.bg, contentColor: c.text }}
+            colors={{ containerColor: c.headerBg, contentColor: c.text }}
             contentPadding={{ start: 0, top: 0, end: 0, bottom: 0 }}>
             <Row verticalAlignment="center">
               <Box modifiers={[size(8, 8), background(c.tint), cornerRadius(99)]} />

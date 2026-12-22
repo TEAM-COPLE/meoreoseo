@@ -12,12 +12,14 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { NoteRichEditor } from '@/components/note-rich-editor';
+import { SubjectPickerRow } from '@/components/subject-tag';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { GlassBackdrop } from '@/components/ui/glass-surface';
 import { NoteSkeleton } from '@/components/ui/loading-animation';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useNote, type Note } from '@/hooks/use-notes';
+import { useStudySubjects } from '@/hooks/use-study';
 import { useTheme } from '@/hooks/use-theme';
 import { confirm } from '@/lib/format';
 import { createNoteAutosaver, type NoteDraft, type SaveStatus } from '@/lib/note-autosave';
@@ -47,14 +49,27 @@ function leave() {
  * 여기서는 메모를 불러오기만 하고, 실제 편집은 아래 NoteEditor 가 맡는다.
  */
 export default function NoteScreen() {
-  const { id, t } = useLocalSearchParams<{ id: string | string[]; t?: string }>();
+  const { id, t, subjectId } = useLocalSearchParams<{
+    id: string | string[];
+    t?: string;
+    subjectId?: string | string[];
+  }>();
   const rawId = Array.isArray(id) ? id[0] : id;
+  const initialSubjectId = (Array.isArray(subjectId) ? subjectId[0] : subjectId) || null;
   const isPreview = !rawId || rawId.startsWith('preview-');
   const isNew = rawId === 'new';
   const note = useNote(isNew || isPreview ? null : rawId);
 
   if (isPreview) return <Redirect href="/notes" />;
-  if (isNew) return <NoteEditor key={`new-${t ?? ''}`} initial={null} />;
+  if (isNew) {
+    return (
+      <NoteEditor
+        key={`new-${t ?? ''}-${initialSubjectId ?? ''}`}
+        initial={null}
+        defaultSubjectId={initialSubjectId}
+      />
+    );
+  }
 
   if (note.isPending) {
     return <NoteSkeleton />;
@@ -77,17 +92,28 @@ export default function NoteScreen() {
   return <NoteEditor key={note.data.id} initial={note.data} />;
 }
 
-function NoteEditor({ initial }: { initial: Note | null }) {
+function NoteEditor({
+  initial,
+  defaultSubjectId = null,
+}: {
+  initial: Note | null;
+  defaultSubjectId?: string | null;
+}) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const subjects = useStudySubjects();
 
   const [title, setTitle] = useState(initial?.title ?? '');
   const [body, setBody] = useState(initial?.body ?? '');
   const [pinned, setPinned] = useState(initial?.pinned ?? false);
+  const [subjectId, setSubjectId] = useState<string | null>(
+    initial?.subject_id ?? defaultSubjectId,
+  );
   const draftRef = useRef<NoteDraft>({
     title: initial?.title ?? '',
     body: initial?.body ?? '',
     pinned: initial?.pinned ?? false,
+    subject_id: initial?.subject_id ?? defaultSubjectId,
   });
   const [status, setStatus] = useState<SaveStatus>(initial ? 'saved' : 'idle');
   const [deleting, setDeleting] = useState(false);
@@ -98,7 +124,14 @@ function NoteEditor({ initial }: { initial: Note | null }) {
     createNoteAutosaver(
       initial?.id ?? null,
       setStatus,
-      initial ? { title: initial.title, body: initial.body, pinned: initial.pinned } : null,
+      initial
+        ? {
+            title: initial.title,
+            body: initial.body,
+            pinned: initial.pinned,
+            subject_id: initial.subject_id ?? null,
+          }
+        : null,
     ),
   );
 
@@ -122,6 +155,7 @@ function NoteEditor({ initial }: { initial: Note | null }) {
     if (next.title !== undefined) setTitle(next.title);
     if (next.body !== undefined) setBody(next.body);
     if (next.pinned !== undefined) setPinned(next.pinned);
+    if (next.subject_id !== undefined) setSubjectId(next.subject_id);
     saver.schedule(merged);
   }
 
@@ -229,6 +263,11 @@ function NoteEditor({ initial }: { initial: Note | null }) {
           placeholderTextColor={theme.textSecondary}
           maxLength={200}
           style={[styles.title, { color: theme.text }]}
+        />
+        <SubjectPickerRow
+          subjects={subjects.data ?? []}
+          value={subjectId}
+          onChange={(nextSubjectId) => change({ subject_id: nextSubjectId })}
         />
         <NoteRichEditor
           initialBody={initial?.body ?? ''}

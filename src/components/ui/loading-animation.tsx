@@ -20,7 +20,6 @@ import {
 import { MaxContentWidth, Radius, Spacing } from "@/constants/theme";
 import { useResponsive } from "@/hooks/use-responsive";
 import { useTheme, useThemeMode } from "@/hooks/use-theme";
-import { WEB_GRID_COLS } from "@/hooks/use-today-layout";
 import { useWeather, useWeatherCity } from "@/hooks/use-weather";
 
 const USE_NATIVE_DRIVER = Platform.OS !== "web";
@@ -1235,7 +1234,7 @@ const styles = StyleSheet.create({
     ...(Platform.OS === "web"
       ? ({
           display: "grid",
-          gridTemplateColumns: `repeat(${WEB_GRID_COLS}, minmax(0, 1fr))`,
+          gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
           gridAutoRows: "auto",
           gridAutoFlow: "dense",
           alignItems: "start",

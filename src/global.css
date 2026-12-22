@@ -21,6 +21,22 @@
 
 body {
   font-family: var(--font-display);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* 입력창·리치 텍스트 에디터는 텍스트 드래그/선택을 항상 허용한다. */
+input,
+textarea,
+select,
+[contenteditable='true'],
+[contenteditable=''],
+[contenteditable='plaintext-only'],
+[contenteditable='true'] *,
+[contenteditable=''] *,
+[contenteditable='plaintext-only'] * {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 /* 브라우저 기본 사각형 포커스 테두리 제거 (커스텀 입력창·검색바 디자인 유지) */
@@ -76,20 +92,43 @@ select:focus,
 @keyframes meoreoseo-page-enter {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(12px) scale(0.992);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
 }
 
 @keyframes meoreoseo-page-enter-glass {
   from {
-    opacity: 0.45;
+    opacity: 0.4;
   }
   to {
     opacity: 1;
+  }
+}
+
+/* 오늘 화면(StaggeredReveal)과 동일한 결의 웹 섹션 순차 등장 애니메이션 */
+@keyframes meoreoseo-stagger-enter {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes meoreoseo-stagger-enter-glass {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
@@ -101,5 +140,13 @@ select:focus,
   @keyframes meoreoseo-page-enter-glass {
     from { opacity: 1; }
     to { opacity: 1; }
+  }
+  @keyframes meoreoseo-stagger-enter {
+    from { opacity: 1; transform: none; }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes meoreoseo-stagger-enter-glass {
+    from { opacity: 1; transform: none; }
+    to { opacity: 1; transform: none; }
   }
 }

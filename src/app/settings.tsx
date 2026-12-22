@@ -23,7 +23,13 @@ import {
     type LucideIcon,
 } from "lucide-react-native";
 import { useState, type ReactNode } from "react";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import {
+    Platform,
+    Pressable,
+    StyleSheet,
+    View,
+    useWindowDimensions,
+} from "react-native";
 
 import { GoogleCalendarCard } from "@/components/google-calendar-card";
 import { NotificationSettingsCard } from "@/components/notification-settings-card";
@@ -39,7 +45,7 @@ import { GoogleIcon, KakaoIcon } from "@/components/ui/social-icons";
 import { VersionInfoCard } from "@/components/version-info-card";
 import { clearNativeWidgets } from "@/components/widget-sync";
 import { COPYRIGHT_TEXT } from "@/constants/legal";
-import { Colors, Radius, Spacing } from "@/constants/theme";
+import { Colors, Radius, Spacing, WebColors } from "@/constants/theme";
 import {
     cancelPendingHabitToggles,
     flushPendingHabitLogToggles,
@@ -59,6 +65,7 @@ import { exportAllDataAsJson } from "@/lib/data-export";
 import { confirm, errorMessage } from "@/lib/format";
 import { DEV_USER_ID, clearLocalDb } from "@/lib/local-db";
 import { cancelAllReminders } from "@/lib/notifications";
+import { PROFILE_ICONS, useProfileIcon } from "@/lib/profile-icon";
 import {
     clearPersistedQueryCache,
     queryClient,
@@ -67,7 +74,7 @@ import {
 import { signInWith, type SocialProvider } from "@/lib/social-auth";
 import { clearStudyPendingFor, stopStudy } from "@/lib/study-timer";
 import { supabase } from "@/lib/supabase";
-import { PROFILE_ICONS, useProfileIcon } from "@/lib/profile-icon";
+import { useWidgetSettings } from "@/hooks/use-widget-settings";
 import { CUSTOMIZABLE_TABS, useTabPreferences } from "@/lib/tab-preferences";
 
 const GOOGLE_COLORS = { background: "#FFFFFF", text: "#1F1F1F" };
@@ -114,10 +121,17 @@ function leave() {
  */
 export default function SettingsScreen() {
   const theme = useTheme();
+  const { width } = useWindowDimensions();
+  const isWideWeb = width >= 960;
   const { mode, resolvedScheme, setMode, design, setDesign } = useThemeMode();
   const { session, isDevMode } = useAuth();
   const { hiddenTabs, toggleTabVisible, resetTabs } = useTabPreferences();
-  const { iconId: profileIconId, Icon: ProfileIcon, setProfileIcon } = useProfileIcon();
+  const { settings: widgetSettings } = useWidgetSettings();
+  const {
+    iconId: profileIconId,
+    Icon: ProfileIcon,
+    setProfileIcon,
+  } = useProfileIcon();
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [socialBusy, setSocialBusy] = useState<SocialProvider | null>(null);
@@ -270,480 +284,592 @@ export default function SettingsScreen() {
   }
 
   return (
-    <Screen title="설정" onBack={leave} hideSettings>
-      <Section title="내 계정" icon={User}>
-        <Card>
-          <View style={styles.profile}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="프로필 아이콘 변경"
-              accessibilityState={{ expanded: iconPickerOpen }}
-              onPress={() => setIconPickerOpen((prev) => !prev)}
-              style={({ pressed }) => [
-                styles.avatar,
-                {
-                  backgroundColor: theme.tintSoft,
-                  borderColor: iconPickerOpen ? theme.tint : theme.border,
-                  opacity: pressed ? 0.78 : 1,
-                },
-              ]}
-            >
-              <ProfileIcon size={22} color={theme.tint} strokeWidth={2} />
-              <View
-                style={[
-                  styles.avatarEditBadge,
-                  {
-                    backgroundColor: theme.backgroundElement,
-                    borderColor: theme.border,
-                  },
-                ]}
-              >
-                <Pencil size={9} color={theme.textSecondary} strokeWidth={2.2} />
+    <Screen title="설정" wide={isWideWeb} onBack={leave} hideSettings>
+      <View style={isWideWeb ? styles.webColumns : styles.stackCol}>
+        <View style={isWideWeb ? styles.webCol : styles.stackCol}>
+          <Section title="내 계정" icon={User}>
+            <Card>
+              <View style={styles.profile}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="프로필 아이콘 변경"
+                  accessibilityState={{ expanded: iconPickerOpen }}
+                  onPress={() => setIconPickerOpen((prev) => !prev)}
+                  style={({ pressed }) => [
+                    styles.avatar,
+                    {
+                      backgroundColor: theme.tintSoft,
+                      borderColor: iconPickerOpen ? theme.tint : theme.border,
+                      opacity: pressed ? 0.78 : 1,
+                    },
+                  ]}
+                >
+                  <ProfileIcon size={22} color={theme.tint} strokeWidth={2} />
+                  <View
+                    style={[
+                      styles.avatarEditBadge,
+                      {
+                        backgroundColor: theme.backgroundElement,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  >
+                    <Pencil
+                      size={9}
+                      color={theme.textSecondary}
+                      strokeWidth={2.2}
+                    />
+                  </View>
+                </Pressable>
+                <View style={styles.profileText}>
+                  <ThemedText
+                    type="default"
+                    selectable
+                    numberOfLines={1}
+                    style={styles.email}
+                  >
+                    {isDevMode
+                      ? "오프라인 모드 (기기 내 저장)"
+                      : (email ?? "로그인된 계정")}
+                  </ThemedText>
+                  {isDevMode ? (
+                    <ThemedText type="small" themeColor="textSecondary">
+                      DB에 저장하지 않고 이 기기에만 저장 중
+                    </ThemedText>
+                  ) : providerLabel ? (
+                    <ThemedText type="small" themeColor="textSecondary">
+                      {`${providerLabel}로 로그인함`}
+                    </ThemedText>
+                  ) : null}
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    iconPickerOpen ? "아이콘 선택 닫기" : "아이콘 변경"
+                  }
+                  onPress={() => setIconPickerOpen((prev) => !prev)}
+                  style={({ pressed }) => [
+                    styles.avatarChangeBtn,
+                    {
+                      backgroundColor: iconPickerOpen
+                        ? theme.tintSoft
+                        : theme.backgroundSelected,
+                      borderColor: iconPickerOpen ? theme.tint : theme.border,
+                      opacity: pressed ? 0.75 : 1,
+                    },
+                  ]}
+                >
+                  <ThemedText
+                    type="small"
+                    themeColor={iconPickerOpen ? "tint" : "textSecondary"}
+                  >
+                    {iconPickerOpen ? "닫기" : "아이콘"}
+                  </ThemedText>
+                </Pressable>
               </View>
-            </Pressable>
-            <View style={styles.profileText}>
-              <ThemedText type="default" numberOfLines={1} style={styles.email}>
+              {iconPickerOpen ? (
+                <View
+                  style={[
+                    styles.iconPickerPanel,
+                    {
+                      backgroundColor: theme.backgroundSelected,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                >
+                  <ThemedText type="small" themeColor="textSecondary">
+                    프로필 아이콘 선택
+                  </ThemedText>
+                  <View style={styles.iconGrid}>
+                    {PROFILE_ICONS.map(({ id, label, Icon }) => {
+                      const selected = id === profileIconId;
+                      return (
+                        <Pressable
+                          key={id}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${label} 아이콘 선택`}
+                          accessibilityState={{ selected }}
+                          onPress={() => {
+                            setProfileIcon(id);
+                            setIconPickerOpen(false);
+                          }}
+                          style={({ pressed }) => [
+                            styles.iconOption,
+                            {
+                              backgroundColor: selected
+                                ? theme.tint
+                                : theme.backgroundElement,
+                              borderColor: selected ? theme.tint : theme.border,
+                              opacity: pressed ? 0.78 : 1,
+                            },
+                          ]}
+                        >
+                          <Icon
+                            size={18}
+                            color={selected ? theme.onTint : theme.text}
+                            strokeWidth={selected ? 2.1 : 1.85}
+                          />
+                          <ThemedText
+                            type="small"
+                            numberOfLines={1}
+                            style={[
+                              styles.iconOptionLabel,
+                              {
+                                color: selected
+                                  ? theme.onTint
+                                  : theme.textSecondary,
+                              },
+                            ]}
+                          >
+                            {label}
+                          </ThemedText>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
+              <ThemedText type="small" themeColor="textSecondary">
                 {isDevMode
-                  ? "오프라인 모드 (기기 내 저장)"
-                  : (email ?? "로그인된 계정")}
+                  ? "할 일, 일정, 습관, 메모, 공부 기록이 서버 전송 없이 이 기기에만 저장됩니다. 소셜 로그인하면 기기 데이터를 계정에 자동으로 옮겨 저장해요."
+                  : "할 일, 일정, 습관, 메모, 공부 기록은 이 계정에 저장되어 웹과 휴대폰에서 함께 보여요."}
               </ThemedText>
-              {isDevMode ? (
-                <ThemedText type="small" themeColor="textSecondary">
-                  DB에 저장하지 않고 이 기기에만 저장 중
-                </ThemedText>
-              ) : providerLabel ? (
-                <ThemedText type="small" themeColor="textSecondary">
-                  {`${providerLabel}로 로그인함`}
+              {error ? (
+                <ThemedText type="small" themeColor="danger">
+                  {error}
                 </ThemedText>
               ) : null}
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={iconPickerOpen ? "아이콘 선택 닫기" : "아이콘 변경"}
-              onPress={() => setIconPickerOpen((prev) => !prev)}
-              style={({ pressed }) => [
-                styles.avatarChangeBtn,
-                {
-                  backgroundColor: iconPickerOpen ? theme.tintSoft : theme.backgroundSelected,
-                  borderColor: iconPickerOpen ? theme.tint : theme.border,
-                  opacity: pressed ? 0.75 : 1,
-                },
-              ]}
-            >
-              <ThemedText
-                type="small"
-                themeColor={iconPickerOpen ? "tint" : "textSecondary"}
-              >
-                {iconPickerOpen ? "닫기" : "아이콘"}
+              {isDevMode ? (
+                <>
+                  <Button
+                    label="Google 계정으로 로그인"
+                    icon={<GoogleIcon size={16} />}
+                    colors={GOOGLE_COLORS}
+                    style={[styles.outlined, { borderColor: theme.border }]}
+                    size="small"
+                    onPress={() => connectSocialFromOffline("google")}
+                    loading={socialBusy === "google"}
+                    disabled={busy || socialBusy !== null}
+                  />
+                  <Button
+                    label="카카오 계정으로 로그인"
+                    icon={(color) => <KakaoIcon size={16} color={color} />}
+                    colors={KAKAO_COLORS}
+                    size="small"
+                    onPress={() => connectSocialFromOffline("kakao")}
+                    loading={socialBusy === "kakao"}
+                    disabled={busy || socialBusy !== null}
+                  />
+                </>
+              ) : (
+                <Button
+                  label="오프라인 모드로 전환 (데이터 기기에 복사)"
+                  icon={(color) => (
+                    <WifiOff size={14} color={color} strokeWidth={2} />
+                  )}
+                  variant="secondary"
+                  size="small"
+                  onPress={handleSwitchToOffline}
+                  loading={offlineSwitchBusy}
+                  disabled={busy || offlineSwitchBusy}
+                />
+              )}
+              <Button
+                label={isDevMode ? "오프라인 모드 종료" : "로그아웃"}
+                icon={(color) => (
+                  <LogOut size={14} color={color} strokeWidth={2} />
+                )}
+                variant="secondary"
+                size="small"
+                onPress={signOut}
+                loading={busy}
+                disabled={offlineSwitchBusy || socialBusy !== null}
+              />
+              {isDevMode ? (
+                <Button
+                  label="기기 내 데이터 초기화"
+                  variant="danger"
+                  size="small"
+                  onPress={resetOfflineData}
+                  disabled={busy || socialBusy !== null}
+                />
+              ) : null}
+            </Card>
+          </Section>
+
+          <Section title="화면" icon={Palette}>
+            <Card>
+              <ThemedText type="default" style={styles.cardTitle}>
+                테마
               </ThemedText>
-            </Pressable>
-          </View>
-          {iconPickerOpen ? (
-            <View
-              style={[
-                styles.iconPickerPanel,
-                {
-                  backgroundColor: theme.backgroundSelected,
-                  borderColor: theme.border,
-                },
-              ]}
-            >
               <ThemedText type="small" themeColor="textSecondary">
-                프로필 아이콘 선택
+                {mode === "system"
+                  ? `기기 설정을 따라 지금은 ${resolvedScheme === "dark" ? "다크" : "라이트"} 모드예요.`
+                  : `${resolvedScheme === "dark" ? "다크" : "라이트"} 모드로 고정돼 있어요.`}
               </ThemedText>
-              <View style={styles.iconGrid}>
-                {PROFILE_ICONS.map(({ id, label, Icon }) => {
-                  const selected = id === profileIconId;
+              <Segmented
+                options={THEME_OPTIONS}
+                value={mode}
+                onChange={setMode}
+                singleLine
+              />
+            </Card>
+
+            <Card>
+              <View style={styles.tabHeaderRow}>
+                <View
+                  style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+                >
+                  <Sparkles
+                    size={15}
+                    color={theme.textSecondary}
+                    strokeWidth={2}
+                  />
+                  <ThemedText type="default" style={styles.cardTitle}>
+                    디자인 스타일
+                  </ThemedText>
+                </View>
+              </View>
+              <ThemedText type="small" themeColor="textSecondary">
+                {design === "glass"
+                  ? "다크·라이트 배경에 맞춰 프로스티드 유리 질감과 고대비 솔리드 포인트가 적용돼 있어요."
+                  : "깔끔한 단색 카드 스타일을 쓰고 있어요. 글래스모피즘으로 바꿀 수 있어요."}
+              </ThemedText>
+              <Segmented
+                options={DESIGN_OPTIONS}
+                value={design}
+                onChange={setDesign}
+                singleLine
+              />
+              <View style={styles.designPreviewRow}>
+                {(
+                  [
+                    { value: "default", label: "기본" },
+                    { value: "glass", label: "글래스모피즘" },
+                  ] as const
+                ).map((item) => {
+                  const selected = design === item.value;
+                  const isGlassPreview = item.value === "glass";
+                  const solidPalette =
+                    Platform.OS === "web"
+                      ? WebColors[resolvedScheme]
+                      : Colors[resolvedScheme];
                   return (
                     <Pressable
-                      key={id}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${label} 아이콘 선택`}
+                      key={item.value}
+                      accessibilityRole="radio"
                       accessibilityState={{ selected }}
-                      onPress={() => {
-                        setProfileIcon(id);
-                        setIconPickerOpen(false);
-                      }}
+                      onPress={() => setDesign(item.value)}
                       style={({ pressed }) => [
-                        styles.iconOption,
+                        styles.designPreviewTile,
                         {
-                          backgroundColor: selected
-                            ? theme.tint
-                            : theme.backgroundElement,
+                          backgroundColor: isGlassPreview
+                            ? "transparent"
+                            : solidPalette.background,
                           borderColor: selected ? theme.tint : theme.border,
-                          opacity: pressed ? 0.78 : 1,
+                          borderWidth: selected ? 1.5 : 1,
+                          opacity: pressed ? 0.8 : 1,
                         },
                       ]}
                     >
-                      <Icon
-                        size={18}
-                        color={selected ? theme.onTint : theme.text}
-                        strokeWidth={selected ? 2.1 : 1.85}
-                      />
-                      <ThemedText
-                        type="small"
-                        numberOfLines={1}
+                      {isGlassPreview ? (
+                        <GlassBackdrop schemeOverride={resolvedScheme} />
+                      ) : null}
+                      <View
                         style={[
-                          styles.iconOptionLabel,
-                          { color: selected ? theme.onTint : theme.textSecondary },
+                          styles.designPreviewMiniCard,
+                          isGlassPreview
+                            ? getGlassSurfaceStyle(resolvedScheme, "card")
+                            : {
+                                backgroundColor: solidPalette.backgroundElement,
+                                borderColor: solidPalette.border,
+                              },
                         ]}
                       >
-                        {label}
+                        <View style={styles.designPreviewMiniHeader}>
+                          <View
+                            style={[
+                              styles.designPreviewLinePrimary,
+                              {
+                                backgroundColor: isGlassPreview
+                                  ? resolvedScheme === "dark"
+                                    ? "#FFFFFF"
+                                    : "#111318"
+                                  : solidPalette.text,
+                              },
+                            ]}
+                          />
+                          {isGlassPreview ? (
+                            <View
+                              style={[
+                                styles.designPreviewAccentDot,
+                                {
+                                  backgroundColor:
+                                    resolvedScheme === "dark"
+                                      ? "rgba(255, 255, 255, 0.85)"
+                                      : "rgba(17, 19, 24, 0.78)",
+                                },
+                              ]}
+                            />
+                          ) : null}
+                        </View>
+                        <View
+                          style={[
+                            styles.designPreviewLineSecondary,
+                            {
+                              backgroundColor: isGlassPreview
+                                ? resolvedScheme === "dark"
+                                  ? "rgba(255, 255, 255, 0.45)"
+                                  : "rgba(99, 107, 122, 0.50)"
+                                : solidPalette.textSecondary,
+                            },
+                          ]}
+                        />
+                      </View>
+                      <View style={styles.designPreviewFooter}>
+                        <ThemedText
+                          type="smallBold"
+                          style={{
+                            color: selected ? theme.tint : theme.textSecondary,
+                          }}
+                        >
+                          {item.label}
+                        </ThemedText>
+                        {selected ? (
+                          <Check
+                            size={13}
+                            color={theme.tint}
+                            strokeWidth={2.5}
+                          />
+                        ) : null}
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </Card>
+
+            <Card>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="홈 화면 위젯 설정 열기"
+                onPress={() => router.push("/widget-settings")}
+                style={({ pressed }) => [
+                  styles.legalRow,
+                  { opacity: pressed ? 0.72 : 1 },
+                ]}
+              >
+                <View style={{ flex: 1, gap: 3 }}>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 6,
+                    }}
+                  >
+                    <Smartphone
+                      size={15}
+                      color={theme.textSecondary}
+                      strokeWidth={2}
+                    />
+                    <ThemedText type="default" style={styles.cardTitle}>
+                      홈 화면 위젯 디자인
+                    </ThemedText>
+                  </View>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    {`배경 ${
+                      widgetSettings.backgroundMode === "dark"
+                        ? "다크"
+                        : widgetSettings.backgroundMode === "light"
+                          ? "라이트"
+                          : widgetSettings.backgroundMode === "weather"
+                            ? "날씨"
+                            : "시스템"
+                    } · 투명도 ${widgetSettings.transparency}% · 글자 ${
+                      widgetSettings.textColorMode === "white"
+                        ? "흰색"
+                        : widgetSettings.textColorMode === "black"
+                          ? "검은색"
+                          : "자동"
+                    }`}
+                  </ThemedText>
+                </View>
+                <ChevronRight
+                  size={16}
+                  color={theme.textSecondary}
+                  strokeWidth={2}
+                />
+              </Pressable>
+            </Card>
+
+            <Card>
+              <View style={styles.tabHeaderRow}>
+                <View
+                  style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+                >
+                  <LayoutGrid
+                    size={15}
+                    color={theme.textSecondary}
+                    strokeWidth={2}
+                  />
+                  <ThemedText type="default" style={styles.cardTitle}>
+                    탭 표시 설정
+                  </ThemedText>
+                </View>
+                {hiddenTabs.size > 0 ? (
+                  <Button
+                    label="전체 켜기"
+                    variant="secondary"
+                    size="small"
+                    onPress={resetTabs}
+                  />
+                ) : null}
+              </View>
+              <ThemedText type="small" themeColor="textSecondary">
+                자주 쓰는 탭만 하단·상단 메뉴에 남길 수 있어요. (오늘 탭은 항상
+                표시)
+              </ThemedText>
+              <View style={styles.tabChipRow}>
+                {CUSTOMIZABLE_TABS.map((item) => {
+                  const visible = !hiddenTabs.has(item.path);
+                  return (
+                    <Pressable
+                      key={item.path}
+                      accessibilityRole="switch"
+                      accessibilityState={{ checked: visible }}
+                      onPress={() => toggleTabVisible(item.path)}
+                      style={({ pressed }) => [
+                        styles.tabChip,
+                        {
+                          backgroundColor: visible
+                            ? theme.tint
+                            : theme.backgroundElement,
+                          borderColor: visible ? theme.tint : theme.border,
+                          opacity: pressed ? 0.72 : 1,
+                        },
+                      ]}
+                    >
+                      {visible ? (
+                        <Check
+                          size={13}
+                          color={theme.onTint}
+                          strokeWidth={2.4}
+                        />
+                      ) : null}
+                      <ThemedText
+                        type="smallBold"
+                        numberOfLines={1}
+                        style={{
+                          color: visible ? theme.onTint : theme.textSecondary,
+                        }}
+                      >
+                        {item.label}
                       </ThemedText>
                     </Pressable>
                   );
                 })}
               </View>
-            </View>
-          ) : null}
-          <ThemedText type="small" themeColor="textSecondary">
-            {isDevMode
-              ? "할 일, 일정, 습관, 메모, 공부 기록이 서버 전송 없이 이 기기에만 저장됩니다. 소셜 로그인하면 기기 데이터를 계정에 자동으로 옮겨 저장해요."
-              : "할 일, 일정, 습관, 메모, 공부 기록은 이 계정에 저장되어 웹과 휴대폰에서 함께 보여요."}
-          </ThemedText>
-          {error ? (
-            <ThemedText type="small" themeColor="danger">
-              {error}
-            </ThemedText>
-          ) : null}
-          {isDevMode ? (
-            <>
-              <Button
-                label="Google 계정으로 로그인"
-                icon={<GoogleIcon size={16} />}
-                colors={GOOGLE_COLORS}
-                style={[styles.outlined, { borderColor: theme.border }]}
-                size="small"
-                onPress={() => connectSocialFromOffline("google")}
-                loading={socialBusy === "google"}
-                disabled={busy || socialBusy !== null}
-              />
-              <Button
-                label="카카오 계정으로 로그인"
-                icon={(color) => <KakaoIcon size={16} color={color} />}
-                colors={KAKAO_COLORS}
-                size="small"
-                onPress={() => connectSocialFromOffline("kakao")}
-                loading={socialBusy === "kakao"}
-                disabled={busy || socialBusy !== null}
-              />
-            </>
-          ) : (
-            <Button
-              label="오프라인 모드로 전환 (데이터 기기에 복사)"
-              icon={(color) => (
-                <WifiOff size={14} color={color} strokeWidth={2} />
-              )}
-              variant="secondary"
-              size="small"
-              onPress={handleSwitchToOffline}
-              loading={offlineSwitchBusy}
-              disabled={busy || offlineSwitchBusy}
-            />
-          )}
-          <Button
-            label={isDevMode ? "오프라인 모드 종료" : "로그아웃"}
-            icon={(color) => <LogOut size={14} color={color} strokeWidth={2} />}
-            variant="secondary"
-            size="small"
-            onPress={signOut}
-            loading={busy}
-            disabled={offlineSwitchBusy || socialBusy !== null}
-          />
-          {isDevMode ? (
-            <Button
-              label="기기 내 데이터 초기화"
-              variant="danger"
-              size="small"
-              onPress={resetOfflineData}
-              disabled={busy || socialBusy !== null}
-            />
-          ) : null}
-        </Card>
-      </Section>
+            </Card>
+          </Section>
+        </View>
 
-      <Section title="화면" icon={Palette}>
-        <Card>
-          <ThemedText type="default" style={styles.cardTitle}>
-            테마
-          </ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            {mode === "system"
-              ? `기기 설정을 따라 지금은 ${resolvedScheme === "dark" ? "다크" : "라이트"} 모드예요.`
-              : `${resolvedScheme === "dark" ? "다크" : "라이트"} 모드로 고정돼 있어요.`}
-          </ThemedText>
-          <Segmented
-            options={THEME_OPTIONS}
-            value={mode}
-            onChange={setMode}
-            singleLine
-          />
-        </Card>
+        <View style={isWideWeb ? styles.webCol : styles.stackCol}>
+          <Section title="연동" icon={Link2}>
+            <GoogleCalendarCard />
+          </Section>
 
-        <Card>
-          <View style={styles.tabHeaderRow}>
-            <View
-              style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
-            >
-              <Sparkles
-                size={15}
-                color={theme.textSecondary}
-                strokeWidth={2}
-              />
-              <ThemedText type="default" style={styles.cardTitle}>
-                디자인 스타일
+          <Section title="데이터 백업" icon={Download}>
+            <Card>
+              <ThemedText type="small" themeColor="textSecondary">
+                할 일·메모·습관·루틴·공부 기록을 파일로 내려받거나 공유할 수
+                있어요.
               </ThemedText>
-            </View>
-          </View>
-          <ThemedText type="small" themeColor="textSecondary">
-            {design === "glass"
-              ? "다크·라이트 배경에 맞춰 프로스티드 유리 질감과 고대비 솔리드 포인트가 적용돼 있어요."
-              : "깔끔한 단색 카드 스타일을 쓰고 있어요. 글래스모피즘으로 바꿀 수 있어요."}
-          </ThemedText>
-          <Segmented
-            options={DESIGN_OPTIONS}
-            value={design}
-            onChange={setDesign}
-            singleLine
-          />
-          <View style={styles.designPreviewRow}>
-            {(
-              [
-                { value: "default", label: "기본" },
-                { value: "glass", label: "글래스모피즘" },
-              ] as const
-            ).map((item) => {
-              const selected = design === item.value;
-              const isGlassPreview = item.value === "glass";
-              const solidPalette = Colors[resolvedScheme];
-              return (
-                <Pressable
-                  key={item.value}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected }}
-                  onPress={() => setDesign(item.value)}
-                  style={({ pressed }) => [
-                    styles.designPreviewTile,
-                    {
-                      backgroundColor: isGlassPreview
-                        ? "transparent"
-                        : solidPalette.background,
-                      borderColor: selected ? theme.tint : theme.border,
-                      borderWidth: selected ? 1.5 : 1,
-                      opacity: pressed ? 0.8 : 1,
-                    },
-                  ]}
-                >
-                  {isGlassPreview ? (
-                    <GlassBackdrop schemeOverride={resolvedScheme} />
-                  ) : null}
-                  <View
-                    style={[
-                      styles.designPreviewMiniCard,
-                      isGlassPreview
-                        ? getGlassSurfaceStyle(resolvedScheme, "card")
-                        : {
-                            backgroundColor: solidPalette.backgroundElement,
-                            borderColor: solidPalette.border,
-                          },
-                    ]}
-                  >
-                    <View style={styles.designPreviewMiniHeader}>
-                      <View
-                        style={[
-                          styles.designPreviewLinePrimary,
-                          {
-                            backgroundColor: isGlassPreview
-                              ? resolvedScheme === "dark"
-                                ? "#FFFFFF"
-                                : "#111318"
-                              : solidPalette.text,
-                          },
-                        ]}
-                      />
-                      {isGlassPreview ? (
-                        <View
-                          style={[
-                            styles.designPreviewAccentDot,
-                            {
-                              backgroundColor:
-                                resolvedScheme === "dark"
-                                  ? "rgba(255, 255, 255, 0.85)"
-                                  : "rgba(17, 19, 24, 0.78)",
-                            },
-                          ]}
-                        />
-                      ) : null}
-                    </View>
-                    <View
-                      style={[
-                        styles.designPreviewLineSecondary,
-                        {
-                          backgroundColor: isGlassPreview
-                            ? resolvedScheme === "dark"
-                              ? "rgba(255, 255, 255, 0.45)"
-                              : "rgba(99, 107, 122, 0.50)"
-                            : solidPalette.textSecondary,
-                        },
-                      ]}
-                    />
-                  </View>
-                  <View style={styles.designPreviewFooter}>
-                    <ThemedText
-                      type="smallBold"
-                      style={{
-                        color: selected ? theme.tint : theme.textSecondary,
-                      }}
-                    >
-                      {item.label}
-                    </ThemedText>
-                    {selected ? (
-                      <Check size={13} color={theme.tint} strokeWidth={2.5} />
-                    ) : null}
-                  </View>
-                </Pressable>
-              );
-            })}
-          </View>
-        </Card>
+              <View style={styles.exportRow}>
+                <Button
+                  label="전체 JSON 백업"
+                  variant="secondary"
+                  size="small"
+                  loading={exportBusy}
+                  disabled={exportBusy}
+                  onPress={handleExportJson}
+                />
+              </View>
+              {exportNotice ? (
+                <ThemedText type="small" themeColor="tint">
+                  {exportNotice}
+                </ThemedText>
+              ) : null}
+            </Card>
+          </Section>
 
-        <Card>
-          <View style={styles.tabHeaderRow}>
-            <View
-              style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
-            >
-              <LayoutGrid
-                size={15}
-                color={theme.textSecondary}
-                strokeWidth={2}
-              />
-              <ThemedText type="default" style={styles.cardTitle}>
-                탭 표시 설정
-              </ThemedText>
-            </View>
-            {hiddenTabs.size > 0 ? (
-              <Button
-                label="전체 켜기"
-                variant="secondary"
-                size="small"
-                onPress={resetTabs}
-              />
-            ) : null}
-          </View>
-          <ThemedText type="small" themeColor="textSecondary">
-            자주 쓰는 탭만 하단·상단 메뉴에 남길 수 있어요. (오늘 탭은 항상
-            표시)
-          </ThemedText>
-          <View style={styles.tabChipRow}>
-            {CUSTOMIZABLE_TABS.map((item) => {
-              const visible = !hiddenTabs.has(item.path);
-              return (
-                <Pressable
-                  key={item.path}
-                  accessibilityRole="switch"
-                  accessibilityState={{ checked: visible }}
-                  onPress={() => toggleTabVisible(item.path)}
-                  style={({ pressed }) => [
-                    styles.tabChip,
-                    {
-                      backgroundColor: visible
-                        ? theme.tint
-                        : theme.backgroundElement,
-                      borderColor: visible ? theme.tint : theme.border,
-                      opacity: pressed ? 0.72 : 1,
-                    },
-                  ]}
-                >
-                  {visible ? (
-                    <Check size={13} color={theme.onTint} strokeWidth={2.4} />
-                  ) : null}
-                  <ThemedText
-                    type="smallBold"
-                    numberOfLines={1}
-                    style={{
-                      color: visible ? theme.onTint : theme.textSecondary,
-                    }}
-                  >
-                    {item.label}
-                  </ThemedText>
-                </Pressable>
-              );
-            })}
-          </View>
-        </Card>
-      </Section>
-
-      <Section title="데이터 백업" icon={Download}>
-        <Card>
-          <ThemedText type="small" themeColor="textSecondary">
-            할 일·메모·습관·루틴·공부 기록을 파일로 내려받거나 공유할 수 있어요.
-          </ThemedText>
-          <View style={styles.exportRow}>
-            <Button
-              label="전체 JSON 백업"
-              variant="secondary"
-              size="small"
-              loading={exportBusy}
-              disabled={exportBusy}
-              onPress={handleExportJson}
-            />
-          </View>
-          {exportNotice ? (
-            <ThemedText type="small" themeColor="tint">
-              {exportNotice}
-            </ThemedText>
+          {Platform.OS !== "web" ? (
+            <Section title="알림" icon={Bell}>
+              <NotificationSettingsCard />
+            </Section>
           ) : null}
-        </Card>
-      </Section>
 
-      {Platform.OS !== "web" ? (
-        <Section title="알림" icon={Bell}>
-          <NotificationSettingsCard />
-        </Section>
-      ) : null}
+          <Section title="앱 정보" icon={Info}>
+            <VersionInfoCard />
+            <Card>
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel="개인정보처리방침"
+                onPress={() => router.push("/privacy")}
+                style={({ pressed }) => [
+                  styles.legalRow,
+                  { opacity: pressed ? 0.65 : 1 },
+                ]}
+              >
+                <Shield
+                  size={16}
+                  color={theme.textSecondary}
+                  strokeWidth={1.9}
+                />
+                <ThemedText type="small" style={styles.legalRowLabel}>
+                  개인정보처리방침
+                </ThemedText>
+                <ChevronRight
+                  size={15}
+                  color={theme.textSecondary}
+                  strokeWidth={2}
+                />
+              </Pressable>
+              <View
+                style={[styles.legalDivider, { backgroundColor: theme.border }]}
+              />
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel="서비스 이용약관"
+                onPress={() => router.push("/terms")}
+                style={({ pressed }) => [
+                  styles.legalRow,
+                  { opacity: pressed ? 0.65 : 1 },
+                ]}
+              >
+                <FileText
+                  size={16}
+                  color={theme.textSecondary}
+                  strokeWidth={1.9}
+                />
+                <ThemedText type="small" style={styles.legalRowLabel}>
+                  서비스 이용약관
+                </ThemedText>
+                <ChevronRight
+                  size={15}
+                  color={theme.textSecondary}
+                  strokeWidth={2}
+                />
+              </Pressable>
+            </Card>
+          </Section>
+        </View>
+      </View>
 
-      <Section title="연동" icon={Link2}>
-        <GoogleCalendarCard />
-      </Section>
-
-      <Section title="앱 정보" icon={Info}>
-        <VersionInfoCard />
-        <Card>
-          <Pressable
-            accessibilityRole="link"
-            accessibilityLabel="개인정보처리방침"
-            onPress={() => router.push("/privacy")}
-            style={({ pressed }) => [
-              styles.legalRow,
-              { opacity: pressed ? 0.65 : 1 },
-            ]}
-          >
-            <Shield size={16} color={theme.textSecondary} strokeWidth={1.9} />
-            <ThemedText type="small" style={styles.legalRowLabel}>
-              개인정보처리방침
-            </ThemedText>
-            <ChevronRight size={15} color={theme.textSecondary} strokeWidth={2} />
-          </Pressable>
-          <View style={[styles.legalDivider, { backgroundColor: theme.border }]} />
-          <Pressable
-            accessibilityRole="link"
-            accessibilityLabel="서비스 이용약관"
-            onPress={() => router.push("/terms")}
-            style={({ pressed }) => [
-              styles.legalRow,
-              { opacity: pressed ? 0.65 : 1 },
-            ]}
-          >
-            <FileText size={16} color={theme.textSecondary} strokeWidth={1.9} />
-            <ThemedText type="small" style={styles.legalRowLabel}>
-              서비스 이용약관
-            </ThemedText>
-            <ChevronRight size={15} color={theme.textSecondary} strokeWidth={2} />
-          </Pressable>
-        </Card>
-      </Section>
-
-      <ThemedText type="small" themeColor="textSecondary" style={styles.copyright}>
+      <ThemedText
+        type="small"
+        themeColor="textSecondary"
+        style={styles.copyright}
+      >
         {COPYRIGHT_TEXT}
       </ThemedText>
     </Screen>
@@ -777,6 +903,19 @@ function Section({
 }
 
 const styles = StyleSheet.create({
+  stackCol: {
+    gap: Spacing.three,
+  },
+  webColumns: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: Spacing.four,
+  },
+  webCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: Spacing.three,
+  },
   section: {
     gap: Spacing.two,
   },
@@ -817,7 +956,7 @@ const styles = StyleSheet.create({
   avatarChangeBtn: {
     paddingHorizontal: Spacing.two + 2,
     paddingVertical: 6,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     borderWidth: 1,
   },
   iconPickerPanel: {
@@ -872,7 +1011,7 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 6,
     paddingVertical: 7,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     borderWidth: 1,
   },
   exportRow: {

@@ -1,7 +1,14 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { Bell, BellOff, Plus, Sun } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import {
+  Platform,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type ViewStyle,
+} from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
@@ -57,6 +64,8 @@ function leave() {
 export default function RoutinesScreen() {
   const { add, editId } = useLocalSearchParams<{ add?: string; editId?: string }>();
   const theme = useTheme();
+  const { width } = useWindowDimensions();
+  const isWideWeb = width >= 960;
   const routines = useRoutines();
   const logs = useRoutineLogs();
   const toggle = useToggleRoutineLog();
@@ -116,9 +125,22 @@ export default function RoutinesScreen() {
         : '루틴 시각마다 휴대폰으로 알려 드려요. 앱을 가끔 열어 주면 다음 7일 치 알림이 채워져요.';
   const notifyOff = notificationsSupported && (!settings?.enabled || !settings.routines);
 
+  const todayRoutineStats = useMemo(() => {
+    const total = todayIds.size;
+    let doneCount = 0;
+    if (logs.data) {
+      for (const id of todayIds) {
+        if (logs.data.get(id)?.has(today)) doneCount += 1;
+      }
+    }
+    const rate = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+    return { total, doneCount, rate };
+  }, [todayIds, logs.data, today]);
+
   return (
     <Screen
       title="하루 루틴"
+      wide={isWideWeb}
       onBack={leave}
       onRefresh={() => Promise.all([routines.refetch(), logs.refetch()])}
       action={
@@ -140,138 +162,172 @@ export default function RoutinesScreen() {
         }}
       />
 
-      {notificationsSupported ? (
-        <View style={[styles.hint, { backgroundColor: theme.tintSoft }]}>
-          <ThemedText type="small" themeColor="tint" style={styles.hintText}>
-            {notifyHint}
-          </ThemedText>
-          {notifyOff ? (
-            <Button
-              label="설정 열기"
-              variant="secondary"
-              size="small"
-              onPress={() => router.push('/settings')}
-            />
-          ) : null}
-        </View>
-      ) : null}
-
-      <ListStatus
-        loading={routines.isPending || logs.isPending}
-        error={routines.error ?? logs.error}
-        empty={items.length === 0}
-        emptyText={'아직 루틴이 없어요. "+ 추가"를 눌러 시간별로 할 일을 정해 보세요.'}
-        onRetry={() => {
-          routines.refetch();
-          logs.refetch();
-        }}
-      />
-
-      {routines.data && items.length === 0 ? (
-        <Card>
-          <ThemedText type="smallBold">예시로 시작해 볼까요?</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            {SAMPLE_ROUTINES.map((s) => `${s.time_of_day.slice(0, 5)} ${s.title}`).join(' · ')}
-          </ThemedText>
-          <View style={styles.sampleRow}>
-            <Button
-              label="예시 루틴 넣기"
-              size="small"
-              loading={addMany.isPending}
-              onPress={addSamples}
-            />
+      <View style={isWideWeb ? styles.webSplit : styles.stackCol}>
+        {isWideWeb || items.length > 0 ? (
+          <View style={isWideWeb ? styles.webSide : undefined}>
+            <Card>
+              <View style={styles.summaryHeader}>
+                <ThemedText type="smallBold">오늘 루틴 달성률</ThemedText>
+                <ThemedText type="smallBold" themeColor="tint">
+                  {todayRoutineStats.rate}%
+                </ThemedText>
+              </View>
+              <ThemedText type="default" style={styles.bigMetric}>
+                {todayRoutineStats.doneCount} / {todayRoutineStats.total} 완료
+              </ThemedText>
+              <View style={[styles.rateTrack, { backgroundColor: theme.backgroundSelected }]}>
+                <View
+                  style={[
+                    styles.rateFill,
+                    {
+                      backgroundColor: theme.tint,
+                      width: `${todayRoutineStats.rate}%`,
+                    },
+                  ]}
+                />
+              </View>
+              <ThemedText type="small" themeColor="textSecondary">
+                전체 루틴 {items.length}개 중 오늘 예정 {todayRoutineStats.total}개
+              </ThemedText>
+            </Card>
           </View>
-          {sampleError ? (
+        ) : null}
+
+        <View style={isWideWeb ? styles.webMain : styles.stackCol}>
+          {notificationsSupported ? (
+            <View style={[styles.hint, { backgroundColor: theme.tintSoft }]}>
+              <ThemedText type="small" themeColor="tint" style={styles.hintText}>
+                {notifyHint}
+              </ThemedText>
+              {notifyOff ? (
+                <Button
+                  label="설정 열기"
+                  variant="secondary"
+                  size="small"
+                  onPress={() => router.push('/settings')}
+                />
+              ) : null}
+            </View>
+          ) : null}
+
+          <ListStatus
+            loading={routines.isPending || logs.isPending}
+            error={routines.error ?? logs.error}
+            empty={items.length === 0}
+            emptyText={'아직 루틴이 없어요. "+ 추가"를 눌러 시간별로 할 일을 정해 보세요.'}
+            onRetry={() => {
+              routines.refetch();
+              logs.refetch();
+            }}
+          />
+
+          {routines.data && items.length === 0 ? (
+            <Card>
+              <ThemedText type="smallBold">예시로 시작해 볼까요?</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                {SAMPLE_ROUTINES.map((s) => `${s.time_of_day.slice(0, 5)} ${s.title}`).join(' · ')}
+              </ThemedText>
+              <View style={styles.sampleRow}>
+                <Button
+                  label="예시 루틴 넣기"
+                  size="small"
+                  loading={addMany.isPending}
+                  onPress={addSamples}
+                />
+              </View>
+              {sampleError ? (
+                <ThemedText type="small" themeColor="danger">
+                  {sampleError}
+                </ThemedText>
+              ) : null}
+            </Card>
+          ) : null}
+
+          {logs.data
+            ? items.map((routine) => {
+                const forToday = todayIds.has(routine.id);
+                const done = logs.data.get(routine.id)?.has(today) ?? false;
+                return (
+                  <Card key={routine.id}>
+                    <View style={styles.row}>
+                      {forToday ? (
+                        <Checkbox
+                          checked={done}
+                          label={`${routine.title} 오늘 완료 표시`}
+                          onPress={() =>
+                            toggle.mutate({ routineId: routine.id, date: today, done })
+                          }
+                        />
+                      ) : (
+                        <View style={styles.checkboxSpacer} />
+                      )}
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${routine.title} 수정`}
+                        onPress={() => setEditing(routine)}
+                        style={({ pressed }) => [styles.body, pressed && styles.pressed]}>
+                        <View style={styles.titleLine}>
+                          <ThemedText type="smallBold" themeColor="accentWarm" style={styles.time}>
+                            {routineTimeLabel(routine)}
+                          </ThemedText>
+                          <ThemedText
+                            type="default"
+                            themeColor={done ? 'textSecondary' : 'text'}
+                            style={[styles.title, done && styles.doneTitle]}
+                            numberOfLines={1}>
+                            {routine.title}
+                          </ThemedText>
+                        </View>
+                        <View style={styles.metaRow}>
+                          <ThemedText type="small" themeColor="textSecondary">
+                            {weekdaysLabel(routine.weekdays)}
+                          </ThemedText>
+                          {routine.kind === 'briefing' ? (
+                            <View style={styles.metaChip}>
+                              <ThemedText type="small" themeColor="textSecondary">
+                                ·
+                              </ThemedText>
+                              <Sun size={12} color={theme.textSecondary} strokeWidth={2} />
+                              <ThemedText type="small" themeColor="textSecondary">
+                                할 일·일정·날씨 요약
+                              </ThemedText>
+                            </View>
+                          ) : null}
+                          {notificationsSupported ? (
+                            <View style={styles.metaChip}>
+                              <ThemedText type="small" themeColor="textSecondary">
+                                ·
+                              </ThemedText>
+                              {routine.notify ? (
+                                <Bell size={12} color={theme.textSecondary} strokeWidth={2} />
+                              ) : (
+                                <BellOff size={12} color={theme.textSecondary} strokeWidth={2} />
+                              )}
+                              <ThemedText type="small" themeColor="textSecondary">
+                                {routine.notify ? '알림' : '알림 끔'}
+                              </ThemedText>
+                            </View>
+                          ) : null}
+                          {forToday ? null : (
+                            <ThemedText type="small" themeColor="textSecondary">
+                              · 오늘은 쉬는 날
+                            </ThemedText>
+                          )}
+                        </View>
+                      </Pressable>
+                    </View>
+                  </Card>
+                );
+              })
+            : null}
+
+          {toggle.error ? (
             <ThemedText type="small" themeColor="danger">
-              {sampleError}
+              기록하지 못했습니다. 다시 시도해 주세요.
             </ThemedText>
           ) : null}
-        </Card>
-      ) : null}
-
-      {logs.data
-        ? items.map((routine) => {
-            const forToday = todayIds.has(routine.id);
-            const done = logs.data.get(routine.id)?.has(today) ?? false;
-            return (
-              <Card key={routine.id}>
-                <View style={styles.row}>
-                  {forToday ? (
-                    <Checkbox
-                      checked={done}
-                      label={`${routine.title} 오늘 완료 표시`}
-                      onPress={() =>
-                        toggle.mutate({ routineId: routine.id, date: today, done })
-                      }
-                    />
-                  ) : (
-                    <View style={styles.checkboxSpacer} />
-                  )}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${routine.title} 수정`}
-                    onPress={() => setEditing(routine)}
-                    style={({ pressed }) => [styles.body, pressed && styles.pressed]}>
-                    <View style={styles.titleLine}>
-                      <ThemedText type="smallBold" themeColor="accentWarm" style={styles.time}>
-                        {routineTimeLabel(routine)}
-                      </ThemedText>
-                      <ThemedText
-                        type="default"
-                        themeColor={done ? 'textSecondary' : 'text'}
-                        style={[styles.title, done && styles.doneTitle]}
-                        numberOfLines={1}>
-                        {routine.title}
-                      </ThemedText>
-                    </View>
-                    <View style={styles.metaRow}>
-                      <ThemedText type="small" themeColor="textSecondary">
-                        {weekdaysLabel(routine.weekdays)}
-                      </ThemedText>
-                      {routine.kind === 'briefing' ? (
-                        <View style={styles.metaChip}>
-                          <ThemedText type="small" themeColor="textSecondary">
-                            ·
-                          </ThemedText>
-                          <Sun size={12} color={theme.textSecondary} strokeWidth={2} />
-                          <ThemedText type="small" themeColor="textSecondary">
-                            할 일·일정·날씨 요약
-                          </ThemedText>
-                        </View>
-                      ) : null}
-                      {notificationsSupported ? (
-                        <View style={styles.metaChip}>
-                          <ThemedText type="small" themeColor="textSecondary">
-                            ·
-                          </ThemedText>
-                          {routine.notify ? (
-                            <Bell size={12} color={theme.textSecondary} strokeWidth={2} />
-                          ) : (
-                            <BellOff size={12} color={theme.textSecondary} strokeWidth={2} />
-                          )}
-                          <ThemedText type="small" themeColor="textSecondary">
-                            {routine.notify ? '알림' : '알림 끔'}
-                          </ThemedText>
-                        </View>
-                      ) : null}
-                      {forToday ? null : (
-                        <ThemedText type="small" themeColor="textSecondary">
-                          · 오늘은 쉬는 날
-                        </ThemedText>
-                      )}
-                    </View>
-                  </Pressable>
-                </View>
-              </Card>
-            );
-          })
-        : null}
-
-      {toggle.error ? (
-        <ThemedText type="small" themeColor="danger">
-          기록하지 못했습니다. 다시 시도해 주세요.
-        </ThemedText>
-      ) : null}
+        </View>
+      </View>
 
       {activeEditing ? (
         <RoutineForm routine={activeEditing === 'new' ? null : activeEditing} onClose={closeForm} />
@@ -488,6 +544,43 @@ function RoutineForm({ routine, onClose }: { routine: Routine | null; onClose: (
 }
 
 const styles = StyleSheet.create({
+  stackCol: {
+    gap: Spacing.two,
+  },
+  webSplit: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.three,
+  },
+  webSide: {
+    width: 320,
+    gap: Spacing.three,
+    ...(Platform.OS === 'web' ? ({ position: 'sticky', top: 24 } as unknown as ViewStyle) : null),
+  },
+  webMain: {
+    flex: 1,
+    minWidth: 0,
+    gap: Spacing.two,
+  },
+  summaryHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  bigMetric: {
+    fontSize: 22,
+    lineHeight: 28,
+    fontWeight: '700',
+  },
+  rateTrack: {
+    height: 8,
+    borderRadius: Radius.full,
+    overflow: 'hidden',
+  },
+  rateFill: {
+    height: '100%',
+    borderRadius: Radius.full,
+  },
   hint: {
     borderRadius: Radius.medium,
     paddingHorizontal: Spacing.three,
@@ -546,7 +639,7 @@ const styles = StyleSheet.create({
   dayChip: {
     flex: 1,
     height: 36,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

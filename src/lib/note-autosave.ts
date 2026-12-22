@@ -8,7 +8,12 @@ import { supabase } from './supabase';
 type NoteRow = Tables<'notes'>;
 
 /** 메모장에서 고칠 수 있는 값들. */
-export type NoteDraft = { title: string; body: string; pinned: boolean };
+export type NoteDraft = {
+  title: string;
+  body: string;
+  pinned: boolean;
+  subject_id: string | null;
+};
 
 /**
  * idle: 저장할 내용 없음 / dirty: 고쳤지만 아직 저장 전 / saving: 저장 중
@@ -20,7 +25,7 @@ export type SaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
 const DELAY_MS = 1500;
 
 function draftSignature(draft: NoteDraft): string {
-  return JSON.stringify([draft.title, draft.body, draft.pinned]);
+  return JSON.stringify([draft.title, draft.body, draft.pinned, draft.subject_id]);
 }
 
 function sortNotes(items: NoteRow[]): NoteRow[] {
@@ -98,11 +103,30 @@ export function createNoteAutosaver(
         .eq('user_id', uid)
         .select('*')
         .single();
+      if (error && error.message.includes('subject_id')) {
+        const { subject_id: _ignored, ...fallbackDraft } = draft;
+        const retry = await supabase
+          .from('notes')
+          .update({ ...fallbackDraft, updated_at: new Date().toISOString() })
+          .eq('id', noteId)
+          .eq('user_id', uid)
+          .select('*')
+          .single();
+        if (retry.error || !retry.data) return null;
+        return { ...retry.data, subject_id: draft.subject_id };
+      }
       if (error || !data) return null;
       return data;
     }
 
     const { data, error } = await supabase.from('notes').insert(draft).select('*').single();
+    if (error && error.message.includes('subject_id')) {
+      const { subject_id: _ignored, ...fallbackDraft } = draft;
+      const retry = await supabase.from('notes').insert(fallbackDraft).select('*').single();
+      if (retry.error || !retry.data) return null;
+      noteId = retry.data.id;
+      return { ...retry.data, subject_id: draft.subject_id };
+    }
     if (error || !data) return null;
     noteId = data.id;
     return data;

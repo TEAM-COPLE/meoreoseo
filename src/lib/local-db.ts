@@ -611,20 +611,23 @@ type NoteRow = Tables<'notes'>;
 
 export async function localListNotes(): Promise<NoteRow[]> {
   const rows = await readTable<NoteRow>('notes');
-  return [...rows].sort((a, b) => {
-    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-    return cmpDesc(a.updated_at, b.updated_at);
-  });
+  return rows
+    .map((row) => ({ ...row, subject_id: row.subject_id ?? null }))
+    .sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      return cmpDesc(a.updated_at, b.updated_at);
+    });
 }
 
 export async function localGetNote(id: string): Promise<NoteRow | null> {
   const rows = await readTable<NoteRow>('notes');
-  return rows.find((row) => row.id === id) ?? null;
+  const found = rows.find((row) => row.id === id) ?? null;
+  return found ? { ...found, subject_id: found.subject_id ?? null } : null;
 }
 
 export async function localSaveNote(
   id: string | null,
-  draft: { title: string; body: string; pinned: boolean },
+  draft: { title: string; body: string; pinned: boolean; subject_id: string | null },
 ): Promise<NoteRow | null> {
   return withTableLock('notes', async () => {
     const rows = await readTable<NoteRow>('notes');
@@ -646,6 +649,7 @@ export async function localSaveNote(
       title: draft.title,
       body: draft.body,
       pinned: draft.pinned,
+      subject_id: draft.subject_id,
       created_at: now,
       updated_at: now,
     };
@@ -860,6 +864,15 @@ export async function localDeleteStudySubject(id: string): Promise<void> {
       await writeTable(
         'study_sessions',
         sessions.map((s) => (s.subject_id === id ? { ...s, subject_id: null } : s)),
+      );
+    }
+  });
+  await withTableLock('notes', async () => {
+    const notes = await readTable<NoteRow>('notes');
+    if (notes.some((n) => n.subject_id === id)) {
+      await writeTable(
+        'notes',
+        notes.map((n) => (n.subject_id === id ? { ...n, subject_id: null } : n)),
       );
     }
   });

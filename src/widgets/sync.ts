@@ -1,3 +1,4 @@
+import type { WeatherKind } from '@/components/weather-backdrop';
 import { timeLabel, type CalendarEvent } from '@/hooks/use-events';
 import { streakOf, type Habit } from '@/hooks/use-habits';
 import type { Note } from '@/hooks/use-notes';
@@ -16,36 +17,21 @@ import {
   type StudySession,
   type StudySubject,
 } from '@/lib/study';
+import { DAY_LABELS, formatMinutes, type TimetableStore } from '@/lib/timetable';
+import {
+  DEFAULT_WIDGET_DESIGN_SETTINGS,
+  resolveWidgetThemeProps,
+  type WidgetDesignSettings,
+} from '@/lib/widget-settings';
 
-import DashboardCompactLightWidget from './DashboardCompactLightWidget';
-import DashboardCompactWidget from './DashboardCompactWidget';
-import DashboardLightWidget from './DashboardLightWidget';
-import DashboardMediumLightWidget from './DashboardMediumLightWidget';
 import DashboardMediumWidget from './DashboardMediumWidget';
 import DashboardWidget from './DashboardWidget';
-import EventsCompactLightWidget from './EventsCompactLightWidget';
-import EventsCompactWidget from './EventsCompactWidget';
-import EventsLightWidget from './EventsLightWidget';
 import EventsWidget from './EventsWidget';
-import HabitsCompactLightWidget from './HabitsCompactLightWidget';
-import HabitsCompactWidget from './HabitsCompactWidget';
-import HabitsLightWidget from './HabitsLightWidget';
 import HabitsWidget from './HabitsWidget';
-import NotesCompactLightWidget from './NotesCompactLightWidget';
-import NotesCompactWidget from './NotesCompactWidget';
-import NotesLightWidget from './NotesLightWidget';
 import NotesWidget from './NotesWidget';
-import RoutinesCompactLightWidget from './RoutinesCompactLightWidget';
-import RoutinesCompactWidget from './RoutinesCompactWidget';
-import RoutinesLightWidget from './RoutinesLightWidget';
 import RoutinesWidget from './RoutinesWidget';
-import StudyCompactLightWidget from './StudyCompactLightWidget';
-import StudyCompactWidget from './StudyCompactWidget';
-import StudyLightWidget from './StudyLightWidget';
 import StudyWidget from './StudyWidget';
-import TodoCompactLightWidget from './TodoCompactLightWidget';
-import TodoCompactWidget from './TodoCompactWidget';
-import TodoLightWidget from './TodoLightWidget';
+import TimetableWidget from './TimetableWidget';
 import TodoWidget from './TodoWidget';
 import type {
   DashboardWidgetProps,
@@ -54,12 +40,17 @@ import type {
   NotesWidgetProps,
   RoutinesWidgetProps,
   StudyWidgetProps,
+  TimetableWidgetItem,
+  TimetableWidgetProps,
   TodoWidgetProps,
   WidgetColorScheme,
+  WidgetThemeProps,
 } from './types';
 
 export type WidgetSyncInput = {
   colorScheme: WidgetColorScheme;
+  widgetSettings?: WidgetDesignSettings;
+  weatherKind?: WeatherKind;
   routines?: Routine[];
   routineLogs?: Map<string, Set<string>>;
   todos?: Todo[];
@@ -70,6 +61,7 @@ export type WidgetSyncInput = {
   studySessions?: StudySession[];
   studySubjects?: StudySubject[];
   studyProfile?: StudyProfile | null;
+  timetable?: TimetableStore;
 };
 
 /** 이전 스냅샷과 동일한 위젯은 네이티브 브리지를 다시 호출하지 않도록 직렬화 값을 기억한다. */
@@ -80,6 +72,13 @@ function pushIfChanged<T>(name: string, props: T, updater: (p: T) => void): void
   if (lastSnapshotJson.get(name) === serialized) return;
   updater(props);
   lastSnapshotJson.set(name, serialized);
+}
+
+function resolveTheme(input: WidgetSyncInput): WidgetThemeProps {
+  return resolveWidgetThemeProps(
+    input.widgetSettings ?? DEFAULT_WIDGET_DESIGN_SETTINGS,
+    input.weatherKind ?? 'clear-day',
+  );
 }
 
 function shortDueLabel(dueDate: string | null, today: string): { label: string; isOverdue: boolean } {
@@ -117,6 +116,7 @@ export function buildTodoWidgetProps(input: WidgetSyncInput, today = todayISO())
   const visible = [...pending, ...completedToday].slice(0, 6);
 
   return {
+    ...resolveTheme(input),
     colorScheme: input.colorScheme,
     dateLabel: formatDate(today),
     pendingCount: pending.length,
@@ -134,9 +134,13 @@ export function buildTodoWidgetProps(input: WidgetSyncInput, today = todayISO())
   };
 }
 
-export function buildEventsWidgetProps(input: WidgetSyncInput, today = todayISO()): EventsWidgetProps {
+export function buildEventsWidgetProps(
+  input: WidgetSyncInput,
+  today = todayISO(),
+): EventsWidgetProps {
   const todayEvents = (input.events ?? []).filter((e) => e.event_date === today);
   return {
+    ...resolveTheme(input),
     colorScheme: input.colorScheme,
     dateLabel: formatDate(today),
     totalCount: todayEvents.length,
@@ -149,9 +153,13 @@ export function buildEventsWidgetProps(input: WidgetSyncInput, today = todayISO(
   };
 }
 
-export function buildNotesWidgetProps(input: WidgetSyncInput, today = todayISO()): NotesWidgetProps {
+export function buildNotesWidgetProps(
+  input: WidgetSyncInput,
+  today = todayISO(),
+): NotesWidgetProps {
   const notes = input.notes ?? [];
   return {
+    ...resolveTheme(input),
     colorScheme: input.colorScheme,
     totalCount: notes.length,
     items: notes.slice(0, 4).map((n) => ({
@@ -164,7 +172,10 @@ export function buildNotesWidgetProps(input: WidgetSyncInput, today = todayISO()
   };
 }
 
-export function buildHabitsWidgetProps(input: WidgetSyncInput, today = todayISO()): HabitsWidgetProps {
+export function buildHabitsWidgetProps(
+  input: WidgetSyncInput,
+  today = todayISO(),
+): HabitsWidgetProps {
   const habits = input.habits ?? [];
   const habitLogs = input.habitLogs ?? new Map<string, Set<string>>();
   let doneCount = 0;
@@ -186,6 +197,7 @@ export function buildHabitsWidgetProps(input: WidgetSyncInput, today = todayISO(
   );
 
   return {
+    ...resolveTheme(input),
     colorScheme: input.colorScheme,
     doneCount: totalDoneCount || doneCount,
     totalCount: habits.length,
@@ -193,7 +205,10 @@ export function buildHabitsWidgetProps(input: WidgetSyncInput, today = todayISO(
   };
 }
 
-export function buildStudyWidgetProps(input: WidgetSyncInput, today = todayISO()): StudyWidgetProps {
+export function buildStudyWidgetProps(
+  input: WidgetSyncInput,
+  today = todayISO(),
+): StudyWidgetProps {
   const sessions = input.studySessions ?? [];
   const subjects = input.studySubjects ?? [];
   const byDate = totalsByDate(sessions);
@@ -226,6 +241,7 @@ export function buildStudyWidgetProps(input: WidgetSyncInput, today = todayISO()
     }));
 
   return {
+    ...resolveTheme(input),
     colorScheme: input.colorScheme,
     dateLabel: formatDate(today),
     todayDurationLabel: formatDuration(todaySeconds),
@@ -261,6 +277,7 @@ export function buildRoutinesWidgetProps(
   const items = [...pending, ...completed].slice(0, 6);
 
   return {
+    ...resolveTheme(input),
     colorScheme: input.colorScheme,
     dateLabel: formatDate(today),
     doneCount,
@@ -269,7 +286,52 @@ export function buildRoutinesWidgetProps(
   };
 }
 
+export function buildTimetableWidgetProps(
+  input: WidgetSyncInput,
+  today = todayISO(),
+): TimetableWidgetProps {
+  const parts = today.split('-').map(Number);
+  const dateObj =
+    parts.length === 3 ? new Date(parts[0], parts[1] - 1, parts[2]) : new Date();
+  const ttDay = (dateObj.getDay() + 6) % 7; // 0=월 .. 6=일
+  const dayLabel = `${DAY_LABELS[ttDay]}요일`;
+
+  const store = input.timetable;
+  const activeSemester =
+    store?.semesters.find((s) => s.isActive) ?? store?.semesters[0] ?? null;
+
+  const entries: (TimetableWidgetItem & { startMin: number })[] = [];
+  if (store && activeSemester) {
+    for (const course of store.courses) {
+      if (course.semesterId !== activeSemester.id) continue;
+      for (const slot of course.slots) {
+        if (slot.day !== ttDay) continue;
+        entries.push({
+          id: `${course.id}-${slot.startMin}`,
+          name: course.name.slice(0, 60),
+          startLabel: formatMinutes(slot.startMin),
+          timeLabel: `${formatMinutes(slot.startMin)} – ${formatMinutes(slot.endMin)}`,
+          room: course.room.slice(0, 32),
+          color: course.color || '#4C6EF5',
+          startMin: slot.startMin,
+        });
+      }
+    }
+    entries.sort((a, b) => a.startMin - b.startMin);
+  }
+
+  return {
+    ...resolveTheme(input),
+    colorScheme: input.colorScheme,
+    dayLabel,
+    semesterName: (activeSemester?.name ?? '시간표').slice(0, 32),
+    totalCount: entries.length,
+    items: entries.slice(0, 6).map(({ startMin: _startMin, ...rest }) => rest),
+  };
+}
+
 function composeDashboardProps(
+  themeProps: WidgetThemeProps,
   colorScheme: WidgetColorScheme,
   today: string,
   routineProps: RoutinesWidgetProps,
@@ -280,6 +342,7 @@ function composeDashboardProps(
   noteProps: NotesWidgetProps,
 ): DashboardWidgetProps {
   return {
+    ...themeProps,
     colorScheme,
     dateLabel: formatDate(today),
     routineDoneCount: routineProps.doneCount,
@@ -321,8 +384,12 @@ function composeDashboardProps(
   };
 }
 
-export function buildDashboardWidgetProps(input: WidgetSyncInput, today = todayISO()): DashboardWidgetProps {
+export function buildDashboardWidgetProps(
+  input: WidgetSyncInput,
+  today = todayISO(),
+): DashboardWidgetProps {
   return composeDashboardProps(
+    resolveTheme(input),
     input.colorScheme,
     today,
     buildRoutinesWidgetProps(input, today),
@@ -336,6 +403,8 @@ export function buildDashboardWidgetProps(input: WidgetSyncInput, today = todayI
 
 export function syncAllWidgets(input: WidgetSyncInput): void {
   const today = todayISO();
+  const themeProps = resolveTheme(input);
+
   // 로딩 전(undefined) 데이터로 기존 위젯 내용을 덮어쓰지 않고, 준비된 위젯부터 즉시 반영한다.
   const routineProps =
     input.routines !== undefined && input.routineLogs !== undefined
@@ -350,93 +419,36 @@ export function syncAllWidgets(input: WidgetSyncInput): void {
       : undefined;
   const studyProps =
     input.studySessions !== undefined ? buildStudyWidgetProps(input, today) : undefined;
+  const timetableProps =
+    input.timetable !== undefined ? buildTimetableWidgetProps(input, today) : undefined;
 
   const jobs: (() => void)[] = [];
   if (routineProps) {
     jobs.push(() => pushIfChanged('routines', routineProps, (p) => RoutinesWidget.updateSnapshot(p)));
-    jobs.push(() =>
-      pushIfChanged('routinesLight', routineProps, (p) => RoutinesLightWidget.updateSnapshot(p)),
-    );
-    jobs.push(() =>
-      pushIfChanged('routinesCompact', routineProps, (p) => RoutinesCompactWidget.updateSnapshot(p)),
-    );
-    jobs.push(() =>
-      pushIfChanged('routinesCompactLight', routineProps, (p) =>
-        RoutinesCompactLightWidget.updateSnapshot(p),
-      ),
-    );
   }
   if (todoProps) {
     jobs.push(() => pushIfChanged('todo', todoProps, (p) => TodoWidget.updateSnapshot(p)));
-    jobs.push(() =>
-      pushIfChanged('todoLight', todoProps, (p) => TodoLightWidget.updateSnapshot(p)),
-    );
-    jobs.push(() =>
-      pushIfChanged('todoCompact', todoProps, (p) => TodoCompactWidget.updateSnapshot(p)),
-    );
-    jobs.push(() =>
-      pushIfChanged('todoCompactLight', todoProps, (p) => TodoCompactLightWidget.updateSnapshot(p)),
-    );
   }
   if (eventProps) {
     jobs.push(() => pushIfChanged('events', eventProps, (p) => EventsWidget.updateSnapshot(p)));
-    jobs.push(() =>
-      pushIfChanged('eventsLight', eventProps, (p) => EventsLightWidget.updateSnapshot(p)),
-    );
-    jobs.push(() =>
-      pushIfChanged('eventsCompact', eventProps, (p) => EventsCompactWidget.updateSnapshot(p)),
-    );
-    jobs.push(() =>
-      pushIfChanged('eventsCompactLight', eventProps, (p) =>
-        EventsCompactLightWidget.updateSnapshot(p),
-      ),
-    );
   }
   if (noteProps) {
     jobs.push(() => pushIfChanged('notes', noteProps, (p) => NotesWidget.updateSnapshot(p)));
-    jobs.push(() =>
-      pushIfChanged('notesLight', noteProps, (p) => NotesLightWidget.updateSnapshot(p)),
-    );
-    jobs.push(() =>
-      pushIfChanged('notesCompact', noteProps, (p) => NotesCompactWidget.updateSnapshot(p)),
-    );
-    jobs.push(() =>
-      pushIfChanged('notesCompactLight', noteProps, (p) =>
-        NotesCompactLightWidget.updateSnapshot(p),
-      ),
-    );
   }
   if (habitProps) {
     jobs.push(() => pushIfChanged('habits', habitProps, (p) => HabitsWidget.updateSnapshot(p)));
-    jobs.push(() =>
-      pushIfChanged('habitsLight', habitProps, (p) => HabitsLightWidget.updateSnapshot(p)),
-    );
-    jobs.push(() =>
-      pushIfChanged('habitsCompact', habitProps, (p) => HabitsCompactWidget.updateSnapshot(p)),
-    );
-    jobs.push(() =>
-      pushIfChanged('habitsCompactLight', habitProps, (p) =>
-        HabitsCompactLightWidget.updateSnapshot(p),
-      ),
-    );
   }
   if (studyProps) {
     jobs.push(() => pushIfChanged('study', studyProps, (p) => StudyWidget.updateSnapshot(p)));
+  }
+  if (timetableProps) {
     jobs.push(() =>
-      pushIfChanged('studyLight', studyProps, (p) => StudyLightWidget.updateSnapshot(p)),
-    );
-    jobs.push(() =>
-      pushIfChanged('studyCompact', studyProps, (p) => StudyCompactWidget.updateSnapshot(p)),
-    );
-    jobs.push(() =>
-      pushIfChanged('studyCompactLight', studyProps, (p) =>
-        StudyCompactLightWidget.updateSnapshot(p),
-      ),
+      pushIfChanged('timetable', timetableProps, (p) => TimetableWidget.updateSnapshot(p)),
     );
   }
-  // 일부 쿼리가 아직 로딩 중이어도 준비된 데이터만으로 통합 위젯을 즉시 갱신한다.
   if (routineProps || todoProps || eventProps || studyProps || habitProps) {
     const dashboardProps = composeDashboardProps(
+      themeProps,
       input.colorScheme,
       today,
       routineProps ?? buildRoutinesWidgetProps(input, today),
@@ -450,28 +462,8 @@ export function syncAllWidgets(input: WidgetSyncInput): void {
       pushIfChanged('dashboard', dashboardProps, (p) => DashboardWidget.updateSnapshot(p)),
     );
     jobs.push(() =>
-      pushIfChanged('dashboardLight', dashboardProps, (p) =>
-        DashboardLightWidget.updateSnapshot(p),
-      ),
-    );
-    jobs.push(() =>
-      pushIfChanged('dashboardCompact', dashboardProps, (p) =>
-        DashboardCompactWidget.updateSnapshot(p),
-      ),
-    );
-    jobs.push(() =>
-      pushIfChanged('dashboardCompactLight', dashboardProps, (p) =>
-        DashboardCompactLightWidget.updateSnapshot(p),
-      ),
-    );
-    jobs.push(() =>
       pushIfChanged('dashboardMedium', dashboardProps, (p) =>
         DashboardMediumWidget.updateSnapshot(p),
-      ),
-    );
-    jobs.push(() =>
-      pushIfChanged('dashboardMediumLight', dashboardProps, (p) =>
-        DashboardMediumLightWidget.updateSnapshot(p),
       ),
     );
   }
@@ -500,6 +492,7 @@ export function clearAllWidgets(colorScheme: WidgetColorScheme = 'dark'): void {
     studySessions: [],
     studySubjects: [],
     studyProfile: null,
+    timetable: { semesters: [], courses: [] },
   };
   syncAllWidgets(emptyInput);
   // 다음 로그인 후 첫 동기화가 반드시 실행되도록 직렬화 캐시를 다시 비운다.
