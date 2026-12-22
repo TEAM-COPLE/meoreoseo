@@ -260,7 +260,7 @@ export function StudyTimerPanel({
         : theme.onTint;
 
   return (
-    <>
+    <View style={styles.stackCol}>
       {timer.notice ? (
         <Pressable
           accessibilityRole="button"
@@ -703,7 +703,7 @@ export function StudyTimerPanel({
           onClose={() => setEditing(null)}
         />
       ) : null}
-    </>
+    </View>
   );
 }
 

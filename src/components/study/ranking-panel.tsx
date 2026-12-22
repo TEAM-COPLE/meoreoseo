@@ -74,7 +74,7 @@ export function StudyRankingPanel({ profile }: { profile: StudyProfile }) {
       <PanelTransition
         transitionKey={period}
         orderedKeys={['day', 'week', 'month']}
-        staggerChildren
+        staggerChildren={!isWideWeb}
         style={isWideWeb ? styles.webSplit : styles.periodBody}>
       <View style={isWideWeb ? styles.webSide : undefined}>
       {!profile.public_ranking ? (
