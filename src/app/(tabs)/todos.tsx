@@ -14,6 +14,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import { DateField } from '@/components/ui/date-field';
 import { FormModal } from '@/components/ui/form-modal';
+import { PanelTransition } from '@/components/ui/panel-transition';
 import { Card, ListStatus, Screen } from '@/components/ui/screen';
 import { Segmented } from '@/components/ui/segmented';
 import { SelectionBar, SelectionHeaderActions, SelectionIndicator } from '@/components/ui/selection-bar';
@@ -381,7 +382,11 @@ export default function TodosScreen() {
               onRetry={todos.refetch}
             />
 
-            {visible.map((todo) => renderTodo(todo, isWaitingRepeat(todo, today)))}
+            <PanelTransition
+              transitionKey={`${filter}:${activeTagFilter}:${priorityFilter}`}
+              style={styles.todoListGroup}>
+              {visible.map((todo) => renderTodo(todo, isWaitingRepeat(todo, today)))}
+            </PanelTransition>
           </View>
         </View>
       ) : (
@@ -503,7 +508,16 @@ export default function TodosScreen() {
           />
 
           {/* 아직 차례가 오지 않은 반복 할 일은 그날이 되기 전에는 체크하지 못하게 잠가 둔다. */}
-          {visible.map((todo) => renderTodo(todo, isWaitingRepeat(todo, today)))}
+          <PanelTransition
+            transitionKey={filter}
+            orderedKeys={['upcoming', 'open', 'done']}
+            style={styles.todoListGroup}>
+            <PanelTransition
+              transitionKey={`${activeTagFilter}:${priorityFilter}`}
+              style={styles.todoListGroup}>
+              {visible.map((todo) => renderTodo(todo, isWaitingRepeat(todo, today)))}
+            </PanelTransition>
+          </PanelTransition>
         </>
       )}
 
@@ -742,5 +756,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+  },
+  todoListGroup: {
+    gap: Spacing.two,
   },
 });

@@ -1,4 +1,4 @@
-import { Volume2, VolumeX, X } from 'lucide-react-native';
+import { Volume2, VolumeX } from 'lucide-react-native';
 import { useRef, type ComponentRef } from 'react';
 import { Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 
@@ -9,6 +9,13 @@ import {
   getGlassSurfaceStyle,
   getModalBackdropColor,
 } from '@/components/ui/glass-surface';
+import {
+  AnimatedModalCard,
+  MODAL_BACKDROP_ALPHA,
+  MODAL_PADDING,
+  MODAL_RADIUS,
+  ModalHeader,
+} from '@/components/ui/themed-modal';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
 
@@ -167,7 +174,7 @@ export function FlightAudioPopup({
     <View
       style={[
         styles.backdrop,
-        { backgroundColor: getModalBackdropColor(resolvedScheme, isGlass, 0.56) },
+        { backgroundColor: getModalBackdropColor(resolvedScheme, isGlass, MODAL_BACKDROP_ALPHA) },
       ]}>
       <GlassModalBackdrop />
       <Pressable
@@ -177,7 +184,7 @@ export function FlightAudioPopup({
         style={StyleSheet.absoluteFill}
       />
 
-      <View
+      <AnimatedModalCard
         style={[
           styles.dialog,
           glassDialog,
@@ -194,32 +201,19 @@ export function FlightAudioPopup({
               elevation: 10,
             },
         ]}>
-        <GlassEffectLayer borderRadius={Radius.large} variant="modal" />
+        <GlassEffectLayer borderRadius={MODAL_RADIUS} variant="modal" />
         {/* 헤더 */}
-        <View style={styles.headerRow}>
-          <View style={styles.headerLeft}>
-            {anyActive ? (
+        <ModalHeader
+          title="비행 오디오 설정"
+          icon={
+            anyActive ? (
               <Volume2 size={18} color={theme.tint} strokeWidth={2} />
             ) : (
               <VolumeX size={18} color={theme.textSecondary} strokeWidth={2} />
-            )}
-            <ThemedText type="default" style={styles.title}>
-              비행 오디오 설정
-            </ThemedText>
-          </View>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="닫기"
-            hitSlop={8}
-            onPress={onClose}
-            style={({ pressed }) => [
-              styles.closeBtn,
-              { backgroundColor: theme.backgroundSelected, opacity: pressed ? 0.7 : 1 },
-            ]}>
-            <X size={16} color={theme.text} strokeWidth={2} />
-          </Pressable>
-        </View>
+            )
+          }
+          onClose={onClose}
+        />
 
         {/* 전체 ON/OFF */}
         <View
@@ -400,7 +394,7 @@ export function FlightAudioPopup({
             확인
           </ThemedText>
         </Pressable>
-      </View>
+      </AnimatedModalCard>
     </View>
   );
 }
@@ -421,32 +415,11 @@ const styles = StyleSheet.create({
   dialog: {
     width: '100%',
     maxWidth: 400,
-    borderRadius: Radius.large,
+    borderRadius: MODAL_RADIUS,
     borderWidth: 1,
-    padding: Spacing.four,
+    padding: MODAL_PADDING,
     gap: Spacing.three,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
-  },
-  headerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-  },
-  title: {
-    fontWeight: '700',
-    fontSize: 16,
-  },
-  closeBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: Radius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
+    overflow: 'hidden',
   },
   masterRow: {
     flexDirection: 'row',
@@ -465,7 +438,7 @@ const styles = StyleSheet.create({
     minWidth: 48,
     minHeight: 28,
     paddingHorizontal: 10,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

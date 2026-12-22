@@ -123,6 +123,8 @@ type NoteRow = {
   title: string;
   body: string;
   pinned: boolean;
+  /** 연결된 공부 과목 id (없으면 null) */
+  subject_id: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -296,7 +298,7 @@ export type Database = {
       routine_logs: Table<RoutineLogRow, 'id' | 'user_id' | 'created_at'>;
       notes: Table<
         NoteRow,
-        'id' | 'user_id' | 'title' | 'body' | 'pinned' | 'created_at' | 'updated_at'
+        'id' | 'user_id' | 'title' | 'body' | 'pinned' | 'subject_id' | 'created_at' | 'updated_at'
       >;
       user_settings: Table<
         UserSettingsRow,

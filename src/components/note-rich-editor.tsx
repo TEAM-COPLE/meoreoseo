@@ -45,7 +45,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { GlassEffectLayer, getGlassSurfaceStyle } from '@/components/ui/glass-surface';
 import { TextField } from '@/components/ui/text-field';
-import { ThemedModal } from '@/components/ui/themed-modal';
+import { ModalHeader, ThemedModal } from '@/components/ui/themed-modal';
 import { Radius, Spacing } from '@/constants/theme';
 import { useColorScheme, useTheme, useThemeMode } from '@/hooks/use-theme';
 import {
@@ -2143,9 +2143,7 @@ export function NoteRichEditor({
         onClose={() => setLinkModalOpen(false)}
         maxWidth={400}
         dismissOnBackdrop>
-        <ThemedText accessibilityRole="header" style={styles.modalTitle}>
-          링크 추가
-        </ThemedText>
+        <ModalHeader title="링크 추가" onClose={() => setLinkModalOpen(false)} />
         <TextField
           label="주소 (URL)"
           value={linkUrl}

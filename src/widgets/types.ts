@@ -1,5 +1,66 @@
 export type WidgetColorScheme = 'light' | 'dark';
 
+export type WidgetPalette = {
+  bg: string;
+  surface: string;
+  headerBg: string;
+  checkEmpty: string;
+  text: string;
+  textSecondary: string;
+  tint: string;
+  tintSoft: string;
+  onTint: string;
+  success: string;
+  warm: string;
+  danger: string;
+  dangerSoft: string;
+};
+
+export type WidgetThemeProps = {
+  /** true이면 OS 다크/라이트 모드에 따라 themeDark / themeLight를 실시간 선택한다 */
+  useSystemTheme: boolean;
+  themeDark: WidgetPalette;
+  themeLight: WidgetPalette;
+};
+
+export const DEFAULT_DARK_WIDGET_PALETTE: WidgetPalette = {
+  bg: '#0A0A0BFF',
+  surface: '#18181DFF',
+  headerBg: '#00000000',
+  checkEmpty: '#FFFFFF33',
+  text: '#FFFFFF',
+  textSecondary: '#A1A1AA',
+  tint: '#F4F4F5',
+  tintSoft: '#27272EFF',
+  onTint: '#09090B',
+  success: '#4ADE80',
+  warm: '#FCD34D',
+  danger: '#FF7B89',
+  dangerSoft: '#3B151BFF',
+};
+
+export const DEFAULT_LIGHT_WIDGET_PALETTE: WidgetPalette = {
+  bg: '#FFFFFFFF',
+  surface: '#F4F4F5FF',
+  headerBg: '#00000000',
+  checkEmpty: '#09090B24',
+  text: '#09090B',
+  textSecondary: '#52525B',
+  tint: '#18181B',
+  tintSoft: '#E4E4E7FF',
+  onTint: '#FFFFFF',
+  success: '#0E9F6E',
+  warm: '#D97706',
+  danger: '#DC263F',
+  dangerSoft: '#FEE2E2FF',
+};
+
+export const DEFAULT_WIDGET_THEME_PROPS: WidgetThemeProps = {
+  useSystemTheme: true,
+  themeDark: DEFAULT_DARK_WIDGET_PALETTE,
+  themeLight: DEFAULT_LIGHT_WIDGET_PALETTE,
+};
+
 export type TodoWidgetItem = {
   id: string;
   title: string;
@@ -8,7 +69,7 @@ export type TodoWidgetItem = {
   done: boolean;
 };
 
-export type TodoWidgetProps = {
+export type TodoWidgetProps = WidgetThemeProps & {
   colorScheme: WidgetColorScheme;
   dateLabel: string;
   pendingCount: number;
@@ -23,7 +84,7 @@ export type EventWidgetItem = {
   isAllDay: boolean;
 };
 
-export type EventsWidgetProps = {
+export type EventsWidgetProps = WidgetThemeProps & {
   colorScheme: WidgetColorScheme;
   dateLabel: string;
   totalCount: number;
@@ -38,7 +99,7 @@ export type NoteWidgetItem = {
   updatedLabel: string;
 };
 
-export type NotesWidgetProps = {
+export type NotesWidgetProps = WidgetThemeProps & {
   colorScheme: WidgetColorScheme;
   totalCount: number;
   items: NoteWidgetItem[];
@@ -51,7 +112,7 @@ export type HabitWidgetItem = {
   streak: number;
 };
 
-export type HabitsWidgetProps = {
+export type HabitsWidgetProps = WidgetThemeProps & {
   colorScheme: WidgetColorScheme;
   doneCount: number;
   totalCount: number;
@@ -63,7 +124,7 @@ export type StudyWidgetSubject = {
   durationLabel: string;
 };
 
-export type StudyWidgetProps = {
+export type StudyWidgetProps = WidgetThemeProps & {
   colorScheme: WidgetColorScheme;
   dateLabel: string;
   todayDurationLabel: string;
@@ -82,7 +143,7 @@ export type RoutineWidgetItem = {
   done: boolean;
 };
 
-export type RoutinesWidgetProps = {
+export type RoutinesWidgetProps = WidgetThemeProps & {
   colorScheme: WidgetColorScheme;
   dateLabel: string;
   doneCount: number;
@@ -90,7 +151,24 @@ export type RoutinesWidgetProps = {
   items: RoutineWidgetItem[];
 };
 
-export type DashboardWidgetProps = {
+export type TimetableWidgetItem = {
+  id: string;
+  name: string;
+  startLabel: string;
+  timeLabel: string;
+  room: string;
+  color: string;
+};
+
+export type TimetableWidgetProps = WidgetThemeProps & {
+  colorScheme: WidgetColorScheme;
+  dayLabel: string;
+  semesterName: string;
+  totalCount: number;
+  items: TimetableWidgetItem[];
+};
+
+export type DashboardWidgetProps = WidgetThemeProps & {
   colorScheme: WidgetColorScheme;
   dateLabel: string;
   routineDoneCount: number;
@@ -114,10 +192,11 @@ export type DashboardWidgetProps = {
 
 /**
  * 위젯 추가 화면(갤러리) 미리보기와 첫 실행 전에 표시되는 기본값.
- * 앱이 실행되어 동기화되면 즉시 실제 사용자 데이터로 교체된다.
+ * 앱이 실행되어 동기화되면 즉시 실제 사용자 데이터와 위젯 설정으로 교체된다.
  */
 export const INITIAL_TODO_WIDGET_PROPS: TodoWidgetProps = {
-  colorScheme: 'light',
+  ...DEFAULT_WIDGET_THEME_PROPS,
+  colorScheme: 'dark',
   dateLabel: '오늘',
   pendingCount: 3,
   doneTodayCount: 1,
@@ -129,7 +208,8 @@ export const INITIAL_TODO_WIDGET_PROPS: TodoWidgetProps = {
 };
 
 export const INITIAL_EVENTS_WIDGET_PROPS: EventsWidgetProps = {
-  colorScheme: 'light',
+  ...DEFAULT_WIDGET_THEME_PROPS,
+  colorScheme: 'dark',
   dateLabel: '오늘 일정',
   totalCount: 2,
   items: [
@@ -139,7 +219,8 @@ export const INITIAL_EVENTS_WIDGET_PROPS: EventsWidgetProps = {
 };
 
 export const INITIAL_NOTES_WIDGET_PROPS: NotesWidgetProps = {
-  colorScheme: 'light',
+  ...DEFAULT_WIDGET_THEME_PROPS,
+  colorScheme: 'dark',
   totalCount: 2,
   items: [
     {
@@ -160,7 +241,8 @@ export const INITIAL_NOTES_WIDGET_PROPS: NotesWidgetProps = {
 };
 
 export const INITIAL_HABITS_WIDGET_PROPS: HabitsWidgetProps = {
-  colorScheme: 'light',
+  ...DEFAULT_WIDGET_THEME_PROPS,
+  colorScheme: 'dark',
   doneCount: 2,
   totalCount: 3,
   items: [
@@ -171,7 +253,8 @@ export const INITIAL_HABITS_WIDGET_PROPS: HabitsWidgetProps = {
 };
 
 export const INITIAL_ROUTINES_WIDGET_PROPS: RoutinesWidgetProps = {
-  colorScheme: 'light',
+  ...DEFAULT_WIDGET_THEME_PROPS,
+  colorScheme: 'dark',
   dateLabel: '오늘',
   doneCount: 2,
   totalCount: 4,
@@ -183,8 +266,43 @@ export const INITIAL_ROUTINES_WIDGET_PROPS: RoutinesWidgetProps = {
   ],
 };
 
+export const INITIAL_TIMETABLE_WIDGET_PROPS: TimetableWidgetProps = {
+  ...DEFAULT_WIDGET_THEME_PROPS,
+  colorScheme: 'dark',
+  dayLabel: '화요일',
+  semesterName: '2026년 2학기',
+  totalCount: 3,
+  items: [
+    {
+      id: 'preview-1',
+      name: '인터랙션 디자인',
+      startLabel: '09:00',
+      timeLabel: '09:00 – 10:30',
+      room: '조형관 302',
+      color: '#4C6EF5',
+    },
+    {
+      id: 'preview-2',
+      name: '알고리즘',
+      startLabel: '13:00',
+      timeLabel: '13:00 – 14:30',
+      room: '공학관 410',
+      color: '#0CA678',
+    },
+    {
+      id: 'preview-3',
+      name: '데이터 시각화',
+      startLabel: '15:00',
+      timeLabel: '15:00 – 16:30',
+      room: '창의관 205',
+      color: '#F76707',
+    },
+  ],
+};
+
 export const INITIAL_DASHBOARD_WIDGET_PROPS: DashboardWidgetProps = {
-  colorScheme: 'light',
+  ...DEFAULT_WIDGET_THEME_PROPS,
+  colorScheme: 'dark',
   dateLabel: '오늘',
   routineDoneCount: 2,
   routineTotalCount: 4,
@@ -222,7 +340,8 @@ export const INITIAL_DASHBOARD_WIDGET_PROPS: DashboardWidgetProps = {
 };
 
 export const INITIAL_STUDY_WIDGET_PROPS: StudyWidgetProps = {
-  colorScheme: 'light',
+  ...DEFAULT_WIDGET_THEME_PROPS,
+  colorScheme: 'dark',
   dateLabel: '오늘',
   todayDurationLabel: '2시간 15분',
   goalLabel: '목표 3시간 · 75%',

@@ -1,9 +1,10 @@
 import { Crown, Trophy } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
+import { PanelTransition } from '@/components/ui/panel-transition';
 import { Card, ListStatus } from '@/components/ui/screen';
 import { Segmented } from '@/components/ui/segmented';
 import { Spacing } from '@/constants/theme';
@@ -27,6 +28,8 @@ import { useNow } from './common';
  */
 export function StudyRankingPanel({ profile }: { profile: StudyProfile }) {
   const theme = useTheme();
+  const { width } = useWindowDimensions();
+  const isWideWeb = width >= 960;
   const [period, setPeriod] = useState<StudyPeriod>('day');
   const range = useMemo(() => periodRange(period), [period]);
   const ranking = useStudyRanking(range.from, range.to);
@@ -65,9 +68,15 @@ export function StudyRankingPanel({ profile }: { profile: StudyProfile }) {
   const ahead = myIndex > 0 ? live[myIndex - 1] : null;
 
   return (
-    <>
+    <View style={styles.periodBody}>
       <Segmented options={PERIOD_OPTIONS} value={period} onChange={setPeriod} />
 
+      <PanelTransition
+        transitionKey={period}
+        orderedKeys={['day', 'week', 'month']}
+        staggerChildren
+        style={isWideWeb ? styles.webSplit : styles.periodBody}>
+      <View style={isWideWeb ? styles.webSide : undefined}>
       {!profile.public_ranking ? (
         <Card highlight>
           <View style={styles.inlineRow}>
@@ -113,7 +122,9 @@ export function StudyRankingPanel({ profile }: { profile: StudyProfile }) {
           </ThemedText>
         </Card>
       )}
+      </View>
 
+      <View style={isWideWeb ? styles.webMain : styles.list}>
       <ListStatus
         loading={ranking.isPending}
         error={ranking.error}
@@ -138,11 +149,30 @@ export function StudyRankingPanel({ profile }: { profile: StudyProfile }) {
       <ThemedText type="small" themeColor="textSecondary" style={styles.footnote}>
         상위 100명까지 보여요. 1분마다 새로 고쳐져요.
       </ThemedText>
-    </>
+      </View>
+      </PanelTransition>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  periodBody: {
+    gap: Spacing.three,
+  },
+  webSplit: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.three,
+  },
+  webSide: {
+    width: 320,
+    ...(Platform.OS === 'web' ? ({ position: 'sticky', top: 24 } as unknown as ViewStyle) : null),
+  },
+  webMain: {
+    flex: 1,
+    minWidth: 0,
+    gap: Spacing.two,
+  },
   list: {
     gap: Spacing.two,
   },

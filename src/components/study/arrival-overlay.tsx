@@ -203,7 +203,7 @@ const styles = StyleSheet.create({
     marginTop: Spacing.two,
     minHeight: 48,
     paddingHorizontal: Spacing.four,
-    borderRadius: Radius.full,
+    borderRadius: Radius.medium,
     backgroundColor: '#FFFFFF',
     flexDirection: 'row',
     alignItems: 'center',

@@ -7,10 +7,11 @@ import {
   Timer,
 } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { ProgressBar, SubjectDot } from '@/components/study/common';
 import { ThemedText } from '@/components/themed-text';
+import { PanelTransition } from '@/components/ui/panel-transition';
 import { Card, Screen } from '@/components/ui/screen';
 import { Segmented } from '@/components/ui/segmented';
 import { Radius, Spacing } from '@/constants/theme';
@@ -46,6 +47,8 @@ function goBack() {
 export default function ReportScreen() {
   const theme = useTheme();
   const scheme = useColorScheme();
+  const { width } = useWindowDimensions();
+  const isWideWeb = width >= 960;
   const today = useTodayISO();
   const [period, setPeriod] = useState<Period>('week');
 
@@ -113,6 +116,7 @@ export default function ReportScreen() {
   return (
     <Screen
       title="통합 리포트"
+      wide={isWideWeb}
       action={
         <Pressable
           accessibilityRole="button"
@@ -132,113 +136,143 @@ export default function ReportScreen() {
       }>
       <Segmented options={PERIOD_OPTIONS} value={period} onChange={setPeriod} />
 
-      <ThemedText type="small" themeColor="textSecondary">
-        기간: {rangeStart} ~ {rangeEnd}
-      </ThemedText>
-
-      {/* 공부 */}
-      <Card>
-        <View style={styles.cardHeader}>
-          <View style={styles.titleRow}>
-            <Timer size={16} color={theme.tint} strokeWidth={2} />
-            <ThemedText type="smallBold">공부</ThemedText>
-          </View>
-          <ThemedText type="small" themeColor="textSecondary">
-            일평균 {formatDuration(avgStudySec)}
-          </ThemedText>
-        </View>
-        <ThemedText type="default" style={styles.bigMetric}>
-          {formatDuration(totalStudySec)}
+      <PanelTransition
+        transitionKey={period}
+        orderedKeys={['week', 'month']}
+        staggerChildren
+        style={styles.reportBody}>
+        <ThemedText type="small" themeColor="textSecondary">
+          기간: {rangeStart} ~ {rangeEnd}
         </ThemedText>
 
-        {subjectBreakdown.length > 0 ? (
-          <View style={styles.subList}>
-            {subjectBreakdown.map((item) => {
-              const subj = item.subjectId ? subjectById.get(item.subjectId) : null;
-              const color = subj ? tagColorValue(subj.color, scheme) : theme.tint;
-              const ratio = totalStudySec > 0 ? item.seconds / totalStudySec : 0;
-              return (
-                <View key={item.subjectId ?? 'none'} style={styles.subRow}>
-                  <View style={styles.subRowTop}>
-                    <View style={styles.titleRow}>
-                      <SubjectDot color={color} />
-                      <ThemedText type="smallBold">{subj?.name ?? '기타'}</ThemedText>
-                    </View>
-                    <ThemedText type="small" themeColor="textSecondary">
-                      {formatDuration(item.seconds)} ({Math.round(ratio * 100)}%)
-                    </ThemedText>
-                  </View>
-                  <ProgressBar ratio={ratio} color={color} />
+        <View style={isWideWeb ? styles.webColumns : styles.reportBody}>
+          <View style={isWideWeb ? styles.webLeftCol : styles.reportBody}>
+            {/* 공부 */}
+            <Card>
+              <View style={styles.cardHeader}>
+                <View style={styles.titleRow}>
+                  <Timer size={16} color={theme.tint} strokeWidth={2} />
+                  <ThemedText type="smallBold">공부</ThemedText>
                 </View>
-              );
-            })}
-          </View>
-        ) : (
-          <ThemedText type="small" themeColor="textSecondary">
-            이 기간에 기록된 공부 시간이 아직 없어요.
-          </ThemedText>
-        )}
-      </Card>
+                <ThemedText type="small" themeColor="textSecondary">
+                  일평균 {formatDuration(avgStudySec)}
+                </ThemedText>
+              </View>
+              <ThemedText type="default" style={styles.bigMetric}>
+                {formatDuration(totalStudySec)}
+              </ThemedText>
 
-      {/* 할 일 + 습관 2열 */}
-      <View style={styles.twoCol}>
-        <Card style={styles.halfCard}>
-          <View style={styles.titleRow}>
-            <CheckSquare size={16} color={theme.success} strokeWidth={2} />
-            <ThemedText type="smallBold">할 일</ThemedText>
+              {subjectBreakdown.length > 0 ? (
+                <View style={styles.subList}>
+                  {subjectBreakdown.map((item) => {
+                    const subj = item.subjectId ? subjectById.get(item.subjectId) : null;
+                    const color = subj ? tagColorValue(subj.color, scheme) : theme.tint;
+                    const ratio = totalStudySec > 0 ? item.seconds / totalStudySec : 0;
+                    return (
+                      <View key={item.subjectId ?? 'none'} style={styles.subRow}>
+                        <View style={styles.subRowTop}>
+                          <View style={styles.titleRow}>
+                            <SubjectDot color={color} />
+                            <ThemedText type="smallBold">{subj?.name ?? '기타'}</ThemedText>
+                          </View>
+                          <ThemedText type="small" themeColor="textSecondary">
+                            {formatDuration(item.seconds)} ({Math.round(ratio * 100)}%)
+                          </ThemedText>
+                        </View>
+                        <ProgressBar ratio={ratio} color={color} />
+                      </View>
+                    );
+                  })}
+                </View>
+              ) : (
+                <ThemedText type="small" themeColor="textSecondary">
+                  이 기간에 기록된 공부 시간이 아직 없어요.
+                </ThemedText>
+              )}
+            </Card>
           </View>
-          <ThemedText type="default" style={styles.midMetric}>
-            {todoStats.done} / {todoStats.total}
-          </ThemedText>
-          <ProgressBar ratio={todoStats.ratio} color={theme.success} />
-          <ThemedText type="small" themeColor="textSecondary">
-            완료율 {Math.round(todoStats.ratio * 100)}%
-          </ThemedText>
-        </Card>
 
-        <Card style={styles.halfCard}>
-          <View style={styles.titleRow}>
-            <Flame size={16} color={theme.tint} strokeWidth={2} />
-            <ThemedText type="smallBold">습관</ThemedText>
-          </View>
-          <ThemedText type="default" style={styles.midMetric}>
-            {habitStats.totalChecks}회 달성
-          </ThemedText>
-          <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
-            {habitStats.bestName
-              ? `최장 연속: ${habitStats.bestName} (${habitStats.bestStreak}일)`
-              : `등록된 습관 ${habitStats.habitCount}개`}
-          </ThemedText>
-        </Card>
-      </View>
+          <View style={isWideWeb ? styles.webRightCol : styles.reportBody}>
+            {/* 할 일 + 습관 2열 */}
+            <View style={styles.twoCol}>
+              <Card style={styles.halfCard}>
+                <View style={styles.titleRow}>
+                  <CheckSquare size={16} color={theme.success} strokeWidth={2} />
+                  <ThemedText type="smallBold">할 일</ThemedText>
+                </View>
+                <ThemedText type="default" style={styles.midMetric}>
+                  {todoStats.done} / {todoStats.total}
+                </ThemedText>
+                <ProgressBar ratio={todoStats.ratio} color={theme.success} />
+                <ThemedText type="small" themeColor="textSecondary">
+                  완료율 {Math.round(todoStats.ratio * 100)}%
+                </ThemedText>
+              </Card>
 
-      {/* 비행 여권 누적 */}
-      <Card>
-        <View style={styles.cardHeader}>
-          <View style={styles.titleRow}>
-            <Award size={16} color={theme.tint} strokeWidth={2} />
-            <ThemedText type="smallBold">비행 공부 누적 여권</ThemedText>
+              <Card style={styles.halfCard}>
+                <View style={styles.titleRow}>
+                  <Flame size={16} color={theme.tint} strokeWidth={2} />
+                  <ThemedText type="smallBold">습관</ThemedText>
+                </View>
+                <ThemedText type="default" style={styles.midMetric}>
+                  {habitStats.totalChecks}회 달성
+                </ThemedText>
+                <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
+                  {habitStats.bestName
+                    ? `최장 연속: ${habitStats.bestName} (${habitStats.bestStreak}일)`
+                    : `등록된 습관 ${habitStats.habitCount}개`}
+                </ThemedText>
+              </Card>
+            </View>
+
+            {/* 비행 여권 누적 */}
+            <Card>
+              <View style={styles.cardHeader}>
+                <View style={styles.titleRow}>
+                  <Award size={16} color={theme.tint} strokeWidth={2} />
+                  <ThemedText type="smallBold">비행 공부 누적 여권</ThemedText>
+                </View>
+                <ThemedText type="small" themeColor="textSecondary">
+                  스탬프 {Object.keys(passport.stamps).length}곳
+                </ThemedText>
+              </View>
+              <ThemedText type="default" style={styles.midMetric}>
+                {passport.totalFlights}회 완주 · {passport.totalKm.toLocaleString('ko-KR')} km
+              </ThemedText>
+            </Card>
           </View>
-          <ThemedText type="small" themeColor="textSecondary">
-            스탬프 {Object.keys(passport.stamps).length}곳
-          </ThemedText>
         </View>
-        <ThemedText type="default" style={styles.midMetric}>
-          {passport.totalFlights}회 완주 · {passport.totalKm.toLocaleString('ko-KR')} km
-        </ThemedText>
-      </Card>
+      </PanelTransition>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  reportBody: {
+    gap: Spacing.three,
+  },
+  webColumns: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.three,
+  },
+  webLeftCol: {
+    flex: 1.15,
+    minWidth: 0,
+    gap: Spacing.three,
+  },
+  webRightCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: Spacing.three,
+  },
   backBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     paddingHorizontal: 10,
-    height: 32,
-    borderRadius: Radius.full,
+    height: 34,
+    borderRadius: Radius.small + 2,
     borderWidth: 1,
   },
   cardHeader: {

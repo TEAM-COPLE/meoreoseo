@@ -1,16 +1,23 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Edit3, Pin, Search } from 'lucide-react-native';
-import { useDeferredValue, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
+import {
+  SubjectBadge,
+  SubjectFilterBar,
+  type SubjectFilterValue,
+} from '@/components/subject-tag';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
+import { PanelTransition } from '@/components/ui/panel-transition';
 import { Card, ListStatus, Screen } from '@/components/ui/screen';
 import { SelectionBar, SelectionHeaderActions, SelectionIndicator } from '@/components/ui/selection-bar';
 import { TextField, type TextFieldRef } from '@/components/ui/text-field';
 import { Spacing } from '@/constants/theme';
 import { hasSelectionModifier, useMultiSelect } from '@/hooks/use-multi-select';
 import { useDeleteNotes, useNotes } from '@/hooks/use-notes';
+import { useStudySubjects } from '@/hooks/use-study';
 import { useTheme } from '@/hooks/use-theme';
 import { useWebSearchShortcut } from '@/hooks/use-web-shortcut';
 import { formatDate, toISODate } from '@/lib/dates';
@@ -23,40 +30,92 @@ import { notePlainText } from '@/lib/note-rich-text';
 export default function NotesScreen() {
   const theme = useTheme();
   const { width } = useWindowDimensions();
-  const isWideWeb = Platform.OS === 'web' && width >= 900;
+  const isWideWeb = width >= 900;
+  const { subjectId: paramSubjectId } = useLocalSearchParams<{ subjectId?: string }>();
   const notes = useNotes();
+  const subjects = useStudySubjects();
   const removeMany = useDeleteNotes();
   const multi = useMultiSelect();
   const [query, setQuery] = useState('');
+  const [subjectFilter, setSubjectFilter] = useState<SubjectFilterValue>(
+    paramSubjectId || 'all',
+  );
+  const [lastParamSubjectId, setLastParamSubjectId] = useState<string | undefined>(paramSubjectId);
+  if (paramSubjectId && paramSubjectId !== lastParamSubjectId) {
+    setLastParamSubjectId(paramSubjectId);
+    setSubjectFilter(paramSubjectId);
+  }
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [bulkError, setBulkError] = useState<string | null>(null);
   const deferredQuery = useDeferredValue(query);
   const searchRef = useRef<TextFieldRef | null>(null);
   useWebSearchShortcut(() => searchRef.current?.focus());
 
+  useEffect(() => {
+    if (paramSubjectId) {
+      router.setParams({ subjectId: undefined });
+    }
+  }, [paramSubjectId]);
+
+  const subjectList = useMemo(() => subjects.data ?? [], [subjects.data]);
+  const subjectById = useMemo(() => {
+    const map = new Map<string, (typeof subjectList)[number]>();
+    for (const s of subjectList) map.set(s.id, s);
+    return map;
+  }, [subjectList]);
+
   const all = notes.data ?? [];
   const indexedNotes = useMemo(
     () =>
       (notes.data ?? []).map((note) => {
         const plainBody = notePlainText(note.body);
+        const subject = note.subject_id ? (subjectById.get(note.subject_id) ?? null) : null;
         return {
           note,
+          subject,
           plainBody,
           titleLower: note.title.toLowerCase(),
           bodyLower: plainBody.toLowerCase(),
+          subjectLower: subject ? subject.name.toLowerCase() : '',
           dateLabel: formatDate(toISODate(new Date(note.updated_at))),
         };
       }),
-    [notes.data],
+    [notes.data, subjectById],
   );
-  // 검색어가 있으면 제목이나 내용에 그 말이 들어 있는 메모만 보여준다(대소문자 구분 없음).
+
+  const { countsBySubject, unassignedCount } = useMemo(() => {
+    const map = new Map<string, number>();
+    let none = 0;
+    for (const item of indexedNotes) {
+      if (item.subject) {
+        map.set(item.subject.id, (map.get(item.subject.id) ?? 0) + 1);
+      } else {
+        none += 1;
+      }
+    }
+    return { countsBySubject: map, unassignedCount: none };
+  }, [indexedNotes]);
+
+  // 과목 필터와 검색어를 함께 적용한다.
   const keyword = deferredQuery.trim().toLowerCase();
   const visible = useMemo(() => {
-    if (!keyword) return indexedNotes;
-    return indexedNotes.filter(
-      (item) => item.titleLower.includes(keyword) || item.bodyLower.includes(keyword),
-    );
-  }, [indexedNotes, keyword]);
+    return indexedNotes.filter((item) => {
+      if (subjectFilter === 'none') {
+        if (item.subject !== null) return false;
+      } else if (subjectFilter !== 'all') {
+        if (item.subject?.id !== subjectFilter) return false;
+      }
+      if (!keyword) return true;
+      return (
+        item.titleLower.includes(keyword) ||
+        item.bodyLower.includes(keyword) ||
+        item.subjectLower.includes(keyword)
+      );
+    });
+  }, [indexedNotes, keyword, subjectFilter]);
+
+  const activeSubjectId =
+    subjectFilter !== 'all' && subjectFilter !== 'none' ? subjectFilter : null;
 
   const visibleIds = useMemo(() => visible.map((item) => item.note.id), [visible]);
   const selectedVisibleIds = visibleIds.filter((id) => multi.isSelected(id));
@@ -94,7 +153,11 @@ export default function NotesScreen() {
           selecting={isSelecting}
           canSelect={visibleIds.length > 0}
           addLabel="새 메모"
-          onAdd={() => router.push('/note/new')}
+          onAdd={() =>
+            activeSubjectId
+              ? router.push({ pathname: '/note/[id]', params: { id: 'new', subjectId: activeSubjectId } })
+              : router.push('/note/new')
+          }
           onStartSelect={() => {
             setBulkError(null);
             multi.enter();
@@ -131,11 +194,20 @@ export default function NotesScreen() {
           leftIcon={<Search size={16} color={theme.textSecondary} strokeWidth={1.9} />}
           value={query}
           onChangeText={setQuery}
-          placeholder="제목이나 내용으로 찾기"
+          placeholder="제목, 내용, 과목명으로 찾기"
           autoCapitalize="none"
           clearButtonMode="while-editing"
         />
       ) : null}
+
+      <SubjectFilterBar
+        subjects={subjectList}
+        value={subjectFilter}
+        onChange={setSubjectFilter}
+        totalCount={all.length}
+        unassignedCount={unassignedCount}
+        countsBySubject={countsBySubject}
+      />
 
       {bulkError ? (
         <ThemedText type="small" themeColor="danger">
@@ -150,14 +222,21 @@ export default function NotesScreen() {
         emptyText={
           keyword
             ? `"${query.trim()}"이(가) 들어 있는 메모가 없습니다.`
-            : '아직 메모가 없습니다. "새 메모"를 눌러 첫 메모를 남겨 보세요.'
+            : subjectFilter === 'none'
+              ? '과목이 연결되지 않은 메모가 없습니다.'
+              : activeSubjectId
+                ? `"${subjectById.get(activeSubjectId)?.name ?? '선택한 과목'}"에 연결된 메모가 없습니다. "새 메모"를 눌러 첫 메모를 남겨 보세요.`
+                : '아직 메모가 없습니다. "새 메모"를 눌러 첫 메모를 남겨 보세요.'
         }
         onRetry={notes.refetch}
       />
 
       <View style={isWideWeb ? styles.splitWrap : styles.listCol}>
-        <View style={isWideWeb ? styles.splitLeft : styles.listCol}>
-          {visible.map(({ note, plainBody, dateLabel }) => {
+        <PanelTransition
+          transitionKey={subjectFilter}
+          staggerChildren
+          style={isWideWeb ? styles.splitLeft : styles.listCol}>
+          {visible.map(({ note, subject, plainBody, dateLabel }) => {
             const selected = multi.isSelected(note.id);
             const isPreviewed = isWideWeb && activePreview?.note.id === note.id;
             return (
@@ -200,25 +279,32 @@ export default function NotesScreen() {
                     {plainBody}
                   </ThemedText>
                 ) : null}
-                <ThemedText type="small" themeColor="textSecondary">
-                  {dateLabel} · {plainBody.length}자
-                </ThemedText>
+                <View style={styles.metaRow}>
+                  {subject ? <SubjectBadge subject={subject} /> : null}
+                  <ThemedText type="small" themeColor="textSecondary">
+                    {dateLabel} · {plainBody.length}자
+                  </ThemedText>
+                </View>
               </Card>
             );
           })}
-        </View>
+        </PanelTransition>
 
         {isWideWeb && activePreview ? (
           <View style={styles.splitRight}>
+            <PanelTransition transitionKey={activePreview.note.id}>
             <Card style={styles.previewCard}>
               <View style={styles.previewHeader}>
                 <View style={{ flex: 1, gap: 4 }}>
-                  <ThemedText type="default" style={styles.previewTitle}>
+                  <ThemedText type="default" selectable style={styles.previewTitle}>
                     {activePreview.note.title || '제목 없음'}
                   </ThemedText>
-                  <ThemedText type="small" themeColor="textSecondary">
-                    {activePreview.dateLabel} · {activePreview.plainBody.length}자
-                  </ThemedText>
+                  <View style={styles.metaRow}>
+                    {activePreview.subject ? <SubjectBadge subject={activePreview.subject} /> : null}
+                    <ThemedText type="small" themeColor="textSecondary">
+                      {activePreview.dateLabel} · {activePreview.plainBody.length}자
+                    </ThemedText>
+                  </View>
                 </View>
                 <Button
                   label="편집 열기"
@@ -227,10 +313,12 @@ export default function NotesScreen() {
                   onPress={() => router.push(`/note/${activePreview.note.id}`)}
                 />
               </View>
-              <ThemedText type="default" style={styles.previewBody}>
+              <View style={[styles.previewDivider, { backgroundColor: theme.border }]} />
+              <ThemedText type="default" selectable style={styles.previewBody}>
                 {activePreview.plainBody || '내용이 비어 있습니다. "편집 열기"를 눌러 작성해 보세요.'}
               </ThemedText>
             </Card>
+            </PanelTransition>
           </View>
         ) : null}
       </View>
@@ -245,10 +333,10 @@ const styles = StyleSheet.create({
   splitWrap: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: Spacing.three,
+    gap: Spacing.four,
   },
   splitLeft: {
-    width: 340,
+    width: 360,
     gap: Spacing.two,
   },
   splitRight: {
@@ -257,8 +345,12 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' ? ({ position: 'sticky', top: 24 } as unknown as ViewStyle) : null),
   },
   previewCard: {
-    minHeight: 380,
+    minHeight: 480,
     gap: Spacing.three,
+  },
+  previewDivider: {
+    height: StyleSheet.hairlineWidth,
+    width: '100%',
   },
   previewHeader: {
     flexDirection: 'row',
@@ -286,5 +378,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: Spacing.two,
   },
 });

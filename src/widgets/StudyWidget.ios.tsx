@@ -17,19 +17,25 @@ import { INITIAL_STUDY_WIDGET_PROPS, type StudyWidgetProps } from './types';
 function StudyWidgetLayout(props: StudyWidgetProps, environment: WidgetEnvironment) {
   'widget';
 
-  const c = {
-    bg: '#0E0E11',
-    surface: '#1A1A20',
+  const fallback = {
+    bg: '#0A0A0BFF',
+    surface: '#18181DFF',
+    headerBg: '#00000000',
+    checkEmpty: '#FFFFFF33',
     text: '#FFFFFF',
-    textSecondary: '#8E8E9A',
-    tint: '#FFFFFF',
-    tintSoft: '#24242C',
-    onTint: '#0E0E11',
+    textSecondary: '#A1A1AA',
+    tint: '#F4F4F5',
+    tintSoft: '#27272EFF',
+    onTint: '#09090B',
     success: '#4ADE80',
-    warm: '#FBBF24',
-    danger: '#FF6B78',
-    dangerSoft: '#2B1418',
+    warm: '#FCD34D',
+    danger: '#FF7B89',
+    dangerSoft: '#3B151BFF',
   };
+  const c =
+    (props.useSystemTheme && environment?.colorScheme === 'light'
+      ? props.themeLight
+      : props.themeDark) ?? fallback;
 
   const isSmall = environment.widgetFamily === 'systemSmall';
 
@@ -43,7 +49,6 @@ function StudyWidgetLayout(props: StudyWidgetProps, environment: WidgetEnvironme
         containerBackground(c.bg, 'widget'),
         widgetURL('meoreoseo://study'),
       ]}>
-      {/* 헤더 */}
       <HStack spacing={6}>
         <Text modifiers={[font({ size: 15, weight: 'bold' }), foregroundStyle(c.text)]}>
           공부 타이머
@@ -69,7 +74,7 @@ function StudyWidgetLayout(props: StudyWidgetProps, environment: WidgetEnvironme
                 foregroundStyle(c.tint),
                 padding({ horizontal: 9, vertical: 4 }),
                 background(c.tintSoft),
-                cornerRadius(99),
+                cornerRadius(8),
               ]}>
               ▶ 시작
             </Text>
@@ -77,7 +82,6 @@ function StudyWidgetLayout(props: StudyWidgetProps, environment: WidgetEnvironme
         ) : null}
       </HStack>
 
-      {/* 오늘 공부 시간 & 목표 */}
       <VStack
         alignment="leading"
         spacing={4}
@@ -115,7 +119,6 @@ function StudyWidgetLayout(props: StudyWidgetProps, environment: WidgetEnvironme
         ) : null}
       </VStack>
 
-      {/* 빠른 테마 실행 버튼 (Medium 이상) */}
       {!isSmall ? (
         <HStack spacing={6}>
           <Link destination="meoreoseo://study?launch=flight">
@@ -126,7 +129,7 @@ function StudyWidgetLayout(props: StudyWidgetProps, environment: WidgetEnvironme
                 padding({ horizontal: 8, vertical: 5 }),
                 frame({ maxWidth: Infinity }),
                 background(c.tintSoft),
-                cornerRadius(9),
+                cornerRadius(8),
               ]}>
               ✈️ 비행기
             </Text>
@@ -139,7 +142,7 @@ function StudyWidgetLayout(props: StudyWidgetProps, environment: WidgetEnvironme
                 padding({ horizontal: 8, vertical: 5 }),
                 frame({ maxWidth: Infinity }),
                 background(c.tintSoft),
-                cornerRadius(9),
+                cornerRadius(8),
               ]}>
               🚀 우주선
             </Text>
@@ -147,7 +150,6 @@ function StudyWidgetLayout(props: StudyWidgetProps, environment: WidgetEnvironme
         </HStack>
       ) : null}
 
-      {/* 오늘 과목별 기록 (Large) */}
       {environment.widgetFamily === 'systemLarge' ? (
         <VStack
           alignment="leading"

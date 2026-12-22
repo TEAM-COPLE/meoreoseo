@@ -31,6 +31,12 @@ import {
   getGlassSurfaceStyle,
   getModalBackdropColor,
 } from '@/components/ui/glass-surface';
+import {
+  AnimatedModalCard,
+  MODAL_BACKDROP_ALPHA,
+  MODAL_PADDING,
+  MODAL_RADIUS,
+} from '@/components/ui/themed-modal';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import { confirm } from '@/lib/format';
@@ -478,16 +484,8 @@ export function SpaceTimerModal({
   }
 
   const isDark = resolvedScheme === 'dark';
-  const cockpitBg = isDark
-    ? isGlass
-      ? 'rgba(12, 12, 16, 0.58)'
-      : '#070A12'
-    : theme.backgroundElement;
-  const cockpitBorder = isDark
-    ? isGlass
-      ? 'rgba(255, 255, 255, 0.16)'
-      : '#1B2336'
-    : theme.border;
+  const cockpitBg = theme.backgroundElement;
+  const cockpitBorder = theme.border;
   const glassCard = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'card') : null;
   const glassPill = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'pill') : null;
   const glassModal = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'modal') : null;
@@ -1229,7 +1227,13 @@ export function SpaceTimerModal({
             <View
               style={[
                 styles.exitGuardBackdrop,
-                { backgroundColor: getModalBackdropColor(resolvedScheme, isGlass, 0.62) },
+                {
+                  backgroundColor: getModalBackdropColor(
+                    resolvedScheme,
+                    isGlass,
+                    MODAL_BACKDROP_ALPHA,
+                  ),
+                },
               ]}>
               <GlassModalBackdrop />
               <Pressable
@@ -1238,7 +1242,7 @@ export function SpaceTimerModal({
                 onPress={() => setExitGuardOpen(false)}
                 style={StyleSheet.absoluteFill}
               />
-              <View
+              <AnimatedModalCard
                 style={[
                   styles.exitGuardCard,
                   glassModal,
@@ -1255,7 +1259,7 @@ export function SpaceTimerModal({
                       elevation: 10,
                     },
                 ]}>
-                <GlassEffectLayer borderRadius={Radius.large} variant="modal" />
+                <GlassEffectLayer borderRadius={MODAL_RADIUS} variant="modal" />
                 <View style={[styles.exitGuardIconWrap, { backgroundColor: theme.tintSoft }]}>
                   <Rocket size={22} color={theme.tint} strokeWidth={2} />
                 </View>
@@ -1336,7 +1340,7 @@ export function SpaceTimerModal({
                     </Pressable>
                   ) : null}
                 </View>
-              </View>
+              </AnimatedModalCard>
             </View>
           ) : null}
         </>
@@ -1384,9 +1388,9 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   topPillBtn: {
-    minHeight: 32,
+    minHeight: 34,
     paddingHorizontal: 10,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -1395,7 +1399,7 @@ const styles = StyleSheet.create({
   closeBtn: {
     width: 34,
     height: 34,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1482,7 +1486,7 @@ const styles = StyleSheet.create({
   zoomBtn: {
     width: 32,
     height: 32,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     backgroundColor: 'rgba(9, 13, 24, 0.82)',
     borderWidth: 1,
     borderColor: 'rgba(148, 163, 184, 0.3)',
@@ -1550,7 +1554,7 @@ const styles = StyleSheet.create({
     gap: 8,
     minHeight: 48,
     paddingHorizontal: Spacing.four,
-    borderRadius: Radius.full,
+    borderRadius: Radius.medium,
   },
   mainActionText: {
     fontWeight: '700',
@@ -1562,7 +1566,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     height: 40,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     borderWidth: 1,
   },
   sectionCard: {
@@ -1686,13 +1690,14 @@ const styles = StyleSheet.create({
   exitGuardCard: {
     width: '100%',
     maxWidth: 340,
-    borderRadius: 22,
+    borderRadius: MODAL_RADIUS,
     borderWidth: 1,
-    paddingHorizontal: 20,
-    paddingTop: 22,
-    paddingBottom: 18,
+    paddingHorizontal: MODAL_PADDING,
+    paddingTop: MODAL_PADDING + 2,
+    paddingBottom: MODAL_PADDING - 2,
     alignItems: 'center',
     gap: Spacing.three,
+    overflow: 'hidden',
   },
   exitGuardIconWrap: {
     width: 48,

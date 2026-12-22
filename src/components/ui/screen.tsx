@@ -1,6 +1,7 @@
 import { router, usePathname } from "expo-router";
 import { ChevronLeft, Settings } from "lucide-react-native";
 import {
+    Children,
     useEffect,
     useRef,
     useState,
@@ -71,6 +72,8 @@ type Props = PropsWithChildren<{
   onBack?: () => void;
   /** true 면 헤더 오른쪽의 "설정" 버튼을 숨긴다(설정 화면 자체에서 사용). */
   hideSettings?: boolean;
+  /** true 면 기본 제목 헤더 줄을 숨기고 커스텀 헤더를 본문 상단에 직접 그린다. */
+  hideHeader?: boolean;
   /** 화면 아래쪽에 떠 있는 작업 막대(예: 멀티 삭제 바) */
   overlay?: ReactNode;
   /** 아래로 당겨서 새로고침할 때 호출할 함수 */
@@ -96,6 +99,7 @@ export function Screen({
   action,
   onBack,
   hideSettings = false,
+  hideHeader = false,
   overlay,
   onRefresh,
   wide = false,
@@ -116,11 +120,27 @@ export function Screen({
   const bottomInset = onBack ? Spacing.four : BottomTabInset + Spacing.four;
   const pathname = usePathname();
   const isDesktopWeb = responsive.isDesktopWeb;
-  const isSidebarTopLevel = isDesktopWeb && SIDEBAR_TOP_LEVEL_PATHS.has(pathname);
-  const maxWidth = wide && isDesktopWeb ? responsive.wideMaxWidth : responsive.maxWidth;
+  const isSidebarTopLevel =
+    isDesktopWeb && SIDEBAR_TOP_LEVEL_PATHS.has(pathname);
+  const maxWidth =
+    wide && isDesktopWeb ? responsive.wideMaxWidth : responsive.maxWidth;
   const showBackButton = Boolean(onBack) && !isSidebarTopLevel;
   const showSettingsButton = !hideSettings && !isDesktopWeb;
   const isNative = Platform.OS !== "web";
+  // 웹에서 오늘 화면(자체 StaggeredReveal 사용) 외 다른 화면 전환 시에도 동일한 순차 등장 애니메이션을 적용한다.
+  const useWebStagger = Platform.OS === "web" && pathname !== "/";
+  const webStaggerStyle = (step: number): ViewStyle | undefined =>
+    useWebStagger
+      ? ({
+          animationName: isGlass
+            ? "meoreoseo-stagger-enter-glass"
+            : "meoreoseo-stagger-enter",
+          animationDuration: isGlass ? "300ms" : "380ms",
+          animationTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+          animationDelay: `${Math.min(step, 6) * 55}ms`,
+          animationFillMode: "backwards",
+        } as unknown as ViewStyle)
+      : undefined;
 
   const lastScrollYRef = useRef(0);
   const scrollDirectionDeltaRef = useRef(0);
@@ -235,71 +255,83 @@ export function Screen({
           },
         ]}
       >
-        <View style={styles.header}>
-          {showBackButton && onBack ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="뒤로"
-              hitSlop={8}
-              onPress={onBack}
-              style={({ pressed }) => [
-                styles.back,
+        {!hideHeader ? (
+          <View style={[styles.header, webStaggerStyle(0)]}>
+            {showBackButton && onBack ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="뒤로"
+                hitSlop={8}
+                onPress={onBack}
+                style={({ pressed }) => [
+                  styles.back,
+                  {
+                    backgroundColor: theme.backgroundElement,
+                    borderColor:
+                      isGlass || resolvedScheme === "light"
+                        ? theme.border
+                        : "transparent",
+                    borderWidth: isGlass || resolvedScheme === "light" ? 1 : 0,
+                    opacity: pressed ? 0.7 : 1,
+                  },
+                  isGlass && getGlassSurfaceStyle(resolvedScheme, "pill"),
+                ]}
+              >
+                <ChevronLeft size={18} color={theme.text} strokeWidth={2} />
+              </Pressable>
+            ) : null}
+            <ThemedText
+              accessibilityRole="header"
+              style={[
+                styles.title,
                 {
-                  backgroundColor: theme.backgroundElement,
-                  borderColor:
-                    isGlass || resolvedScheme === "light"
-                      ? theme.border
-                      : "transparent",
-                  borderWidth: isGlass || resolvedScheme === "light" ? 1 : 0,
-                  opacity: pressed ? 0.7 : 1,
-                },
-                isGlass && getGlassSurfaceStyle(resolvedScheme, "pill"),
-              ]}
-            >
-              <ChevronLeft size={18} color={theme.text} strokeWidth={2} />
-            </Pressable>
-          ) : null}
-          <ThemedText
-            accessibilityRole="header"
-            style={[
-              styles.title,
-              {
-                fontSize: responsive.titleSize,
-                lineHeight: responsive.titleLineHeight,
-              },
-            ]}
-          >
-            {title}
-          </ThemedText>
-          {action}
-          {showSettingsButton ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="설정"
-              hitSlop={8}
-              onPress={() => router.push("/settings")}
-              style={({ pressed }) => [
-                styles.account,
-                isGlass && getGlassSurfaceStyle(resolvedScheme, "pill"),
-                {
-                  backgroundColor: isGlass
-                    ? getGlassSurfaceStyle(resolvedScheme, "pill")
-                        .backgroundColor
-                    : theme.backgroundElement,
-                  borderColor: isGlass
-                    ? getGlassSurfaceStyle(resolvedScheme, "pill").borderColor
-                    : theme.border,
-                  opacity: pressed ? 0.7 : 1,
+                  fontSize: responsive.titleSize,
+                  lineHeight: responsive.titleLineHeight,
                 },
               ]}
             >
-              <Settings size={15} color={theme.textSecondary} strokeWidth={1.8} />
-              <ThemedText type="small">설정</ThemedText>
-            </Pressable>
-          ) : null}
-        </View>
+              {title}
+            </ThemedText>
+            {action}
+            {showSettingsButton ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="설정"
+                hitSlop={8}
+                onPress={() => router.push("/settings")}
+                style={({ pressed }) => [
+                  styles.account,
+                  isGlass && getGlassSurfaceStyle(resolvedScheme, "pill"),
+                  {
+                    backgroundColor: isGlass
+                      ? getGlassSurfaceStyle(resolvedScheme, "pill")
+                          .backgroundColor
+                      : theme.backgroundElement,
+                    borderColor: isGlass
+                      ? getGlassSurfaceStyle(resolvedScheme, "pill").borderColor
+                      : theme.border,
+                    opacity: pressed ? 0.7 : 1,
+                  },
+                ]}
+              >
+                <Settings
+                  size={15}
+                  color={theme.textSecondary}
+                  strokeWidth={1.8}
+                />
+                <ThemedText type="small">설정</ThemedText>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
 
-        {children}
+        {useWebStagger
+          ? Children.toArray(children).map((child, idx) => (
+              <View key={idx} style={webStaggerStyle(idx + 1)}>
+                {child}
+              </View>
+            ))
+          : children}
       </ScrollView>
 
       {overlay ? (
@@ -420,12 +452,12 @@ export function Card({
       backgroundColor:
         selected || highlight
           ? theme.tintSoft
-          : glassStyle?.backgroundColor ?? theme.backgroundElement,
+          : (glassStyle?.backgroundColor ?? theme.backgroundElement),
       borderColor: selected
         ? theme.tint
         : highlight
           ? theme.tint
-          : glassStyle?.borderColor ?? theme.border,
+          : (glassStyle?.borderColor ?? theme.border),
       borderWidth: selected ? (Platform.OS === "web" ? 1 : 1.5) : 1,
     },
     Platform.OS === "web" && ({ backgroundClip: "padding-box" } as ViewStyle),
@@ -491,14 +523,14 @@ const styles = StyleSheet.create({
   back: {
     width: 34,
     height: 34,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     alignItems: "center",
     justifyContent: "center",
   },
   account: {
-    minHeight: 34,
+    height: 34,
     paddingHorizontal: Spacing.three - 4,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",

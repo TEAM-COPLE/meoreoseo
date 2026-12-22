@@ -144,12 +144,13 @@ const styles = StyleSheet.create({
   },
   swatchRow: {
     flexDirection: 'row',
+    justifyContent: 'space-between',
     gap: 8,
   },
   swatch: {
-    flex: 1,
-    height: 34,
-    borderRadius: Radius.medium,
+    width: 30,
+    height: 30,
+    borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
   },

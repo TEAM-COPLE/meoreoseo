@@ -87,7 +87,7 @@ export function Button({
           borderColor:
             glassSecondary?.borderColor ??
             (!colors && variant === "secondary" ? theme.border : "transparent"),
-          borderWidth: !colors && variant === "secondary" ? 1 : 0,
+          borderWidth: 1,
           opacity: inactive ? 0.5 : pressed ? 0.75 : 1,
         },
         style,
@@ -124,7 +124,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   glassBase: {
-    borderRadius: 16,
+    borderRadius: Radius.medium,
   },
   glassPrimaryShadow:
     Platform.OS === "web"
@@ -144,7 +144,7 @@ const styles = StyleSheet.create({
   small: {
     minHeight: 34,
     paddingHorizontal: Spacing.three,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
   },
   content: {
     flexDirection: "row",

@@ -498,7 +498,7 @@ const styles = StyleSheet.create({
   iconBtn: {
     width: 32,
     height: 32,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -510,7 +510,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 4,
     paddingHorizontal: Spacing.two + 2,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
   },
   pill: {
     minHeight: 32,
@@ -519,7 +519,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 4,
     paddingHorizontal: Spacing.two + 2,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     borderWidth: 1,
   },
   hiddenBadge: {

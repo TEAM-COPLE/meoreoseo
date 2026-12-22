@@ -18,19 +18,25 @@ import { INITIAL_HABITS_WIDGET_PROPS, type HabitsWidgetProps } from './types';
 function HabitsWidgetLayout(props: HabitsWidgetProps, environment: WidgetEnvironment) {
   'widget';
 
-  const c = {
-    bg: '#0E0E11',
-    surface: '#1A1A20',
+  const fallback = {
+    bg: '#0A0A0BFF',
+    surface: '#18181DFF',
+    headerBg: '#00000000',
+    checkEmpty: '#FFFFFF33',
     text: '#FFFFFF',
-    textSecondary: '#8E8E9A',
-    tint: '#FFFFFF',
-    tintSoft: '#24242C',
-    onTint: '#0E0E11',
+    textSecondary: '#A1A1AA',
+    tint: '#F4F4F5',
+    tintSoft: '#27272EFF',
+    onTint: '#09090B',
     success: '#4ADE80',
-    warm: '#FBBF24',
-    danger: '#FF6B78',
-    dangerSoft: '#2B1418',
+    warm: '#FCD34D',
+    danger: '#FF7B89',
+    dangerSoft: '#3B151BFF',
   };
+  const c =
+    (props.useSystemTheme && environment?.colorScheme === 'light'
+      ? props.themeLight
+      : props.themeDark) ?? fallback;
 
   const maxItems = environment.widgetFamily === 'systemLarge' ? 5 : 3;
 
@@ -70,7 +76,7 @@ function HabitsWidgetLayout(props: HabitsWidgetProps, environment: WidgetEnviron
               foregroundStyle(c.tint),
               padding({ horizontal: 9, vertical: 4 }),
               background(c.tintSoft),
-              cornerRadius(99),
+              cornerRadius(8),
             ]}>
             + 추가
           </Text>
@@ -136,7 +142,8 @@ function HabitsWidgetLayout(props: HabitsWidgetProps, environment: WidgetEnviron
                 </Text>
                 <Spacer />
                 {item.streak > 0 ? (
-                  <Text modifiers={[font({ size: 11, weight: 'semibold' }), foregroundStyle(c.warm)]}>
+                  <Text
+                    modifiers={[font({ size: 11, weight: 'semibold' }), foregroundStyle(c.warm)]}>
                     {`🔥 ${item.streak}일`}
                   </Text>
                 ) : null}

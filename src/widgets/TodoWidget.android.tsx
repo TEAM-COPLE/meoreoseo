@@ -10,26 +10,32 @@ import {
   size,
   width,
 } from '@expo/ui/jetpack-compose/modifiers';
-import { createWidget } from 'expo-widgets';
+import { createWidget, type WidgetEnvironment } from 'expo-widgets';
 
 import { INITIAL_TODO_WIDGET_PROPS, type TodoWidgetProps } from './types';
 
-function TodoWidgetLayout(props: TodoWidgetProps) {
+function TodoWidgetLayout(props: TodoWidgetProps, environment: WidgetEnvironment) {
   'widget';
 
-  const c = {
-    bg: '#0E0E11',
-    surface: '#1A1A20',
+  const fallback = {
+    bg: '#0A0A0BFF',
+    surface: '#18181DFF',
+    headerBg: '#00000000',
+    checkEmpty: '#FFFFFF33',
     text: '#FFFFFF',
-    textSecondary: '#8E8E9A',
-    tint: '#FFFFFF',
-    tintSoft: '#24242C',
-    onTint: '#0E0E11',
+    textSecondary: '#A1A1AA',
+    tint: '#F4F4F5',
+    tintSoft: '#27272EFF',
+    onTint: '#09090B',
     success: '#4ADE80',
-    warm: '#FBBF24',
-    danger: '#FF6B78',
-    dangerSoft: '#2B1418',
+    warm: '#FCD34D',
+    danger: '#FF7B89',
+    dangerSoft: '#3B151BFF',
   };
+  const c =
+    (props.useSystemTheme && environment?.colorScheme === 'light'
+      ? props.themeLight
+      : props.themeDark) ?? fallback;
 
   const nextTodo = props.items.find((t) => !t.done) ?? props.items[0] ?? null;
 
@@ -39,7 +45,7 @@ function TodoWidgetLayout(props: TodoWidgetProps) {
         <Box contentAlignment="centerStart" modifiers={[fillMaxWidth(), padding(0, 0, 58, 0)]}>
           <Button
             {...({ target: 'open:/todos' } as object)}
-            colors={{ containerColor: c.bg, contentColor: c.text }}
+            colors={{ containerColor: c.headerBg, contentColor: c.text }}
             contentPadding={{ start: 0, top: 0, end: 0, bottom: 0 }}>
             <Row verticalAlignment="center">
               <Box modifiers={[size(8, 8), background(c.tint), cornerRadius(99)]} />
@@ -73,7 +79,7 @@ function TodoWidgetLayout(props: TodoWidgetProps) {
             {...({ target: 'open:/todos?add=1' } as object)}
             colors={{ containerColor: c.tintSoft, contentColor: c.tint }}
             contentPadding={{ start: 8, top: 4, end: 8, bottom: 4 }}
-            modifiers={[cornerRadius(99)]}>
+            modifiers={[cornerRadius(8)]}>
             <Box contentAlignment="center">
               <Text color={c.tint} style={{ fontSize: 11, fontWeight: '700' }}>
                 + 추가
@@ -120,13 +126,15 @@ function TodoWidgetLayout(props: TodoWidgetProps) {
                 contentPadding={{ start: 10, top: 8, end: 10, bottom: 8 }}
                 modifiers={[fillMaxWidth(), cornerRadius(10)]}>
                 <Box modifiers={[fillMaxWidth()]}>
-                  <Box contentAlignment="centerStart" modifiers={[fillMaxWidth(), padding(0, 0, item.dueLabel ? 46 : 0, 0)]}>
+                  <Box
+                    contentAlignment="centerStart"
+                    modifiers={[fillMaxWidth(), padding(0, 0, item.dueLabel ? 46 : 0, 0)]}>
                     <Row verticalAlignment="center">
                       <Box
                         contentAlignment="center"
                         modifiers={[
                           size(18, 18),
-                          background(item.done ? c.tint : c.bg),
+                          background(item.done ? c.tint : c.checkEmpty),
                           cornerRadius(6),
                         ]}>
                         <Text

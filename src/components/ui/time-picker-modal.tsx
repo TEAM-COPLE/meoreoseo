@@ -13,6 +13,13 @@ import { Spacing } from '@/constants/theme';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
 
 import { Button } from './button';
+import {
+  AnimatedModalCard,
+  MODAL_BACKDROP_ALPHA,
+  MODAL_PADDING,
+  MODAL_RADIUS,
+  ModalHeader,
+} from './themed-modal';
 import { TimeDialPicker } from './time-dial-picker';
 
 export type TimePickerResult =
@@ -174,7 +181,7 @@ function TimePickerBackdrop({ picker }: { picker: ActiveTimePicker }) {
       style={[
         styles.backdrop,
         {
-          backgroundColor: getModalBackdropColor(resolvedScheme, isGlass, 0.64),
+          backgroundColor: getModalBackdropColor(resolvedScheme, isGlass, MODAL_BACKDROP_ALPHA),
           paddingTop: insets.top + Spacing.three,
           paddingBottom: insets.bottom + Spacing.three,
         },
@@ -187,8 +194,7 @@ function TimePickerBackdrop({ picker }: { picker: ActiveTimePicker }) {
         onPress={() => finishPicker({ kind: 'cancel' })}
       />
 
-      <View
-        accessibilityViewIsModal
+      <AnimatedModalCard
         style={[
           styles.dialog,
           glassDialog,
@@ -204,15 +210,16 @@ function TimePickerBackdrop({ picker }: { picker: ActiveTimePicker }) {
               shadowOffset: { width: 0, height: 10 },
             },
         ]}>
-        <GlassEffectLayer borderRadius={22} variant="modal" />
-        <View style={styles.dialogHeader}>
-          <ThemedText accessibilityRole="header" style={styles.dialogTitle}>
-            {picker.title}
-          </ThemedText>
-          <ThemedText type="smallBold" themeColor="tint" style={styles.previewText}>
-            {formatKoreanAnd24(hour, minute)}
-          </ThemedText>
-        </View>
+        <GlassEffectLayer borderRadius={MODAL_RADIUS} variant="modal" />
+        <ModalHeader
+          title={picker.title}
+          right={
+            <ThemedText type="smallBold" themeColor="tint" style={styles.previewText}>
+              {formatKoreanAnd24(hour, minute)}
+            </ThemedText>
+          }
+          onClose={() => finishPicker({ kind: 'cancel' })}
+        />
 
         <TimeDialPicker
           hour={hour}
@@ -243,7 +250,7 @@ function TimePickerBackdrop({ picker }: { picker: ActiveTimePicker }) {
             onPress={() => finishPicker({ kind: 'select', hour, minute })}
           />
         </View>
-      </View>
+      </AnimatedModalCard>
     </View>
   );
 }
@@ -263,25 +270,16 @@ const styles = StyleSheet.create({
   dialog: {
     width: '100%',
     maxWidth: 400,
-    borderRadius: 20,
+    borderRadius: MODAL_RADIUS,
     borderWidth: 1,
-    padding: Spacing.three,
+    padding: MODAL_PADDING,
     gap: Spacing.three,
+    overflow: 'hidden',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.25,
     shadowRadius: 24,
     elevation: 16,
-  },
-  dialogHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
-  },
-  dialogTitle: {
-    fontSize: 18,
-    fontWeight: '700',
   },
   previewText: {
     fontVariant: ['tabular-nums'],

@@ -27,7 +27,7 @@ export default function PrivacyScreen() {
         <ThemedText type="small" themeColor="textSecondary">
           시행일: {LEGAL_EFFECTIVE_DATE}
         </ThemedText>
-        <ThemedText type="small" style={styles.body}>
+        <ThemedText type="small" selectable style={styles.body}>
           {PRIVACY_INTRO}
         </ThemedText>
       </Card>
@@ -37,7 +37,12 @@ export default function PrivacyScreen() {
           <ThemedText type="smallBold">{section.title}</ThemedText>
           <View style={styles.paragraphs}>
             {section.paragraphs.map((text, idx) => (
-              <ThemedText key={idx} type="small" themeColor="textSecondary" style={styles.body}>
+              <ThemedText
+                key={idx}
+                type="small"
+                selectable
+                themeColor="textSecondary"
+                style={styles.body}>
                 {text}
               </ThemedText>
             ))}

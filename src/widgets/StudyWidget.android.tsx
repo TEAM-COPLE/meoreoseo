@@ -18,35 +18,40 @@ import {
   size,
   width,
 } from '@expo/ui/jetpack-compose/modifiers';
-import { createWidget } from 'expo-widgets';
+import { createWidget, type WidgetEnvironment } from 'expo-widgets';
 
 import { INITIAL_STUDY_WIDGET_PROPS, type StudyWidgetProps } from './types';
 
-function StudyWidgetLayout(props: StudyWidgetProps) {
+function StudyWidgetLayout(props: StudyWidgetProps, environment: WidgetEnvironment) {
   'widget';
 
-  const c = {
-    bg: '#0E0E11',
-    surface: '#1A1A20',
+  const fallback = {
+    bg: '#0A0A0BFF',
+    surface: '#18181DFF',
+    headerBg: '#00000000',
+    checkEmpty: '#FFFFFF33',
     text: '#FFFFFF',
-    textSecondary: '#8E8E9A',
-    tint: '#FFFFFF',
-    tintSoft: '#24242C',
-    onTint: '#0E0E11',
+    textSecondary: '#A1A1AA',
+    tint: '#F4F4F5',
+    tintSoft: '#27272EFF',
+    onTint: '#09090B',
     success: '#4ADE80',
-    warm: '#FBBF24',
-    danger: '#FF6B78',
-    dangerSoft: '#2B1418',
+    warm: '#FCD34D',
+    danger: '#FF7B89',
+    dangerSoft: '#3B151BFF',
   };
+  const c =
+    (props.useSystemTheme && environment?.colorScheme === 'light'
+      ? props.themeLight
+      : props.themeDark) ?? fallback;
 
   return (
     <Column modifiers={[fillMaxSize(), background(c.bg), cornerRadius(20), paddingAll(12)]}>
-      {/* 헤더: 4x1에서도 오늘 공부 시간과 시작 버튼이 바로 보이도록 배치 */}
       <Box modifiers={[fillMaxWidth()]}>
         <Box contentAlignment="centerStart" modifiers={[fillMaxWidth(), padding(0, 0, 58, 0)]}>
           <Button
             {...({ target: 'open:/study' } as object)}
-            colors={{ containerColor: c.bg, contentColor: c.text }}
+            colors={{ containerColor: c.headerBg, contentColor: c.text }}
             contentPadding={{ start: 0, top: 0, end: 0, bottom: 0 }}>
             <Row verticalAlignment="center">
               <Box modifiers={[size(8, 8), background(c.tint), cornerRadius(99)]} />
@@ -76,7 +81,7 @@ function StudyWidgetLayout(props: StudyWidgetProps) {
             {...({ target: 'open:/study' } as object)}
             colors={{ containerColor: c.tintSoft, contentColor: c.tint }}
             contentPadding={{ start: 8, top: 4, end: 8, bottom: 4 }}
-            modifiers={[cornerRadius(99)]}>
+            modifiers={[cornerRadius(8)]}>
             <Box contentAlignment="center">
               <Text color={c.tint} style={{ fontSize: 11, fontWeight: '700' }}>
                 ▶ 시작
@@ -88,7 +93,6 @@ function StudyWidgetLayout(props: StudyWidgetProps) {
 
       <Spacer modifiers={[height(8)]} />
 
-      {/* 오늘 공부 시간 & 목표 */}
       <Button
         {...({ target: 'open:/study' } as object)}
         colors={{ containerColor: c.surface, contentColor: c.text }}
@@ -96,7 +100,9 @@ function StudyWidgetLayout(props: StudyWidgetProps) {
         modifiers={[fillMaxWidth(), cornerRadius(12)]}>
         <Column modifiers={[fillMaxWidth()]}>
           <Box modifiers={[fillMaxWidth()]}>
-            <Box contentAlignment="centerStart" modifiers={[fillMaxWidth(), padding(0, 0, 100, 0)]}>
+            <Box
+              contentAlignment="centerStart"
+              modifiers={[fillMaxWidth(), padding(0, 0, 100, 0)]}>
               <Text
                 color={props.isGoalMet ? c.success : c.text}
                 maxLines={1}
@@ -119,7 +125,7 @@ function StudyWidgetLayout(props: StudyWidgetProps) {
               <LinearProgressIndicator
                 progress={props.goalProgress}
                 color={props.isGoalMet ? c.success : c.tint}
-                trackColor={c.bg}
+                trackColor={c.checkEmpty}
                 modifiers={[fillMaxWidth(), height(6), cornerRadius(99)]}
               />
             </Column>
@@ -129,13 +135,12 @@ function StudyWidgetLayout(props: StudyWidgetProps) {
 
       <Spacer modifiers={[height(8)]} />
 
-      {/* 빠른 테마 타이머 실행 */}
       <Row verticalAlignment="center" modifiers={[fillMaxWidth()]}>
         <Button
           {...({ target: 'open:/study?launch=flight' } as object)}
           colors={{ containerColor: c.tintSoft, contentColor: c.tint }}
           contentPadding={{ start: 9, top: 5, end: 9, bottom: 5 }}
-          modifiers={[cornerRadius(99)]}>
+          modifiers={[cornerRadius(8)]}>
           <Box contentAlignment="center">
             <Text color={c.tint} style={{ fontSize: 11, fontWeight: '700' }}>
               ✈️ 비행기
@@ -147,7 +152,7 @@ function StudyWidgetLayout(props: StudyWidgetProps) {
           {...({ target: 'open:/study?launch=space' } as object)}
           colors={{ containerColor: c.tintSoft, contentColor: c.tint }}
           contentPadding={{ start: 9, top: 5, end: 9, bottom: 5 }}
-          modifiers={[cornerRadius(99)]}>
+          modifiers={[cornerRadius(8)]}>
           <Box contentAlignment="center">
             <Text color={c.tint} style={{ fontSize: 11, fontWeight: '700' }}>
               🚀 우주선

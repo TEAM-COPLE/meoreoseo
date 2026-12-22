@@ -241,7 +241,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   topBarWide: {
-    maxWidth: 1440,
+    maxWidth: 1480,
   },
   topHeaderRow: {
     flexDirection: 'row',
@@ -278,7 +278,7 @@ const styles = StyleSheet.create({
   closeBtn: {
     width: 34,
     height: 34,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
@@ -286,7 +286,7 @@ const styles = StyleSheet.create({
   wideBody: {
     flex: 1,
     width: '100%',
-    maxWidth: 1440,
+    maxWidth: 1480,
     alignSelf: 'center',
     flexDirection: 'row',
     gap: Spacing.three,
@@ -302,8 +302,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   wideRightPane: {
-    width: 420,
-    maxWidth: '42%',
+    width: 440,
+    maxWidth: '40%',
   },
   wideRightContent: {
     gap: Spacing.three,

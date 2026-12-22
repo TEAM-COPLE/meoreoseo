@@ -79,7 +79,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
     paddingHorizontal: 20,
     paddingVertical: 10,
-    borderRadius: 999,
+    borderRadius: 12,
     backgroundColor: '#FFFFFF',
   },
   buttonText: {

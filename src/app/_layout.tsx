@@ -201,13 +201,23 @@ function ThemedRootNavigator() {
               <Stack
                 screenOptions={{
                   headerShown: false,
+                  animation: Platform.OS === 'web' ? 'none' : 'ios_from_right',
+                  animationDuration: 260,
+                  gestureEnabled: true,
                   contentStyle:
                     Platform.OS === 'web' && isGlass
                       ? { backgroundColor: 'transparent' }
                       : undefined,
                 }}>
                 <Stack.Protected guard={signedIn} redirectTo="/sign-in">
-                  <Stack.Screen name="(tabs)" />
+                  <Stack.Screen
+                    name="(tabs)"
+                    options={
+                      Platform.OS !== 'web'
+                        ? { animation: 'fade', animationDuration: 200 }
+                        : undefined
+                    }
+                  />
                   {/* 메모장. 탭 위에 전체 화면으로 열린다. */}
                   <Stack.Screen name="note/[id]" />
                   {/* 습관 관리. 오늘 화면에서 연다. */}
@@ -222,12 +232,28 @@ function ThemedRootNavigator() {
                   <Stack.Screen name="study-group/[id]" />
                   {/* 설정 화면. 자체 헤더와 뒤로 가기 버튼을 사용해 웹 새로고침 후에도 유지된다. */}
                   <Stack.Screen name="settings" />
+                  {/* 홈 화면 위젯 디자인 커스텀 설정 */}
+                  <Stack.Screen
+                    name="widget-settings"
+                    options={
+                      Platform.OS !== 'web'
+                        ? { animation: 'slide_from_bottom', animationDuration: 280 }
+                        : undefined
+                    }
+                  />
                   {/* 예전 주소. 설정 화면으로 바로 넘어간다. */}
                   <Stack.Screen name="account" />
                 </Stack.Protected>
 
                 <Stack.Protected guard={!signedIn} redirectTo="/">
-                  <Stack.Screen name="sign-in" options={{ headerShown: false }} />
+                  <Stack.Screen
+                    name="sign-in"
+                    options={{
+                      headerShown: false,
+                      animation: Platform.OS === 'web' ? 'none' : 'fade',
+                      animationDuration: 220,
+                    }}
+                  />
                 </Stack.Protected>
 
                 {/* 구글·카카오 로그인을 마치고 돌아오는 화면 */}
@@ -297,7 +323,7 @@ const fallbackStyles = StyleSheet.create({
     marginTop: 4,
     paddingHorizontal: 20,
     paddingVertical: 10,
-    borderRadius: 999,
+    borderRadius: 12,
     backgroundColor: '#FFFFFF',
   },
   buttonText: {

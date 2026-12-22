@@ -32,6 +32,12 @@ import {
     getGlassSurfaceStyle,
     getModalBackdropColor,
 } from "@/components/ui/glass-surface";
+import {
+    AnimatedModalCard,
+    MODAL_BACKDROP_ALPHA,
+    MODAL_RADIUS,
+    ModalCloseButton,
+} from "@/components/ui/themed-modal";
 import { Radius, Spacing } from "@/constants/theme";
 import { useEvents } from "@/hooks/use-events";
 import { useNotes } from "@/hooks/use-notes";
@@ -271,14 +277,14 @@ function CommandPaletteModal({ onClose }: { onClose: () => void }) {
             backgroundColor: getModalBackdropColor(
               resolvedScheme,
               isGlass,
-              0.55,
+              MODAL_BACKDROP_ALPHA,
             ),
           },
         ]}
       >
         <GlassModalBackdrop />
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View
+        <AnimatedModalCard
           style={[
             styles.dialog,
             glassDialog,
@@ -295,7 +301,7 @@ function CommandPaletteModal({ onClose }: { onClose: () => void }) {
               },
           ]}
         >
-          <GlassEffectLayer borderRadius={18} variant="modal" />
+          <GlassEffectLayer borderRadius={MODAL_RADIUS} variant="modal" />
           {/* 상단 탭 전환 */}
           <View style={[styles.modeBar, { borderBottomColor: theme.border }]}>
             <View style={styles.modeTabs}>
@@ -335,15 +341,7 @@ function CommandPaletteModal({ onClose }: { onClose: () => void }) {
                 );
               })}
             </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="닫기"
-              hitSlop={10}
-              onPress={onClose}
-              style={styles.closeBtn}
-            >
-              <X size={16} color={theme.textSecondary} strokeWidth={2} />
-            </Pressable>
+            <ModalCloseButton onPress={onClose} />
           </View>
 
           {mode === "search" ? (
@@ -603,7 +601,7 @@ function CommandPaletteModal({ onClose }: { onClose: () => void }) {
               ) : null}
             </View>
           )}
-        </View>
+        </AnimatedModalCard>
       </View>
     </Modal>
   );
@@ -622,7 +620,7 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 560,
     maxHeight: "78%",
-    borderRadius: Radius.large,
+    borderRadius: MODAL_RADIUS,
     borderWidth: 1,
     overflow: "hidden",
   },
@@ -641,11 +639,8 @@ const styles = StyleSheet.create({
   modeChip: {
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     borderWidth: 1,
-  },
-  closeBtn: {
-    padding: 4,
   },
   searchRow: {
     flexDirection: "row",

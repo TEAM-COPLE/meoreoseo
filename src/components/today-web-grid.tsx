@@ -1,267 +1,191 @@
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  CloudSun,
+  Columns2,
+  Columns3,
   Eye,
   EyeOff,
   GripVertical,
-  Minus,
-  Plus,
+  LayoutGrid,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react-native';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ComponentRef,
-  type ReactNode,
-} from 'react';
-import { Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
+  Platform,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type ViewStyle,
+} from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
-  MAX_COL_SPAN,
-  MAX_ROW_SPAN,
-  MIN_COL_SPAN,
-  MIN_ROW_SPAN,
   TODAY_SECTION_LABELS,
-  WEB_GRID_COLS,
-  type TodayGridSize,
   type TodaySectionId,
+  type WebBoardLayout,
+  type WebColumnCount,
+  type WebSlotId,
+  type WebWeatherMode,
 } from '@/hooks/use-today-layout';
 
-const ROW_BASE_HEIGHT = 96;
-const GRID_GAP = Spacing.three;
-/** 모바일 오늘 화면 편집(today-board-edit.tsx)과 동일한 120ms ease-out-quad 감각 */
-const SHIFT_DURATION_MS = 120;
-const MOBILE_EASE_OUT_QUAD = 'cubic-bezier(0.25, 0.46, 0.45, 0.94)';
-const DRAG_SCALE = 1.015;
-
-type ResizeAxis = 'x' | 'y' | 'xy';
-
 type Props = {
-  shownOrder: TodaySectionId[];
+  webBoard: WebBoardLayout;
+  webWeatherMode: WebWeatherMode;
+  webShowSummary: boolean;
   hidden: TodaySectionId[];
-  webGrid: Record<TodaySectionId, TodayGridSize>;
   editingLayout: boolean;
-  onMoveSection: (id: TodaySectionId, direction: -1 | 1) => void;
-  onSetOrder: (next: TodaySectionId[]) => void;
+  onSetColumnCount: (count: WebColumnCount) => void;
+  onSetWebWeatherMode: (mode: WebWeatherMode) => void;
+  onSetWebShowSummary: (show: boolean) => void;
+  onMoveWebCard: (id: TodaySectionId, slot: WebSlotId, index: number) => void;
+  onStepWebCard: (id: TodaySectionId, direction: -1 | 1) => void;
+  onShiftWebCardColumn: (id: TodaySectionId, direction: -1 | 1) => void;
+  onToggleWebFullWidth: (id: TodaySectionId) => void;
   onToggleHidden: (id: TodaySectionId) => void;
-  onSetGridSize: (id: TodaySectionId, patch: Partial<TodayGridSize>) => void;
   renderSection: (id: TodaySectionId, index: number) => ReactNode;
 };
 
-type ActiveDrag = {
-  id: TodaySectionId;
-  pointerX: number;
-  pointerY: number;
-  grabOffsetX: number;
-  grabOffsetY: number;
+type DropTarget = {
+  slot: WebSlotId;
+  index: number;
 };
 
-type ResizeGhost = {
+type DragOverlay = {
   id: TodaySectionId;
+  x: number;
+  y: number;
   width: number;
-  height: number;
+  offsetX: number;
+  offsetY: number;
 };
 
-function clamp(n: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, n));
-}
-
-function reorderIds(list: TodaySectionId[], fromIndex: number, toIndex: number): TodaySectionId[] {
-  const next = [...list];
-  const [moved] = next.splice(fromIndex, 1);
-  next.splice(toIndex, 0, moved);
-  return next;
+function slotKey(slot: WebSlotId): string {
+  return typeof slot === 'number' ? `col-${slot}` : slot;
 }
 
 /**
- * 데스크톱 웹 오늘 화면 전용 6열 커스텀 그리드.
- * - 편집 모드에서 제목 손잡이를 끌어 마우스를 따라 부드럽게 이동하며 순서를 바꿀 수 있다.
- * - 오른쪽·아래·우측하단 핸들을 끌어 실시간 탄성 가이드와 함께 가로(2~6칸)·세로(1~3행) 크기를 조절한다.
- * - Web Animations API(WAAPI) 기반 스프링 FLIP 애니메이션으로 이동·리사이즈 시 모든 블럭이 자연스럽게 미끄러진다.
+ * 데스크톱 웹 오늘 화면 전용 컬럼 기반 대시보드.
+ * - 2열 / 3열 컬럼 + 상단·하단 전체 너비 영역으로 구성되어 세로 빈틈이 전혀 생기지 않는다.
+ * - 편집 모드에서 카드 헤더 손잡이를 끌어 원하는 열·위치·전체 너비 영역에 정확히 드롭할 수 있다.
+ * - 드롭 위치에 실시간 인디케이터 바를 표시해 예측 가능한 배치를 제공한다.
  */
 export function TodayWebGrid({
-  shownOrder,
+  webBoard,
+  webWeatherMode,
+  webShowSummary,
   hidden,
-  webGrid,
   editingLayout,
-  onMoveSection,
-  onSetOrder,
+  onSetColumnCount,
+  onSetWebWeatherMode,
+  onSetWebShowSummary,
+  onMoveWebCard,
+  onStepWebCard,
+  onShiftWebCardColumn,
+  onToggleWebFullWidth,
   onToggleHidden,
-  onSetGridSize,
   renderSection,
 }: Props) {
   const theme = useTheme();
-  const gridRef = useRef<ComponentRef<typeof View>>(null);
-  const cellRefs = useRef<Partial<Record<TodaySectionId, HTMLElement | null>>>({});
-  const prevRectsRef = useRef<Partial<Record<TodaySectionId, DOMRect>>>({});
-  const runningAnimsRef = useRef<Partial<Record<TodaySectionId, Animation>>>({});
-  const activeDragRef = useRef<ActiveDrag | null>(null);
-  const lastDragFloatRef = useRef<{ id: TodaySectionId; dx: number; dy: number } | null>(null);
+  const { width } = useWindowDimensions();
 
-  const [draggingId, setDraggingId] = useState<TodaySectionId | null>(null);
-  const [resizingState, setResizingState] = useState<{
-    id: TodaySectionId;
-    axis: ResizeAxis;
-  } | null>(null);
-  const [resizeGhost, setResizeGhost] = useState<ResizeGhost | null>(null);
-  const resizingId = resizingState?.id ?? null;
+  // 3열 설정이라도 화면 폭이 1180px 미만(일반 모드)이면 2열로 접어 가독성을 유지한다.
+  const effectiveCols: TodaySectionId[][] = useMemo(() => {
+    if (editingLayout || webBoard.columnCount === 2 || width >= 1180) {
+      return webBoard.columns.slice(0, webBoard.columnCount);
+    }
+    const c0 = [...(webBoard.columns[0] ?? [])];
+    const c1 = [...(webBoard.columns[1] ?? [])];
+    const c2 = webBoard.columns[2] ?? [];
+    for (const id of c2) {
+      if (c0.length <= c1.length) c0.push(id);
+      else c1.push(id);
+    }
+    return [c0, c1];
+  }, [editingLayout, webBoard, width]);
 
-  const orderRef = useRef(shownOrder);
-  const gridRefState = useRef(webGrid);
-  const lastSwapAtRef = useRef(0);
+  const zoneRefs = useRef<Record<string, HTMLElement | null>>({});
+  const cardRefs = useRef<Partial<Record<TodaySectionId, HTMLElement | null>>>({});
+
+  const [dragOverlay, setDragOverlay] = useState<DragOverlay | null>(null);
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const dropTargetRef = useRef<DropTarget | null>(null);
+  const boardRef = useRef(webBoard);
 
   useEffect(() => {
-    orderRef.current = shownOrder;
-  }, [shownOrder]);
-
-  useEffect(() => {
-    gridRefState.current = webGrid;
-  }, [webGrid]);
+    boardRef.current = webBoard;
+  }, [webBoard]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
-    if (!editingLayout && !draggingId && !resizingState) return;
+    if (!dragOverlay) return;
     const prevCursor = document.body.style.cursor;
     const prevSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'grabbing';
     document.body.style.userSelect = 'none';
-    if (draggingId || resizingState) {
-      document.body.style.cursor = draggingId
-        ? 'grabbing'
-        : resizingState?.axis === 'x'
-          ? 'ew-resize'
-          : resizingState?.axis === 'y'
-            ? 'ns-resize'
-            : 'nwse-resize';
-    }
     return () => {
       document.body.style.cursor = prevCursor;
       document.body.style.userSelect = prevSelect;
     };
-  }, [editingLayout, draggingId, resizingState]);
+  }, [dragOverlay]);
 
-  /** 현재 드래그 중인 카드를 마우스 커서 위치에 맞춰 60fps로 따라오게 갱신한다. */
-  function syncDraggedCardTransform() {
-    const drag = activeDragRef.current;
-    if (!drag) return;
-    const el = cellRefs.current[drag.id];
-    if (!el) return;
-    // 현재 transform 을 잠시 빼고 실제 그리드 슬롯 좌표를 구해 커서까지의 차이를 계산한다.
-    const savedTransform = el.style.transform;
-    el.style.transform = '';
-    const slotRect = el.getBoundingClientRect();
-    const dx = drag.pointerX - drag.grabOffsetX - slotRect.left;
-    const dy = drag.pointerY - drag.grabOffsetY - slotRect.top;
-    el.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${DRAG_SCALE})`;
-    lastDragFloatRef.current = { id: drag.id, dx, dy };
-    void savedTransform;
+  function getSlotItems(board: WebBoardLayout, slot: WebSlotId): TodaySectionId[] {
+    if (slot === 'top') return board.top;
+    if (slot === 'bottom') return board.bottom;
+    return board.columns[slot] ?? [];
   }
 
-  // WAAPI 기반 스프링 FLIP 애니메이션: 순서·크기가 바뀔 때 모든 블럭이 자연스럽게 미끄러진다.
-  useLayoutEffect(() => {
-    if (Platform.OS !== 'web') return;
-    const prevRects = prevRectsRef.current;
-    const nextRects: Partial<Record<TodaySectionId, DOMRect>> = {};
-    const activeDragId = activeDragRef.current?.id ?? null;
+  function computeDropTarget(clientX: number, clientY: number, draggingId: TodaySectionId): DropTarget | null {
+    const board = boardRef.current;
+    const candidateSlots: WebSlotId[] = [
+      'top',
+      ...(Array.from({ length: board.columnCount }, (_, i) => i as 0 | 1 | 2)),
+      'bottom',
+    ];
 
-    for (const id of shownOrder) {
-      const el = cellRefs.current[id];
+    let matchedSlot: WebSlotId | null = null;
+    for (const slot of candidateSlots) {
+      const el = zoneRefs.current[slotKey(slot)];
       if (!el || typeof el.getBoundingClientRect !== 'function') continue;
-
-      // 드래그 중인 카드는 마우스를 따라다니므로 FLIP 대신 커서 오프셋만 재정렬한다.
-      if (id === activeDragId) {
-        syncDraggedCardTransform();
-        nextRects[id] = el.getBoundingClientRect();
-        continue;
-      }
-
-      // 이전 WAAPI 애니메이션이 남아 있으면 즉시 정리하고 현재 실제 좌표를 측정한다.
-      const prevAnim = runningAnimsRef.current[id];
-      if (prevAnim) {
-        prevAnim.cancel();
-        runningAnimsRef.current[id] = undefined;
-      }
-
-      const next = el.getBoundingClientRect();
-      nextRects[id] = next;
-
-      // 방금 드롭한 카드라면 떠 있던 위치에서 최종 슬롯으로 부드럽게 안착시킨다.
-      const dropped = lastDragFloatRef.current;
-      if (dropped && dropped.id === id) {
-        lastDragFloatRef.current = null;
-        if (typeof el.animate === 'function') {
-          const anim = el.animate(
-            [
-              { transform: `translate3d(${dropped.dx}px, ${dropped.dy}px, 0) scale(${DRAG_SCALE})` },
-              { transform: 'translate3d(0, 0, 0) scale(1)' },
-            ],
-            {
-              duration: SHIFT_DURATION_MS,
-              easing: MOBILE_EASE_OUT_QUAD,
-            },
-          );
-          runningAnimsRef.current[id] = anim;
-          anim.onfinish = () => {
-            if (runningAnimsRef.current[id] === anim) {
-              runningAnimsRef.current[id] = undefined;
-            }
-          };
-        }
-        continue;
-      }
-
-      const prev = prevRects[id];
-      if (!prev || prev.width <= 0 || prev.height <= 0 || next.width <= 0 || next.height <= 0) {
-        continue;
-      }
-
-      const dx = prev.left - next.left;
-      const dy = prev.top - next.top;
-      const moved = Math.abs(dx) > 1 || Math.abs(dy) > 1;
-      if (!moved) continue;
-
-      if (typeof el.animate === 'function') {
-        const anim = el.animate(
-          [
-            {
-              transform: `translate3d(${dx}px, ${dy}px, 0)`,
-            },
-            {
-              transform: 'translate3d(0, 0, 0)',
-            },
-          ],
-          {
-            duration: SHIFT_DURATION_MS,
-            easing: MOBILE_EASE_OUT_QUAD,
-          },
-        );
-        runningAnimsRef.current[id] = anim;
-        anim.onfinish = () => {
-          if (runningAnimsRef.current[id] === anim) {
-            runningAnimsRef.current[id] = undefined;
-          }
-        };
+      const rect = el.getBoundingClientRect();
+      if (
+        clientX >= rect.left - 8 &&
+        clientX <= rect.right + 8 &&
+        clientY >= rect.top - 8 &&
+        clientY <= rect.bottom + 8
+      ) {
+        matchedSlot = slot;
+        break;
       }
     }
 
-    prevRectsRef.current = nextRects;
-  }, [shownOrder, webGrid, editingLayout]);
+    if (matchedSlot === null) return null;
 
-  function snapshotRects() {
-    const map: Partial<Record<TodaySectionId, DOMRect>> = {};
-    for (const id of orderRef.current) {
-      const el = cellRefs.current[id];
-      if (el && typeof el.getBoundingClientRect === 'function') {
-        map[id] = el.getBoundingClientRect();
+    const items = getSlotItems(board, matchedSlot);
+    let insertIdx = items.length;
+    for (let i = 0; i < items.length; i += 1) {
+      const itemId = items[i];
+      if (itemId === draggingId) continue;
+      const cardEl = cardRefs.current[itemId];
+      if (!cardEl || typeof cardEl.getBoundingClientRect !== 'function') continue;
+      const rect = cardEl.getBoundingClientRect();
+      const midY = rect.top + rect.height / 2;
+      if (clientY < midY) {
+        insertIdx = i;
+        break;
       }
     }
-    prevRectsRef.current = map;
+
+    return { slot: matchedSlot, index: insertIdx };
   }
 
-  function startReorderDrag(id: TodaySectionId, event: unknown) {
+  function startDrag(id: TodaySectionId, event: unknown) {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const e = event as {
       clientX?: number;
@@ -275,103 +199,53 @@ export function TodayWebGrid({
 
     const startX = e.clientX ?? e.nativeEvent?.clientX ?? 0;
     const startY = e.clientY ?? e.nativeEvent?.clientY ?? 0;
-    const el = cellRefs.current[id];
-    if (!el) return;
+    const cardEl = cardRefs.current[id];
+    const rect = cardEl?.getBoundingClientRect();
+    const overlayWidth = Math.min(rect?.width ?? 320, 420);
+    const offsetX = rect ? Math.min(startX - rect.left, overlayWidth - 24) : 40;
+    const offsetY = rect ? Math.min(startY - rect.top, 44) : 20;
 
-    const startRect = el.getBoundingClientRect();
-    activeDragRef.current = {
+    setDragOverlay({
       id,
-      pointerX: startX,
-      pointerY: startY,
-      grabOffsetX: startX - startRect.left,
-      grabOffsetY: startY - startRect.top,
-    };
+      x: startX,
+      y: startY,
+      width: overlayWidth,
+      offsetX,
+      offsetY,
+    });
 
-    snapshotRects();
-    setDraggingId(id);
-    syncDraggedCardTransform();
-
-    let rafId: number | null = null;
+    const initialTarget = computeDropTarget(startX, startY, id);
+    dropTargetRef.current = initialTarget;
+    setDropTarget(initialTarget);
 
     const onMove = (moveEvent: PointerEvent) => {
-      if (!activeDragRef.current) return;
-      activeDragRef.current.pointerX = moveEvent.clientX;
-      activeDragRef.current.pointerY = moveEvent.clientY;
-
-      if (rafId === null) {
-        rafId = window.requestAnimationFrame(() => {
-          rafId = null;
-          syncDraggedCardTransform();
-        });
-      }
-
-      const now = Date.now();
-      if (now - lastSwapAtRef.current < 160) return;
-
-      const curOrder = orderRef.current;
-      const fromIdx = curOrder.indexOf(id);
-      if (fromIdx < 0) return;
-
-      for (let i = 0; i < curOrder.length; i += 1) {
-        const candidateId = curOrder[i];
-        if (candidateId === id) continue;
-        const targetEl = cellRefs.current[candidateId];
-        if (!targetEl) continue;
-        const rect = targetEl.getBoundingClientRect();
-        const padX = Math.min(26, rect.width * 0.16);
-        const padY = Math.min(22, rect.height * 0.16);
-        if (
-          moveEvent.clientX >= rect.left + padX &&
-          moveEvent.clientX <= rect.right - padX &&
-          moveEvent.clientY >= rect.top + padY &&
-          moveEvent.clientY <= rect.bottom - padY
-        ) {
-          lastSwapAtRef.current = now;
-          snapshotRects();
-          const next = reorderIds(curOrder, fromIdx, i);
-          orderRef.current = next;
-          onSetOrder(next);
-          break;
-        }
+      setDragOverlay((prev) =>
+        prev ? { ...prev, x: moveEvent.clientX, y: moveEvent.clientY } : null,
+      );
+      const nextTarget = computeDropTarget(moveEvent.clientX, moveEvent.clientY, id);
+      const prevTarget = dropTargetRef.current;
+      if (
+        nextTarget?.slot !== prevTarget?.slot ||
+        nextTarget?.index !== prevTarget?.index
+      ) {
+        dropTargetRef.current = nextTarget;
+        setDropTarget(nextTarget);
       }
     };
 
     const onUp = () => {
-      if (rafId !== null) {
-        window.cancelAnimationFrame(rafId);
-        rafId = null;
-      }
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
 
-      const draggedEl = cellRefs.current[id];
-      const floatInfo = lastDragFloatRef.current;
-      activeDragRef.current = null;
-      if (draggedEl) {
-        draggedEl.style.transform = '';
-        // 최종 자리로 부드럽게 안착시키는 드롭 애니메이션
-        if (floatInfo && floatInfo.id === id && typeof draggedEl.animate === 'function') {
-          lastDragFloatRef.current = null;
-          const anim = draggedEl.animate(
-            [
-              { transform: `translate3d(${floatInfo.dx}px, ${floatInfo.dy}px, 0) scale(${DRAG_SCALE})` },
-              { transform: 'translate3d(0, 0, 0) scale(1)' },
-            ],
-            {
-              duration: SHIFT_DURATION_MS,
-              easing: MOBILE_EASE_OUT_QUAD,
-            },
-          );
-          runningAnimsRef.current[id] = anim;
-          anim.onfinish = () => {
-            if (runningAnimsRef.current[id] === anim) {
-              runningAnimsRef.current[id] = undefined;
-            }
-          };
-        }
+      const finalTarget = dropTargetRef.current;
+      dropTargetRef.current = null;
+      setDropTarget(null);
+      setDragOverlay(null);
+
+      if (finalTarget) {
+        onMoveWebCard(id, finalTarget.slot, finalTarget.index);
       }
-      setDraggingId(null);
     };
 
     window.addEventListener('pointermove', onMove);
@@ -379,484 +253,612 @@ export function TodayWebGrid({
     window.addEventListener('pointercancel', onUp);
   }
 
-  function startResizeDrag(id: TodaySectionId, axis: ResizeAxis, event: unknown) {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-    const e = event as {
-      clientX?: number;
-      clientY?: number;
-      nativeEvent?: { clientX?: number; clientY?: number };
-      preventDefault?: () => void;
-      stopPropagation?: () => void;
-    };
-    e.preventDefault?.();
-    e.stopPropagation?.();
+  // 렌더링 시 StaggeredReveal용 순번 계산
+  let globalIdx = 0;
 
-    const startX = e.clientX ?? e.nativeEvent?.clientX ?? 0;
-    const startY = e.clientY ?? e.nativeEvent?.clientY ?? 0;
-    const startSize = gridRefState.current[id];
-    const gridEl = gridRef.current as unknown as HTMLElement | null;
-    const cellEl = cellRefs.current[id];
-    const startRect = cellEl?.getBoundingClientRect();
-    const gridWidth = gridEl?.getBoundingClientRect().width ?? 1080;
-    const colUnit = (gridWidth - GRID_GAP * (WEB_GRID_COLS - 1)) / WEB_GRID_COLS + GRID_GAP;
-    const rowUnit = ROW_BASE_HEIGHT + GRID_GAP;
+  function renderCard(
+    id: TodaySectionId,
+    slot: WebSlotId,
+    indexInSlot: number,
+    slotLength: number,
+  ) {
+    const revealIdx = globalIdx++;
+    const isHidden = hidden.includes(id);
+    if (!editingLayout && isHidden) return null;
 
-    let currentCol = startSize.colSpan;
-    let currentRow = startSize.rowSpan;
-
-    snapshotRects();
-    setResizingState({ id, axis });
-    if (startRect) {
-      setResizeGhost({ id, width: startRect.width, height: startRect.height });
+    if (!editingLayout) {
+      return (
+        <View key={id} style={styles.cardWrap}>
+          {renderSection(id, revealIdx)}
+        </View>
+      );
     }
 
-    const colThreshold = Math.max(40, colUnit * 0.45);
-    const rowThreshold = Math.max(40, rowUnit * 0.45);
-
-    const onMove = (moveEvent: PointerEvent) => {
-      const dx = moveEvent.clientX - startX;
-      const dy = moveEvent.clientY - startY;
-
-      if (startRect) {
-        const minW = colUnit * MIN_COL_SPAN - GRID_GAP;
-        const maxW = gridWidth;
-        const minH = ROW_BASE_HEIGHT;
-        const maxH = rowUnit * MAX_ROW_SPAN - GRID_GAP;
-        setResizeGhost({
-          id,
-          width:
-            axis === 'x' || axis === 'xy'
-              ? clamp(startRect.width + dx, minW, maxW)
-              : startRect.width,
-          height:
-            axis === 'y' || axis === 'xy'
-              ? clamp(startRect.height + dy, minH, maxH)
-              : startRect.height,
-        });
-      }
-
-      let nextCol = currentCol;
-      if (axis === 'x' || axis === 'xy') {
-        const deltaCols =
-          dx >= colThreshold
-            ? Math.max(1, Math.round(dx / colUnit))
-            : dx <= -colThreshold
-              ? Math.min(-1, Math.round(dx / colUnit))
-              : 0;
-        nextCol = clamp(startSize.colSpan + deltaCols, MIN_COL_SPAN, MAX_COL_SPAN);
-      }
-
-      let nextRow = currentRow;
-      if (axis === 'y' || axis === 'xy') {
-        const deltaRows =
-          dy >= rowThreshold
-            ? Math.max(1, Math.round(dy / rowUnit))
-            : dy <= -rowThreshold
-              ? Math.min(-1, Math.round(dy / rowUnit))
-              : 0;
-        nextRow = clamp(startSize.rowSpan + deltaRows, MIN_ROW_SPAN, MAX_ROW_SPAN);
-      }
-
-      if (nextCol !== currentCol || nextRow !== currentRow) {
-        currentCol = nextCol;
-        currentRow = nextRow;
-        snapshotRects();
-        onSetGridSize(id, { colSpan: nextCol, rowSpan: nextRow });
-      }
+    const isDragging = dragOverlay?.id === id;
+    const isFullWidth = slot === 'top' || slot === 'bottom';
+    const colIndex = typeof slot === 'number' ? slot : -1;
+    const dragHandlers = {
+      onPointerDown: (e: unknown) => startDrag(id, e),
     };
 
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-      setResizeGhost(null);
-      setResizingState(null);
-    };
-
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-  }
-
-  return (
-    <View ref={gridRef} style={[styles.webGrid, editingLayout && styles.noSelect]}>
-      {shownOrder.map((id, idx) => {
-        const size = webGrid[id];
-        const isHidden = hidden.includes(id);
-        const isDragging = draggingId === id;
-        const isResizing = resizingId === id;
-        const ghost = resizeGhost && resizeGhost.id === id ? resizeGhost : null;
-        const stretchVertical = size.rowSpan > 1 && id !== 'weather';
-        const cellStyle = {
-          gridColumn: `span ${size.colSpan} / span ${size.colSpan}`,
-          gridRow: `span ${size.rowSpan} / span ${size.rowSpan}`,
-          alignSelf: stretchVertical ? 'stretch' : 'start',
-          minHeight: stretchVertical
-            ? size.rowSpan * ROW_BASE_HEIGHT + (size.rowSpan - 1) * GRID_GAP
-            : undefined,
-        } as unknown as ViewStyle;
-
-        if (!editingLayout) {
-          return (
-            <View
-              key={id}
-              ref={(node) => {
-                cellRefs.current[id] = node as unknown as HTMLElement | null;
-              }}
-              style={[styles.webGridCell, cellStyle]}
-            >
-              {renderSection(id, idx)}
-            </View>
-          );
-        }
-
-        const dragHandlers = {
-          onPointerDown: (e: unknown) => startReorderDrag(id, e),
-        };
-        const resizeRightHandlers = {
-          onPointerDown: (e: unknown) => startResizeDrag(id, 'x', e),
-        };
-        const resizeBottomHandlers = {
-          onPointerDown: (e: unknown) => startResizeDrag(id, 'y', e),
-        };
-        const resizeCornerHandlers = {
-          onPointerDown: (e: unknown) => startResizeDrag(id, 'xy', e),
-        };
-
-        return (
+    return (
+      <View
+        key={id}
+        ref={(node) => {
+          cardRefs.current[id] = node as unknown as HTMLElement | null;
+        }}
+        style={[
+          styles.editCard,
+          {
+            borderColor: isDragging
+              ? theme.tint
+              : isHidden
+                ? theme.border
+                : `${theme.tint}88`,
+            backgroundColor: isDragging ? theme.tintSoft : theme.backgroundSelected,
+            opacity: isDragging ? 0.35 : isHidden ? 0.42 : 1,
+          },
+        ]}
+      >
+        <View style={styles.editToolbar}>
           <View
-            key={id}
-            ref={(node) => {
-              cellRefs.current[id] = node as unknown as HTMLElement | null;
-            }}
-            style={[
-              styles.webGridCell,
-              styles.webGridEditCell,
-              cellStyle,
-              {
-                borderColor: isDragging || isResizing
-                  ? theme.tint
-                  : isHidden
-                    ? theme.border
-                    : theme.tint,
-                backgroundColor: isDragging || isResizing
-                  ? theme.tintSoft
-                  : theme.backgroundSelected,
-                opacity: isHidden ? (isDragging ? 0.25 : 0.35) : 1,
-                zIndex: isDragging ? 30 : isResizing ? 20 : 1,
-              },
-              (isDragging || isResizing) && styles.activeEditCell,
-            ]}
+            {...(dragHandlers as Record<string, unknown>)}
+            style={styles.dragHandle}
           >
-            {/* 리사이즈 드래그 중 마우스를 실시간으로 따라가는 부드러운 가이드 윤곽선 */}
-            {ghost ? (
-              <View
-                pointerEvents="none"
-                style={[
-                  styles.resizeGhostOverlay,
-                  {
-                    width: ghost.width,
-                    height: ghost.height,
-                    borderColor: theme.tint,
-                    backgroundColor: theme.tintSoft,
-                  },
-                ]}
-              />
+            <GripVertical size={15} color={theme.textSecondary} strokeWidth={2} />
+            <ThemedText type="smallBold" numberOfLines={1}>
+              {TODAY_SECTION_LABELS[id]}
+            </ThemedText>
+            {isHidden ? (
+              <ThemedText type="small" themeColor="textSecondary" style={{ fontSize: 11 }}>
+                (숨김)
+              </ThemedText>
             ) : null}
+          </View>
 
-            <View style={styles.webGridToolbar}>
-              <View
-                {...(dragHandlers as Record<string, unknown>)}
-                style={[styles.webGridDragHandle, isDragging && styles.grabbingCursor]}
-              >
-                <GripVertical size={15} color={theme.textSecondary} strokeWidth={2} />
-                <ThemedText type="smallBold" numberOfLines={1}>
-                  {TODAY_SECTION_LABELS[id]}
-                </ThemedText>
-              </View>
-
-              <View style={styles.webGridToolbarControls}>
-                <View style={styles.webGridStepGroup}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${TODAY_SECTION_LABELS[id]} 앞으로 이동`}
-                    disabled={idx === 0}
-                    onPress={() => {
-                      snapshotRects();
-                      onMoveSection(id, -1);
-                    }}
-                    style={({ pressed }) => [
-                      styles.webGridMiniBtn,
-                      {
-                        backgroundColor: theme.backgroundElement,
-                        borderColor: theme.border,
-                        opacity: idx === 0 ? 0.35 : pressed ? 0.7 : 1,
-                      },
-                    ]}
-                  >
-                    <ChevronLeft size={13} color={theme.text} strokeWidth={2.2} />
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${TODAY_SECTION_LABELS[id]} 뒤로 이동`}
-                    disabled={idx === shownOrder.length - 1}
-                    onPress={() => {
-                      snapshotRects();
-                      onMoveSection(id, 1);
-                    }}
-                    style={({ pressed }) => [
-                      styles.webGridMiniBtn,
-                      {
-                        backgroundColor: theme.backgroundElement,
-                        borderColor: theme.border,
-                        opacity: idx === shownOrder.length - 1 ? 0.35 : pressed ? 0.7 : 1,
-                      },
-                    ]}
-                  >
-                    <ChevronRight size={13} color={theme.text} strokeWidth={2.2} />
-                  </Pressable>
-                </View>
-
-                <View
-                  style={[
-                    styles.webGridStepper,
-                    {
-                      backgroundColor: theme.backgroundElement,
-                      borderColor: theme.border,
-                    },
-                  ]}
-                >
-                  <ThemedText
-                    type="small"
-                    themeColor="textSecondary"
-                    style={styles.webGridStepperLabel}
-                  >
-                    가로
-                  </ThemedText>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${TODAY_SECTION_LABELS[id]} 가로 줄이기`}
-                    disabled={size.colSpan <= MIN_COL_SPAN}
-                    onPress={() => {
-                      snapshotRects();
-                      onSetGridSize(id, { colSpan: size.colSpan - 1 });
-                    }}
-                    style={({ pressed }) => [
-                      styles.webGridStepBtn,
-                      { opacity: size.colSpan <= MIN_COL_SPAN ? 0.3 : pressed ? 0.65 : 1 },
-                    ]}
-                  >
-                    <Minus size={12} color={theme.text} strokeWidth={2.3} />
-                  </Pressable>
-                  <ThemedText type="smallBold" style={styles.webGridStepVal}>
-                    {size.colSpan}
-                  </ThemedText>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${TODAY_SECTION_LABELS[id]} 가로 늘리기`}
-                    disabled={size.colSpan >= MAX_COL_SPAN}
-                    onPress={() => {
-                      snapshotRects();
-                      onSetGridSize(id, { colSpan: size.colSpan + 1 });
-                    }}
-                    style={({ pressed }) => [
-                      styles.webGridStepBtn,
-                      { opacity: size.colSpan >= MAX_COL_SPAN ? 0.3 : pressed ? 0.65 : 1 },
-                    ]}
-                  >
-                    <Plus size={12} color={theme.text} strokeWidth={2.3} />
-                  </Pressable>
-                </View>
-
-                <View
-                  style={[
-                    styles.webGridStepper,
-                    {
-                      backgroundColor: theme.backgroundElement,
-                      borderColor: theme.border,
-                    },
-                  ]}
-                >
-                  <ThemedText
-                    type="small"
-                    themeColor="textSecondary"
-                    style={styles.webGridStepperLabel}
-                  >
-                    세로
-                  </ThemedText>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${TODAY_SECTION_LABELS[id]} 세로 줄이기`}
-                    disabled={size.rowSpan <= MIN_ROW_SPAN}
-                    onPress={() => {
-                      snapshotRects();
-                      onSetGridSize(id, { rowSpan: size.rowSpan - 1 });
-                    }}
-                    style={({ pressed }) => [
-                      styles.webGridStepBtn,
-                      { opacity: size.rowSpan <= MIN_ROW_SPAN ? 0.3 : pressed ? 0.65 : 1 },
-                    ]}
-                  >
-                    <Minus size={12} color={theme.text} strokeWidth={2.3} />
-                  </Pressable>
-                  <ThemedText type="smallBold" style={styles.webGridStepVal}>
-                    {size.rowSpan}
-                  </ThemedText>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${TODAY_SECTION_LABELS[id]} 세로 늘리기`}
-                    disabled={size.rowSpan >= MAX_ROW_SPAN}
-                    onPress={() => {
-                      snapshotRects();
-                      onSetGridSize(id, { rowSpan: size.rowSpan + 1 });
-                    }}
-                    style={({ pressed }) => [
-                      styles.webGridStepBtn,
-                      { opacity: size.rowSpan >= MAX_ROW_SPAN ? 0.3 : pressed ? 0.65 : 1 },
-                    ]}
-                  >
-                    <Plus size={12} color={theme.text} strokeWidth={2.3} />
-                  </Pressable>
-                </View>
-
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    isHidden
-                      ? `${TODAY_SECTION_LABELS[id]} 다시 보이기`
-                      : `${TODAY_SECTION_LABELS[id]} 숨기기`
-                  }
-                  onPress={() => {
-                    snapshotRects();
-                    onToggleHidden(id);
-                  }}
-                  style={({ pressed }) => [
-                    styles.webGridMiniBtn,
-                    {
-                      backgroundColor: isHidden ? theme.tintSoft : theme.backgroundElement,
-                      borderColor: isHidden ? theme.tint : theme.border,
-                      opacity: pressed ? 0.7 : 1,
-                    },
-                  ]}
-                >
-                  {isHidden ? (
-                    <Eye size={13} color={theme.tint} strokeWidth={2.1} />
-                  ) : (
-                    <EyeOff size={13} color={theme.textSecondary} strokeWidth={2} />
-                  )}
-                </Pressable>
-              </View>
-            </View>
-
-            <View
-              style={[
-                styles.webGridEditPreview,
-                isDragging && styles.draggingPreviewOpacity,
-              ]}
-              pointerEvents="none"
-            >
-              {renderSection(id, idx)}
-            </View>
-
-            {/* 오른쪽 가장자리 가로 크기 조절 핸들 */}
-            <View
-              {...(resizeRightHandlers as Record<string, unknown>)}
-              style={styles.resizeRightEdge}
-            >
-              <View style={[styles.edgePillV, { backgroundColor: theme.border }]} />
-            </View>
-
-            {/* 아래쪽 가장자리 세로 크기 조절 핸들 */}
-            <View
-              {...(resizeBottomHandlers as Record<string, unknown>)}
-              style={styles.resizeBottomEdge}
-            >
-              <View style={[styles.edgePillH, { backgroundColor: theme.border }]} />
-            </View>
-
-            {/* 우측 하단 가로·세로 동시 크기 조절 핸들 */}
-            <View
-              {...(resizeCornerHandlers as Record<string, unknown>)}
-              style={[
-                styles.resizeCorner,
+          <View style={styles.toolbarControls}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${TODAY_SECTION_LABELS[id]} 위로 이동`}
+              disabled={indexInSlot === 0}
+              onPress={() => onStepWebCard(id, -1)}
+              style={({ pressed }) => [
+                styles.miniBtn,
                 {
-                  backgroundColor: isResizing ? theme.tint : theme.backgroundElement,
-                  borderColor: isResizing ? theme.tint : theme.border,
+                  backgroundColor: theme.backgroundElement,
+                  borderColor: theme.border,
+                  opacity: indexInSlot === 0 ? 0.3 : pressed ? 0.7 : 1,
                 },
               ]}
             >
+              <ChevronUp size={13} color={theme.text} strokeWidth={2.2} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${TODAY_SECTION_LABELS[id]} 아래로 이동`}
+              disabled={indexInSlot === slotLength - 1}
+              onPress={() => onStepWebCard(id, 1)}
+              style={({ pressed }) => [
+                styles.miniBtn,
+                {
+                  backgroundColor: theme.backgroundElement,
+                  borderColor: theme.border,
+                  opacity: indexInSlot === slotLength - 1 ? 0.3 : pressed ? 0.7 : 1,
+                },
+              ]}
+            >
+              <ChevronDown size={13} color={theme.text} strokeWidth={2.2} />
+            </Pressable>
+
+            {!isFullWidth ? (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${TODAY_SECTION_LABELS[id]} 왼쪽 열로 이동`}
+                  disabled={colIndex <= 0}
+                  onPress={() => onShiftWebCardColumn(id, -1)}
+                  style={({ pressed }) => [
+                    styles.miniBtn,
+                    {
+                      backgroundColor: theme.backgroundElement,
+                      borderColor: theme.border,
+                      opacity: colIndex <= 0 ? 0.3 : pressed ? 0.7 : 1,
+                    },
+                  ]}
+                >
+                  <ChevronLeft size={13} color={theme.text} strokeWidth={2.2} />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${TODAY_SECTION_LABELS[id]} 오른쪽 열로 이동`}
+                  disabled={colIndex >= webBoard.columnCount - 1}
+                  onPress={() => onShiftWebCardColumn(id, 1)}
+                  style={({ pressed }) => [
+                    styles.miniBtn,
+                    {
+                      backgroundColor: theme.backgroundElement,
+                      borderColor: theme.border,
+                      opacity:
+                        colIndex >= webBoard.columnCount - 1 ? 0.3 : pressed ? 0.7 : 1,
+                    },
+                  ]}
+                >
+                  <ChevronRight size={13} color={theme.text} strokeWidth={2.2} />
+                </Pressable>
+              </>
+            ) : null}
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                isFullWidth
+                  ? `${TODAY_SECTION_LABELS[id]} 열로 이동`
+                  : `${TODAY_SECTION_LABELS[id]} 전체 너비로 펼치기`
+              }
+              onPress={() => onToggleWebFullWidth(id)}
+              style={({ pressed }) => [
+                styles.pillBtn,
+                {
+                  backgroundColor: isFullWidth ? theme.tintSoft : theme.backgroundElement,
+                  borderColor: isFullWidth ? theme.tint : theme.border,
+                  opacity: pressed ? 0.7 : 1,
+                },
+              ]}
+            >
+              {isFullWidth ? (
+                <Minimize2 size={12} color={theme.tint} strokeWidth={2.1} />
+              ) : (
+                <Maximize2 size={12} color={theme.textSecondary} strokeWidth={2.1} />
+              )}
+              <ThemedText
+                type="smallBold"
+                style={{
+                  fontSize: 11,
+                  color: isFullWidth ? theme.tint : theme.textSecondary,
+                }}
+              >
+                {isFullWidth ? '열로' : '전체 폭'}
+              </ThemedText>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                isHidden
+                  ? `${TODAY_SECTION_LABELS[id]} 보이기`
+                  : `${TODAY_SECTION_LABELS[id]} 숨기기`
+              }
+              onPress={() => onToggleHidden(id)}
+              style={({ pressed }) => [
+                styles.miniBtn,
+                {
+                  backgroundColor: isHidden ? theme.tintSoft : theme.backgroundElement,
+                  borderColor: isHidden ? theme.tint : theme.border,
+                  opacity: pressed ? 0.7 : 1,
+                },
+              ]}
+            >
+              {isHidden ? (
+                <Eye size={13} color={theme.tint} strokeWidth={2.1} />
+              ) : (
+                <EyeOff size={13} color={theme.textSecondary} strokeWidth={2} />
+              )}
+            </Pressable>
+          </View>
+        </View>
+
+        <View style={styles.previewWrap} pointerEvents="none">
+          {renderSection(id, revealIdx)}
+        </View>
+      </View>
+    );
+  }
+
+  function renderDropIndicator(slot: WebSlotId, index: number) {
+    if (!dragOverlay || !dropTarget) return null;
+    if (dropTarget.slot !== slot || dropTarget.index !== index) return null;
+    return (
+      <View
+        key={`drop-${slotKey(slot)}-${index}`}
+        style={[styles.dropIndicator, { backgroundColor: theme.tint }]}
+      />
+    );
+  }
+
+  function renderSlotZone(
+    slot: WebSlotId,
+    items: TodaySectionId[],
+    label: string,
+    emptyHint: string,
+    isColumn: boolean,
+  ) {
+    const visibleItems = editingLayout
+      ? items
+      : items.filter((id) => !hidden.includes(id));
+
+    if (!editingLayout && visibleItems.length === 0) {
+      return null;
+    }
+
+    const isDropZoneActive = editingLayout && dropTarget?.slot === slot;
+
+    return (
+      <View
+        key={slotKey(slot)}
+        ref={(node) => {
+          zoneRefs.current[slotKey(slot)] = node as unknown as HTMLElement | null;
+        }}
+        style={[
+          isColumn ? styles.column : styles.fullWidthZone,
+          editingLayout && [
+            styles.editZone,
+            {
+              borderColor: isDropZoneActive ? theme.tint : theme.border,
+              backgroundColor: isDropZoneActive ? theme.tintSoft : 'transparent',
+            },
+          ],
+        ]}
+      >
+        {editingLayout ? (
+          <View style={styles.zoneHeader}>
+            <ThemedText
+              type="smallBold"
+              style={{
+                fontSize: 11,
+                color: isDropZoneActive ? theme.tint : theme.textSecondary,
+              }}
+            >
+              {label}
+            </ThemedText>
+            <ThemedText type="small" themeColor="textSecondary" style={{ fontSize: 11 }}>
+              {items.length}개
+            </ThemedText>
+          </View>
+        ) : null}
+
+        {items.length === 0 && editingLayout ? (
+          <View style={styles.emptyZone}>
+            {renderDropIndicator(slot, 0)}
+            <ThemedText type="small" themeColor="textSecondary" style={{ fontSize: 12 }}>
+              {emptyHint}
+            </ThemedText>
+          </View>
+        ) : (
+          <View style={styles.slotStack}>
+            {visibleItems.map((id, idx) => (
+              <View key={id} style={styles.itemSlotWrap}>
+                {renderDropIndicator(slot, idx)}
+                {renderCard(id, slot, idx, visibleItems.length)}
+              </View>
+            ))}
+            {renderDropIndicator(slot, visibleItems.length)}
+          </View>
+        )}
+      </View>
+    );
+  }
+
+  return (
+    <View style={[styles.boardRoot, editingLayout && styles.noSelect]}>
+      {editingLayout ? (
+        <View
+          style={[
+            styles.boardControlsBar,
+            {
+              backgroundColor: theme.backgroundElement,
+              borderColor: theme.border,
+            },
+          ]}
+        >
+          <View style={styles.controlsLeft}>
+            <View style={styles.colSwitcherGroup}>
+              <ThemedText type="smallBold" themeColor="textSecondary">
+                열 수
+              </ThemedText>
               <View
                 style={[
-                  styles.cornerGlyph,
-                  { borderColor: isResizing ? theme.onTint : theme.textSecondary },
+                  styles.colSegmented,
+                  { backgroundColor: theme.backgroundSelected, borderColor: theme.border },
                 ]}
-              />
+              >
+                {(
+                  [
+                    { count: 2 as const, label: '2열', Icon: Columns2 },
+                    { count: 3 as const, label: '3열', Icon: Columns3 },
+                  ] as const
+                ).map(({ count, label, Icon }) => {
+                  const active = webBoard.columnCount === count;
+                  return (
+                    <Pressable
+                      key={count}
+                      accessibilityRole="button"
+                      onPress={() => onSetColumnCount(count)}
+                      style={[
+                        styles.colSegBtn,
+                        active && { backgroundColor: theme.tint },
+                      ]}
+                    >
+                      <Icon
+                        size={13}
+                        color={active ? theme.onTint : theme.textSecondary}
+                        strokeWidth={2}
+                      />
+                      <ThemedText
+                        type="smallBold"
+                        style={{
+                          fontSize: 12,
+                          color: active ? theme.onTint : theme.textSecondary,
+                        }}
+                      >
+                        {label}
+                      </ThemedText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View style={styles.colSwitcherGroup}>
+              <ThemedText type="smallBold" themeColor="textSecondary">
+                날씨 표시
+              </ThemedText>
+              <View
+                style={[
+                  styles.colSegmented,
+                  { backgroundColor: theme.backgroundSelected, borderColor: theme.border },
+                ]}
+              >
+                {(
+                  [
+                    { mode: 'header' as const, label: '상단', Icon: CloudSun },
+                    { mode: 'block' as const, label: '블럭', Icon: LayoutGrid },
+                  ] as const
+                ).map(({ mode, label, Icon }) => {
+                  const active = webWeatherMode === mode;
+                  return (
+                    <Pressable
+                      key={mode}
+                      accessibilityRole="button"
+                      onPress={() => onSetWebWeatherMode(mode)}
+                      style={[
+                        styles.colSegBtn,
+                        active && { backgroundColor: theme.tint },
+                      ]}
+                    >
+                      <Icon
+                        size={13}
+                        color={active ? theme.onTint : theme.textSecondary}
+                        strokeWidth={2}
+                      />
+                      <ThemedText
+                        type="smallBold"
+                        style={{
+                          fontSize: 12,
+                          color: active ? theme.onTint : theme.textSecondary,
+                        }}
+                      >
+                        {label}
+                      </ThemedText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View style={styles.colSwitcherGroup}>
+              <ThemedText type="smallBold" themeColor="textSecondary">
+                상단 요약
+              </ThemedText>
+              <View
+                style={[
+                  styles.colSegmented,
+                  { backgroundColor: theme.backgroundSelected, borderColor: theme.border },
+                ]}
+              >
+                {(
+                  [
+                    { show: true, label: '표시' },
+                    { show: false, label: '숨김' },
+                  ] as const
+                ).map(({ show, label }) => {
+                  const active = webShowSummary === show;
+                  return (
+                    <Pressable
+                      key={label}
+                      accessibilityRole="button"
+                      onPress={() => onSetWebShowSummary(show)}
+                      style={[
+                        styles.colSegBtn,
+                        active && { backgroundColor: theme.tint },
+                      ]}
+                    >
+                      <ThemedText
+                        type="smallBold"
+                        style={{
+                          fontSize: 12,
+                          color: active ? theme.onTint : theme.textSecondary,
+                        }}
+                      >
+                        {label}
+                      </ThemedText>
+                    </Pressable>
+                  );
+                })}
+              </View>
             </View>
           </View>
-        );
-      })}
+          <ThemedText type="small" themeColor="textSecondary">
+            손잡이를 끌어 열·순서·전체 너비 영역을 자유롭게 바꾸세요.
+          </ThemedText>
+        </View>
+      ) : null}
+
+      {/* 상단 전체 너비 영역 */}
+      {renderSlotZone(
+        'top',
+        webBoard.top,
+        '상단 전체 너비',
+        '여기에 카드를 놓으면 맨 위 전체 너비로 배치돼요',
+        false,
+      )}
+
+      {/* 컬럼 영역 (2열 또는 3열, 세로 빈틈 없음) */}
+      <View style={styles.columnsRow}>
+        {effectiveCols.map((colItems, colIdx) =>
+          renderSlotZone(
+            colIdx as 0 | 1 | 2,
+            colItems,
+            `${colIdx + 1}열`,
+            '이 열에 카드를 끌어다 놓으세요',
+            true,
+          ),
+        )}
+      </View>
+
+      {/* 하단 전체 너비 영역 */}
+      {renderSlotZone(
+        'bottom',
+        webBoard.bottom,
+        '하단 전체 너비',
+        '여기에 카드를 놓으면 맨 아래 전체 너비로 배치돼요',
+        false,
+      )}
+
+      {/* 드래그 중인 카드의 플로팅 미리보기 */}
+      {Platform.OS === 'web' && dragOverlay ? (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.floatingGhost,
+            {
+              left: dragOverlay.x - dragOverlay.offsetX,
+              top: dragOverlay.y - dragOverlay.offsetY,
+              width: dragOverlay.width,
+              backgroundColor: theme.backgroundElement,
+              borderColor: theme.tint,
+            },
+          ]}
+        >
+          <GripVertical size={15} color={theme.tint} strokeWidth={2.2} />
+          <ThemedText type="smallBold" style={{ color: theme.tint }}>
+            {TODAY_SECTION_LABELS[dragOverlay.id]}
+          </ThemedText>
+          <ThemedText type="small" themeColor="textSecondary" style={{ marginLeft: 'auto' }}>
+            원하는 위치에 놓으세요
+          </ThemedText>
+        </View>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  webGrid: {
-    ...(Platform.OS === 'web'
-      ? ({
-          display: 'grid',
-          gridTemplateColumns: `repeat(${WEB_GRID_COLS}, minmax(0, 1fr))`,
-          gridAutoRows: 'auto',
-          gridAutoFlow: 'dense',
-          alignItems: 'start',
-          gap: GRID_GAP,
-        } as unknown as ViewStyle)
-      : { gap: GRID_GAP }),
+  boardRoot: {
+    gap: Spacing.three,
   },
   noSelect: {
     userSelect: 'none',
     WebkitUserSelect: 'none',
   } as unknown as ViewStyle,
-  webGridCell: {
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  webGridEditCell: {
-    position: 'relative',
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderRadius: 20,
-    padding: Spacing.two,
-    paddingRight: Spacing.two + 6,
-    paddingBottom: Spacing.two + 6,
-    gap: Spacing.two,
-    transitionProperty: 'border-color, background-color, box-shadow, opacity',
-    transitionDuration: `${SHIFT_DURATION_MS}ms`,
-    transitionTimingFunction: MOBILE_EASE_OUT_QUAD,
-  } as unknown as ViewStyle,
-  activeEditCell: {
-    boxShadow: '0 18px 42px rgba(0, 0, 0, 0.34)',
-  } as unknown as ViewStyle,
-  resizeGhostOverlay: {
-    position: 'absolute',
-    top: -1.5,
-    left: -1.5,
-    borderRadius: 20,
-    borderWidth: 2,
-    borderStyle: 'dashed',
-    opacity: 0.45,
-    zIndex: 25,
-    pointerEvents: 'none',
-  } as unknown as ViewStyle,
-  webGridToolbar: {
+  boardControlsBar: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    borderRadius: Radius.large,
+    borderWidth: 1,
+  },
+  controlsLeft: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: Spacing.three,
+  },
+  colSwitcherGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  colSegmented: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 3,
+    borderRadius: Radius.medium,
+    borderWidth: 1,
+    gap: 2,
+  },
+  colSegBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    minHeight: 30,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radius.small + 2,
+  },
+  columnsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.three,
+  },
+  column: {
+    flex: 1,
+    minWidth: 0,
+    gap: Spacing.two,
+  },
+  fullWidthZone: {
+    width: '100%',
+    gap: Spacing.two,
+  },
+  editZone: {
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderRadius: Radius.large,
+    padding: Spacing.two,
+    minHeight: 74,
+  },
+  zoneHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 4,
   },
-  webGridDragHandle: {
+  emptyZone: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.one,
+    paddingVertical: Spacing.two,
+  },
+  slotStack: {
+    gap: Spacing.three,
+  },
+  itemSlotWrap: {
+    gap: Spacing.two,
+  },
+  cardWrap: {
+    width: '100%',
+  },
+  editCard: {
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderRadius: 18,
+    padding: Spacing.two,
+    gap: Spacing.two,
+  },
+  editToolbar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.one + 2,
+    paddingHorizontal: 2,
+  },
+  dragHandle: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
@@ -866,112 +868,48 @@ const styles = StyleSheet.create({
     cursor: 'grab',
     userSelect: 'none',
   } as unknown as ViewStyle,
-  grabbingCursor: {
-    cursor: 'grabbing',
-  } as unknown as ViewStyle,
-  webGridStepGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  webGridToolbarControls: {
+  toolbarControls: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
   },
-  webGridStepper: {
+  miniBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: Radius.small,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pillBtn: {
+    height: 26,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 7,
-    height: 28,
-    borderRadius: Radius.full,
+    paddingHorizontal: 8,
+    borderRadius: Radius.small,
     borderWidth: 1,
   },
-  webGridStepperLabel: {
-    fontSize: 11,
-    marginRight: 2,
+  previewWrap: {
+    width: '100%',
   },
-  webGridStepBtn: {
-    width: 20,
-    height: 20,
+  dropIndicator: {
+    height: 4,
     borderRadius: Radius.full,
+    width: '100%',
+  },
+  floatingGhost: {
+    position: 'fixed',
+    zIndex: 9999,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-  },
-  webGridStepVal: {
-    minWidth: 14,
-    textAlign: 'center',
-    fontSize: 12,
-  },
-  webGridMiniBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: Radius.full,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  webGridEditPreview: {
-    flex: 1,
-    transitionProperty: 'opacity',
-    transitionDuration: `${SHIFT_DURATION_MS}ms`,
-    transitionTimingFunction: MOBILE_EASE_OUT_QUAD,
+    gap: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two + 2,
+    borderRadius: Radius.large,
+    borderWidth: 2,
+    boxShadow: '0 16px 36px rgba(0, 0, 0, 0.28)',
+    opacity: 0.96,
   } as unknown as ViewStyle,
-  draggingPreviewOpacity: {
-    opacity: 0.62,
-  },
-  resizeRightEdge: {
-    position: 'absolute',
-    top: 44,
-    bottom: 24,
-    right: 0,
-    width: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    cursor: 'ew-resize',
-  } as unknown as ViewStyle,
-  resizeBottomEdge: {
-    position: 'absolute',
-    left: 24,
-    right: 24,
-    bottom: 0,
-    height: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    cursor: 'ns-resize',
-  } as unknown as ViewStyle,
-  edgePillV: {
-    width: 3,
-    height: 28,
-    borderRadius: Radius.full,
-    opacity: 0.75,
-  },
-  edgePillH: {
-    width: 28,
-    height: 3,
-    borderRadius: Radius.full,
-    opacity: 0.75,
-  },
-  resizeCorner: {
-    position: 'absolute',
-    right: 4,
-    bottom: 4,
-    width: 18,
-    height: 18,
-    borderRadius: 6,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    cursor: 'nwse-resize',
-  } as unknown as ViewStyle,
-  cornerGlyph: {
-    width: 7,
-    height: 7,
-    borderRightWidth: 2,
-    borderBottomWidth: 2,
-    borderBottomRightRadius: 2,
-    transform: [{ translateX: -1 }, { translateY: -1 }],
-  },
 });

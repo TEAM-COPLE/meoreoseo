@@ -9,6 +9,7 @@ import {
     Clock,
     Copy,
     Edit3,
+    FileText,
     GraduationCap,
     MapPin,
     MoreVertical,
@@ -17,7 +18,6 @@ import {
     Sparkles,
     Trash2,
     User,
-    X,
 } from "lucide-react-native";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -35,8 +35,9 @@ import { GpaCalculatorModal } from "@/components/study/gpa-calculator-modal";
 import { ThemedText } from "@/components/themed-text";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/screen";
-import { ThemedModal } from "@/components/ui/themed-modal";
+import { ModalHeader, ThemedModal } from "@/components/ui/themed-modal";
 import { Radius, Spacing } from "@/constants/theme";
+import { useNotes } from "@/hooks/use-notes";
 import { useResponsive } from "@/hooks/use-responsive";
 import { useAddStudySubjects, useStudySubjects } from "@/hooks/use-study";
 import { useTheme } from "@/hooks/use-theme";
@@ -114,6 +115,7 @@ export function TimetablePanel({
   const { userId } = useAuth();
   const studySubjects = useStudySubjects();
   const addStudySubjects = useAddStudySubjects();
+  const notes = useNotes();
 
   const [store, setStore] = useState<TimetableStore | null>(null);
   const [selectedCourse, setSelectedCourse] = useState<TimetableCourse | null>(
@@ -254,6 +256,7 @@ export function TimetablePanel({
     setStore(next);
     await saveTimetableStore(userId, next);
     queryClient.invalidateQueries({ queryKey: ["timetable-notifications"] });
+    queryClient.invalidateQueries({ queryKey: ["timetable"] });
   }
 
   async function switchSemester(semesterId: string) {
@@ -453,6 +456,35 @@ export function TimetablePanel({
     );
     setSelectedCourse(null);
     onOpenTimer?.(matched?.id ?? null);
+  }
+
+  async function openNewNoteForCourse(course: TimetableCourse) {
+    let matched = findMatchingStudySubject(course);
+    if (!matched) {
+      try {
+        const subjectName = normalizeTimerSubjectName(course.name);
+        if (subjectName) {
+          await addStudySubjects.mutateAsync([{ name: subjectName, color: course.color }]);
+          const refreshed = await studySubjects.refetch();
+          const targetName = subjectName.toLowerCase();
+          matched =
+            (refreshed.data ?? []).find(
+              (s) => s.name.trim().toLowerCase() === targetName,
+            ) ?? null;
+        }
+      } catch {
+        // 과목 자동 생성에 실패해도 일반 메모 작성으로 이어간다.
+      }
+    }
+    setSelectedCourse(null);
+    if (matched) {
+      router.push({
+        pathname: "/note/[id]",
+        params: { id: "new", subjectId: matched.id },
+      });
+    } else {
+      router.push("/note/new");
+    }
   }
 
   async function handleCopyPrompt() {
@@ -858,25 +890,18 @@ export function TimetablePanel({
           maxWidth={420}
           dismissOnBackdrop
         >
-          <View style={styles.detailHeader}>
-            <View style={styles.detailTitleRow}>
+          <ModalHeader
+            title={selectedCourse.name}
+            icon={
               <View
                 style={[
                   styles.detailDot,
                   { backgroundColor: selectedCourse.color },
                 ]}
               />
-              <ThemedText
-                type="smallBold"
-                style={{ fontSize: 17, flex: 1 }}
-              >
-                {selectedCourse.name}
-              </ThemedText>
-            </View>
-            <Pressable onPress={() => setSelectedCourse(null)} hitSlop={8}>
-              <X size={20} color={theme.textSecondary} />
-            </Pressable>
-          </View>
+            }
+            onClose={() => setSelectedCourse(null)}
+          />
 
           <View style={styles.detailMeta}>
             {selectedCourse.professor ? (
@@ -913,7 +938,69 @@ export function TimetablePanel({
               icon={(c) => <Play size={14} color={c} />}
               onPress={() => startTimerForCourse(selectedCourse)}
             />
+            <Button
+              label="과목 메모 작성"
+              variant="secondary"
+              icon={(c) => <FileText size={14} color={c} />}
+              onPress={() => openNewNoteForCourse(selectedCourse)}
+            />
           </View>
+
+          {(() => {
+            const matchedSubject = findMatchingStudySubject(selectedCourse);
+            const linkedNotes = matchedSubject
+              ? (notes.data ?? []).filter((n) => n.subject_id === matchedSubject.id)
+              : [];
+            if (!matchedSubject || linkedNotes.length === 0) return null;
+            return (
+              <View
+                style={[
+                  styles.linkedNotesBox,
+                  {
+                    backgroundColor: theme.backgroundSelected,
+                    borderColor: theme.border,
+                  },
+                ]}
+              >
+                <View style={styles.linkedNotesHeader}>
+                  <ThemedText type="smallBold">
+                    연결된 메모 ({linkedNotes.length})
+                  </ThemedText>
+                  <Pressable
+                    onPress={() => {
+                      setSelectedCourse(null);
+                      router.push({
+                        pathname: "/notes",
+                        params: { subjectId: matchedSubject.id },
+                      });
+                    }}
+                  >
+                    <ThemedText type="small" themeColor="tint">
+                      전체 보기
+                    </ThemedText>
+                  </Pressable>
+                </View>
+                {linkedNotes.slice(0, 3).map((n) => (
+                  <Pressable
+                    key={n.id}
+                    onPress={() => {
+                      setSelectedCourse(null);
+                      router.push(`/note/${n.id}`);
+                    }}
+                    style={({ pressed }) => [
+                      styles.linkedNoteRow,
+                      { opacity: pressed ? 0.65 : 1 },
+                    ]}
+                  >
+                    <FileText size={13} color={theme.textSecondary} strokeWidth={1.9} />
+                    <ThemedText type="small" numberOfLines={1} style={{ flex: 1 }}>
+                      {n.title || "제목 없음"}
+                    </ThemedText>
+                  </Pressable>
+                ))}
+              </View>
+            );
+          })()}
 
           <View style={styles.detailFooter}>
             <Button
@@ -955,19 +1042,11 @@ export function TimetablePanel({
           onClose={() => setAiImportOpen(false)}
           maxWidth={520}
         >
-              <View style={styles.detailHeader}>
-                <View
-                  style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
-                >
-                  <Sparkles size={16} color={theme.tint} />
-                  <ThemedText type="smallBold" style={{ fontSize: 16 }}>
-                    AI 프롬프트로 시간표 가져오기
-                  </ThemedText>
-                </View>
-                <Pressable onPress={() => setAiImportOpen(false)} hitSlop={8}>
-                  <X size={20} color={theme.textSecondary} />
-                </Pressable>
-              </View>
+              <ModalHeader
+                title="AI 프롬프트로 시간표 가져오기"
+                icon={<Sparkles size={16} color={theme.tint} />}
+                onClose={() => setAiImportOpen(false)}
+              />
 
               <ScrollView
                 style={styles.modalScroll}
@@ -1254,9 +1333,11 @@ export function TimetablePanel({
           onClose={() => setSubjectSyncPrompt(null)}
           maxWidth={420}
         >
-          <ThemedText type="smallBold" style={{ fontSize: 16 }}>
-            타이머 과목에도 추가할까요?
-          </ThemedText>
+          <ModalHeader
+            title="타이머 과목에도 추가할까요?"
+            onClose={() => setSubjectSyncPrompt(null)}
+            closeDisabled={syncingSubjects}
+          />
           <ThemedText type="small" themeColor="textSecondary">
             {subjectSyncPrompt.length === 1
               ? `'${subjectSyncPrompt[0].name}' 과목을 공부 타이머 과목 목록에도 추가할까요?`
@@ -1289,14 +1370,10 @@ export function TimetablePanel({
           dismissOnBackdrop
           cardStyle={{ gap: Spacing.two }}
         >
-              <View style={styles.detailHeader}>
-                <ThemedText type="smallBold" style={{ fontSize: 16 }}>
-                  시간표 관리
-                </ThemedText>
-                <Pressable onPress={() => setMenuOpen(false)} hitSlop={8}>
-                  <X size={20} color={theme.textSecondary} />
-                </Pressable>
-              </View>
+              <ModalHeader
+                title="시간표 관리"
+                onClose={() => setMenuOpen(false)}
+              />
 
               <Pressable
                 onPress={() => {
@@ -1451,17 +1528,10 @@ export function TimetablePanel({
           maxWidth={380}
           dismissOnBackdrop
         >
-              <View style={styles.detailHeader}>
-                <ThemedText type="smallBold" style={{ fontSize: 16 }}>
-                  학기 선택
-                </ThemedText>
-                <Pressable
-                  onPress={() => setSemesterPickerOpen(false)}
-                  hitSlop={8}
-                >
-                  <X size={20} color={theme.textSecondary} />
-                </Pressable>
-              </View>
+              <ModalHeader
+                title="학기 선택"
+                onClose={() => setSemesterPickerOpen(false)}
+              />
 
               <View style={{ gap: 6 }}>
                 {store.semesters.map((sem) => {
@@ -1520,9 +1590,10 @@ export function TimetablePanel({
           onClose={() => setSemesterModalOpen(false)}
           maxWidth={420}
         >
-          <ThemedText type="smallBold" style={{ fontSize: 16 }}>
-            새 학기 추가
-          </ThemedText>
+          <ModalHeader
+            title="새 학기 추가"
+            onClose={() => setSemesterModalOpen(false)}
+          />
           <TextInput
             value={newSemesterName}
             onChangeText={setNewSemesterName}
@@ -1647,14 +1718,10 @@ function CourseEditorModal({
 
   return (
     <ThemedModal visible onClose={onClose} maxWidth={520}>
-          <View style={styles.detailHeader}>
-            <ThemedText type="smallBold" style={{ fontSize: 17 }}>
-              {initial ? "과목 수정" : "과목 직접 추가"}
-            </ThemedText>
-            <Pressable onPress={onClose} hitSlop={8}>
-              <X size={20} color={theme.textSecondary} />
-            </Pressable>
-          </View>
+          <ModalHeader
+            title={initial ? "과목 수정" : "과목 직접 추가"}
+            onClose={onClose}
+          />
 
           <ScrollView
             style={styles.modalScroll}
@@ -1916,14 +1983,14 @@ const styles = StyleSheet.create({
   headerActionBtn: {
     width: 34,
     height: 34,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     alignItems: "center",
     justifyContent: "center",
   },
   gpaPillBtn: {
     height: 34,
     paddingHorizontal: 10,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small + 2,
     borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
@@ -1962,14 +2029,15 @@ const styles = StyleSheet.create({
   clockToggle: {
     flexDirection: "row",
     alignItems: "center",
-    borderRadius: Radius.full,
+    borderRadius: Radius.medium,
     borderWidth: 1,
-    padding: 2,
+    padding: 3,
+    gap: 2,
   },
   clockToggleBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: Radius.full,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: Radius.small + 2,
   },
   multiBar: {
     flexDirection: "row",
@@ -2078,7 +2146,7 @@ const styles = StyleSheet.create({
   detailDot: {
     width: 12,
     height: 12,
-    borderRadius: 6,
+    borderRadius: Radius.full,
   },
   detailMeta: {
     gap: 6,
@@ -2118,7 +2186,7 @@ const styles = StyleSheet.create({
   colorSwatch: {
     width: 26,
     height: 26,
-    borderRadius: 13,
+    borderRadius: Radius.full,
     borderWidth: 2,
   },
   slotRow: {
@@ -2183,9 +2251,26 @@ const styles = StyleSheet.create({
   checkCircle: {
     width: 20,
     height: 20,
-    borderRadius: 10,
+    borderRadius: Radius.full,
     borderWidth: 2,
     alignItems: "center",
     justifyContent: "center",
+  },
+  linkedNotesBox: {
+    borderWidth: 1,
+    borderRadius: Radius.medium,
+    padding: Spacing.two + 2,
+    gap: Spacing.one + 2,
+  },
+  linkedNotesHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  linkedNoteRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.two,
+    paddingVertical: 4,
   },
 });

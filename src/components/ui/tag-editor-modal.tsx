@@ -18,15 +18,22 @@ import {
   getGlassSurfaceStyle,
   getModalBackdropColor,
 } from '@/components/ui/glass-surface';
-import { Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
 import { useDeleteTag, useSaveTag, type Tag } from '@/hooks/use-tags';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import { confirm, errorMessage } from '@/lib/format';
 import { isHexColor, MAX_TAG_NAME, TAG_COLOR_KEYS, tagColorValue } from '@/lib/tags';
+import { mapToNearestTimetableColor, TIMETABLE_PALETTE } from '@/lib/timetable';
 
 import { Button } from './button';
-import { ColorPickerField } from './color-picker-modal';
 import { TextField } from './text-field';
+import {
+  AnimatedModalCard,
+  MODAL_BACKDROP_ALPHA,
+  MODAL_PADDING,
+  MODAL_RADIUS,
+  ModalHeader,
+} from './themed-modal';
 
 export type TagEditorResult =
   | { kind: 'saved'; tag: Tag }
@@ -166,15 +173,15 @@ function TagEditorBackdrop({ editor }: { editor: ActiveTagEditor }) {
   const [name, setName] = useState(tag?.name ?? '');
   const [color, setColor] = useState<string>(() => {
     if (tag) {
-      if (isHexColor(tag.color)) return tag.color.toUpperCase();
-      if ((TAG_COLOR_KEYS as string[]).includes(tag.color)) return tag.color;
-      return tagColorValue(tag.color, scheme);
+      if (isHexColor(tag.color)) return mapToNearestTimetableColor(tag.color, 0);
+      if ((TAG_COLOR_KEYS as string[]).includes(tag.color)) {
+        return mapToNearestTimetableColor(tagColorValue(tag.color, scheme), 0);
+      }
+      return mapToNearestTimetableColor(tagColorValue(tag.color, scheme), 0);
     }
-    const usedHex = new Set(usedColors.map((c) => tagColorValue(c, scheme).toUpperCase()));
-    const fallbackKey =
-      TAG_COLOR_KEYS.find((key) => !usedHex.has(tagColorValue(key, scheme).toUpperCase())) ??
-      'blue';
-    return tagColorValue(fallbackKey, scheme);
+    const usedUpper = new Set(usedColors.map((c) => tagColorValue(c, scheme).toUpperCase()));
+    const unused = TIMETABLE_PALETTE.find((hex) => !usedUpper.has(hex));
+    return unused ?? TIMETABLE_PALETTE[0];
   });
   const [error, setError] = useState<string | null>(null);
 
@@ -221,7 +228,7 @@ function TagEditorBackdrop({ editor }: { editor: ActiveTagEditor }) {
       style={[
         styles.backdrop,
         {
-          backgroundColor: getModalBackdropColor(scheme, isGlass, 0.64),
+          backgroundColor: getModalBackdropColor(scheme, isGlass, MODAL_BACKDROP_ALPHA),
           paddingTop: insets.top + Spacing.three,
           paddingBottom: insets.bottom + Spacing.three,
         },
@@ -236,8 +243,7 @@ function TagEditorBackdrop({ editor }: { editor: ActiveTagEditor }) {
         }}
       />
 
-      <View
-        accessibilityViewIsModal
+      <AnimatedModalCard
         style={[
           styles.dialog,
           glassDialog,
@@ -253,10 +259,14 @@ function TagEditorBackdrop({ editor }: { editor: ActiveTagEditor }) {
               shadowOffset: { width: 0, height: 10 },
             },
         ]}>
-        <GlassEffectLayer borderRadius={22} variant="modal" />
-        <ThemedText accessibilityRole="header" style={styles.title}>
-          {tag ? '태그 수정' : '새 태그'}
-        </ThemedText>
+        <GlassEffectLayer borderRadius={MODAL_RADIUS} variant="modal" />
+        <ModalHeader
+          title={tag ? '태그 수정' : '새 태그'}
+          onClose={() => {
+            if (!busy) finishEditor({ kind: 'cancel' });
+          }}
+          closeDisabled={busy}
+        />
 
         <ScrollView
           showsVerticalScrollIndicator={false}
@@ -276,15 +286,33 @@ function TagEditorBackdrop({ editor }: { editor: ActiveTagEditor }) {
             returnKeyType="done"
             onSubmitEditing={() => Keyboard.dismiss()}
           />
-          <ColorPickerField
-            label="태그 색상"
-            popupTitle="태그 색상"
-            value={color}
-            onChange={(nextHex) => {
-              setColor(nextHex);
-              setError(null);
-            }}
-          />
+          <View style={styles.colorField}>
+            <ThemedText type="smallBold">태그 색상</ThemedText>
+            <View style={styles.paletteRow}>
+              {TIMETABLE_PALETTE.map((hex) => {
+                const selected = color.toUpperCase() === hex;
+                return (
+                  <Pressable
+                    key={hex}
+                    accessibilityRole="button"
+                    accessibilityLabel={`색상 ${hex}`}
+                    accessibilityState={{ selected }}
+                    onPress={() => {
+                      setColor(hex);
+                      setError(null);
+                    }}
+                    style={[
+                      styles.colorSwatch,
+                      {
+                        backgroundColor: hex,
+                        borderColor: selected ? theme.text : 'transparent',
+                      },
+                    ]}
+                  />
+                );
+              })}
+            </View>
+          </View>
           {error ? (
             <ThemedText type="small" themeColor="danger">
               {error}
@@ -316,7 +344,7 @@ function TagEditorBackdrop({ editor }: { editor: ActiveTagEditor }) {
             disabled={remove.isPending}
           />
         </View>
-      </View>
+      </AnimatedModalCard>
     </KeyboardAvoidingView>
   );
 }
@@ -337,19 +365,16 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 420,
     maxHeight: '100%',
-    borderRadius: 20,
+    borderRadius: MODAL_RADIUS,
     borderWidth: 1,
-    padding: Spacing.three,
+    padding: MODAL_PADDING,
     gap: Spacing.three,
+    overflow: 'hidden',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.25,
     shadowRadius: 24,
     elevation: 16,
-  },
-  title: {
-    fontSize: 18,
-    fontWeight: '700',
   },
   scroll: {
     flexGrow: 0,
@@ -364,5 +389,19 @@ const styles = StyleSheet.create({
   },
   spacer: {
     flex: 1,
+  },
+  colorField: {
+    gap: 6,
+  },
+  paletteRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  colorSwatch: {
+    width: 26,
+    height: 26,
+    borderRadius: Radius.full,
+    borderWidth: 2,
   },
 });

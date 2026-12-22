@@ -1,7 +1,14 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { Flame } from "lucide-react-native";
 import { useMemo, useState } from "react";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import {
+  Platform,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type ViewStyle,
+} from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import { FormModal } from "@/components/ui/form-modal";
@@ -50,6 +57,8 @@ export default function HabitsScreen() {
     editId?: string;
   }>();
   const theme = useTheme();
+  const { width } = useWindowDimensions();
+  const isWideWeb = width >= 960;
   const habits = useHabits();
   const logs = useHabitLogs();
   const toggle = useToggleHabitLog();
@@ -163,6 +172,7 @@ export default function HabitsScreen() {
   return (
     <Screen
       title="습관"
+      wide={isWideWeb}
       onBack={leave}
       onRefresh={() => Promise.all([habits.refetch(), logs.refetch()])}
       action={
@@ -211,83 +221,87 @@ export default function HabitsScreen() {
         }}
       />
 
-      {deleteError ? (
-        <ThemedText type="small" themeColor="danger">
-          {deleteError}
-        </ThemedText>
-      ) : null}
-
-      <ListStatus
-        loading={habits.isPending || logs.isPending}
-        error={habits.error ?? logs.error}
-        empty={habitItems.length === 0}
-        emptyText={
-          '아직 습관이 없습니다. "추가"를 눌러 매일 할 일을 정해 보세요.'
-        }
-        onRetry={() => {
-          habits.refetch();
-          logs.refetch();
-        }}
-      />
-
-      {weeklyStats ? (
-        <Card>
-          <View style={styles.summaryHeader}>
-            <ThemedText type="smallBold">최근 7일 달성률</ThemedText>
-            <ThemedText type="smallBold" themeColor="tint">
-              {weeklyStats.rate}% ({weeklyStats.totalChecks}/
-              {weeklyStats.totalPossible})
-            </ThemedText>
-          </View>
-          <View
-            style={[
-              styles.rateTrack,
-              { backgroundColor: theme.backgroundSelected },
-            ]}
-          >
-            <View
-              style={[
-                styles.rateFill,
-                {
-                  backgroundColor: theme.tint,
-                  width: `${Math.min(100, Math.max(0, weeklyStats.rate))}%`,
-                },
-              ]}
-            />
-          </View>
-          <View style={styles.weekBars}>
-            {weeklyStats.perDay.map((entry) => (
-              <View key={entry.day} style={styles.weekBarCol}>
-                <View
-                  style={[
-                    styles.weekBarTrack,
-                    { backgroundColor: theme.backgroundSelected },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.weekBarFill,
-                      {
-                        backgroundColor:
-                          entry.day === today ? theme.tint : theme.accentWarm,
-                        height: `${Math.round(entry.ratio * 100)}%`,
-                      },
-                    ]}
-                  />
-                </View>
-                <ThemedText
-                  type="small"
-                  themeColor={entry.day === today ? "tint" : "textSecondary"}
-                >
-                  {entry.label}
+      <View style={isWideWeb && weeklyStats ? styles.webSplit : styles.stackCol}>
+        {weeklyStats ? (
+          <View style={isWideWeb ? styles.webSide : undefined}>
+            <Card>
+              <View style={styles.summaryHeader}>
+                <ThemedText type="smallBold">최근 7일 달성률</ThemedText>
+                <ThemedText type="smallBold" themeColor="tint">
+                  {weeklyStats.rate}% ({weeklyStats.totalChecks}/
+                  {weeklyStats.totalPossible})
                 </ThemedText>
               </View>
-            ))}
+              <View
+                style={[
+                  styles.rateTrack,
+                  { backgroundColor: theme.backgroundSelected },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.rateFill,
+                    {
+                      backgroundColor: theme.tint,
+                      width: `${Math.min(100, Math.max(0, weeklyStats.rate))}%`,
+                    },
+                  ]}
+                />
+              </View>
+              <View style={styles.weekBars}>
+                {weeklyStats.perDay.map((entry) => (
+                  <View key={entry.day} style={styles.weekBarCol}>
+                    <View
+                      style={[
+                        styles.weekBarTrack,
+                        { backgroundColor: theme.backgroundSelected },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.weekBarFill,
+                          {
+                            backgroundColor:
+                              entry.day === today ? theme.tint : theme.accentWarm,
+                            height: `${Math.round(entry.ratio * 100)}%`,
+                          },
+                        ]}
+                      />
+                    </View>
+                    <ThemedText
+                      type="small"
+                      themeColor={entry.day === today ? "tint" : "textSecondary"}
+                    >
+                      {entry.label}
+                    </ThemedText>
+                  </View>
+                ))}
+              </View>
+            </Card>
           </View>
-        </Card>
-      ) : null}
+        ) : null}
 
-      {logs.data
+        <View style={isWideWeb ? styles.webMain : styles.stackCol}>
+          {deleteError ? (
+            <ThemedText type="small" themeColor="danger">
+              {deleteError}
+            </ThemedText>
+          ) : null}
+
+          <ListStatus
+            loading={habits.isPending || logs.isPending}
+            error={habits.error ?? logs.error}
+            empty={habitItems.length === 0}
+            emptyText={
+              '아직 습관이 없습니다. "추가"를 눌러 매일 할 일을 정해 보세요.'
+            }
+            onRetry={() => {
+              habits.refetch();
+              logs.refetch();
+            }}
+          />
+
+          {logs.data
         ? habitItems.map((habit) => {
             const dates = logs.data.get(habit.id);
             const streak = streaks.get(habit.id) ?? 0;
@@ -451,6 +465,8 @@ export default function HabitsScreen() {
           기록하지 못했습니다. 다시 시도해 주세요.
         </ThemedText>
       ) : null}
+        </View>
+      </View>
 
       {activeEditing ? (
         <HabitForm
@@ -529,6 +545,26 @@ function HabitForm({
 }
 
 const styles = StyleSheet.create({
+  stackCol: {
+    gap: Spacing.two,
+  },
+  webSplit: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: Spacing.three,
+  },
+  webSide: {
+    width: 340,
+    gap: Spacing.three,
+    ...(Platform.OS === "web"
+      ? ({ position: "sticky", top: 24 } as unknown as ViewStyle)
+      : null),
+  },
+  webMain: {
+    flex: 1,
+    minWidth: 0,
+    gap: Spacing.two,
+  },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -553,7 +589,7 @@ const styles = StyleSheet.create({
   deletePill: {
     paddingHorizontal: Spacing.two + 2,
     paddingVertical: Spacing.one,
-    borderRadius: Radius.full,
+    borderRadius: Radius.small,
   },
   days: {
     flexDirection: "row",
@@ -566,8 +602,8 @@ const styles = StyleSheet.create({
   dot: {
     width: 36,
     height: 36,
-    borderRadius: 18,
-    borderWidth: Platform.OS === "web" ? 1 : 1.5,
+    borderRadius: Radius.full,
+    borderWidth: 1.5,
     alignItems: "center",
     justifyContent: "center",
   },

@@ -149,8 +149,8 @@ export function WebShell({
     // 브라우저 리플로우를 유도해 같은 키프레임 애니메이션을 매 전환마다 새로 시작한다.
     void el.offsetHeight;
     el.style.animation = isGlass
-      ? 'meoreoseo-page-enter-glass 180ms cubic-bezier(0.22, 1, 0.36, 1)'
-      : 'meoreoseo-page-enter 220ms cubic-bezier(0.22, 1, 0.36, 1)';
+      ? 'meoreoseo-page-enter-glass 240ms cubic-bezier(0.22, 1, 0.36, 1)'
+      : 'meoreoseo-page-enter 280ms cubic-bezier(0.22, 1, 0.36, 1)';
   }, [pathname, isGlass, showShell]);
 
   if (!showShell) {
@@ -204,23 +204,23 @@ export function WebShell({
   const surfaceBg = headerGlass
     ? headerGlass.backgroundColor
     : isDark
-      ? '#0A0A0C'
-      : theme.backgroundElement;
+      ? '#0A0A0B'
+      : '#FFFFFF';
 
   const activeBg = isGlass
     ? isDark
-      ? 'rgba(255, 255, 255, 0.16)'
-      : 'rgba(15, 23, 42, 0.09)'
+      ? 'rgba(255, 255, 255, 0.10)'
+      : 'rgba(9, 9, 11, 0.07)'
     : isDark
-      ? '#1E1E24'
-      : '#EDEEF2';
+      ? '#18181B'
+      : '#F4F4F5';
   const activeBorder = isGlass
     ? isDark
-      ? 'rgba(255, 255, 255, 0.28)'
-      : 'rgba(15, 23, 42, 0.14)'
+      ? 'rgba(255, 255, 255, 0.14)'
+      : 'rgba(9, 9, 11, 0.08)'
     : isDark
-      ? '#2C2C34'
-      : '#DCDDE5';
+      ? '#27272A'
+      : '#E4E4E7';
 
   const CollapseIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
   const isSettingsActive = pathname === '/settings' || pathname === '/account';
@@ -321,7 +321,7 @@ export function WebShell({
                 backgroundColor: isGlass
                   ? theme.backgroundElement
                   : isDark
-                    ? '#141418'
+                    ? '#121214'
                     : theme.backgroundSelected,
                 borderColor: hovered ? theme.tint : theme.border,
                 opacity: pressed ? 0.72 : 1,
@@ -759,7 +759,7 @@ const styles = StyleSheet.create({
     gap: 6,
     height: 34,
     paddingHorizontal: 10,
-    borderRadius: Radius.full,
+    borderRadius: Radius.medium,
     borderWidth: 1,
   },
   kbdHint: {
@@ -773,7 +773,7 @@ const styles = StyleSheet.create({
   tabButton: {
     minHeight: 36,
     paddingHorizontal: Spacing.three - 4,
-    borderRadius: Radius.full,
+    borderRadius: Radius.medium,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

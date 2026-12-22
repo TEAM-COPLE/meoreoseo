@@ -1,13 +1,8 @@
-import { Award, Plane, X } from 'lucide-react-native';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Award, Plane } from 'lucide-react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import {
-  GlassEffectLayer,
-  GlassModalBackdrop,
-  getGlassSurfaceStyle,
-  getModalBackdropColor,
-} from '@/components/ui/glass-surface';
+import { ModalHeader, ThemedModal } from '@/components/ui/themed-modal';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import type { FlightPassportData } from '@/lib/flight-passport';
@@ -28,7 +23,6 @@ export function FlightPassportModal({ visible, passport, onClose }: Props) {
   const stamps = Object.values(passport.stamps).sort((a, b) =>
     b.lastArrivedAt.localeCompare(a.lastArrivedAt),
   );
-  const glassSheet = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'modal') : null;
   const subCardBg = isGlass
     ? resolvedScheme === 'light'
       ? 'rgba(17, 19, 24, 0.04)'
@@ -36,52 +30,12 @@ export function FlightPassportModal({ visible, passport, onClose }: Props) {
     : theme.background;
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}>
-      <View
-        style={[
-          styles.backdrop,
-          { backgroundColor: getModalBackdropColor(resolvedScheme, isGlass, 0.6) },
-        ]}>
-        <GlassModalBackdrop />
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View
-          style={[
-            styles.sheet,
-            glassSheet,
-            !isGlass && { backgroundColor: theme.backgroundElement, borderColor: theme.border },
-            !isGlass &&
-              resolvedScheme === 'light' && {
-                shadowColor: '#0F172A',
-                shadowOpacity: 0.14,
-                shadowRadius: 24,
-                shadowOffset: { width: 0, height: 10 },
-                elevation: 10,
-              },
-          ]}>
-          <GlassEffectLayer borderRadius={Radius.large} variant="modal" />
-          <View style={styles.header}>
-            <View style={styles.titleRow}>
-              <Award size={18} color={theme.tint} strokeWidth={2} />
-              <ThemedText type="default" style={styles.heading}>
-                비행 여권 · 마일리지
-              </ThemedText>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="여권 닫기"
-              hitSlop={10}
-              onPress={onClose}
-              style={({ pressed }) => [
-                styles.closeBtn,
-                { backgroundColor: theme.backgroundSelected, opacity: pressed ? 0.7 : 1 },
-              ]}>
-              <X size={16} color={theme.text} strokeWidth={2} />
-            </Pressable>
-          </View>
+    <ThemedModal visible={visible} onClose={onClose} dismissOnBackdrop maxWidth={480}>
+      <ModalHeader
+        title="비행 여권 · 마일리지"
+        icon={<Award size={18} color={theme.tint} strokeWidth={2} />}
+        onClose={onClose}
+      />
 
           <View style={styles.statsRow}>
             <View
@@ -171,53 +125,14 @@ export function FlightPassportModal({ visible, passport, onClose }: Props) {
               })}
             </ScrollView>
           )}
-        </View>
-      </View>
-    </Modal>
+    </ThemedModal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: Spacing.three,
-  },
-  sheet: {
-    width: '100%',
-    maxWidth: 480,
-    maxHeight: '80%',
-    borderRadius: Radius.large,
-    borderWidth: 1,
-    padding: Spacing.four,
-    gap: Spacing.three,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  heading: {
-    fontSize: 17,
-    fontWeight: '700',
-  },
   statValue: {
     fontSize: 16,
     fontWeight: '700',
-  },
-  closeBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: Radius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   statsRow: {
     flexDirection: 'row',

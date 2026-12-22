@@ -26,18 +26,21 @@ export type ThemePalette = {
   success: string;
 };
 
+/**
+ * 솔리드 테마 색상표 (웹·iOS·Android 공통: 모노크롬 블랙 · 스튜디오 화이트 & 차콜).
+ */
 export const Colors: Record<"light" | "dark", ThemePalette> = {
   light: {
-    text: "#0D0E12",
-    textSecondary: "#666876",
-    background: "#EFEFF2",
+    text: "#09090B",
+    textSecondary: "#52525B",
+    background: "#FAFAFA",
     backgroundElement: "#FFFFFF",
-    backgroundSelected: "#F2F2F5",
-    border: "#E2E2E8",
-    tint: "#111318",
-    tintSoft: "#E8E9EE",
+    backgroundSelected: "#F4F4F5",
+    border: "#E4E4E7",
+    tint: "#18181B",
+    tintSoft: "#F4F4F5",
     onTint: "#FFFFFF",
-    accentWarm: "#4C4F5C",
+    accentWarm: "#52525B",
     danger: "#DC2646",
     dangerSoft: "#FDECEF",
     dangerSolid: "#DC2646",
@@ -45,16 +48,16 @@ export const Colors: Record<"light" | "dark", ThemePalette> = {
     success: "#059669",
   },
   dark: {
-    text: "#FFFFFF",
-    textSecondary: "#8A8A94",
-    background: "#000000",
-    backgroundElement: "#111113",
-    backgroundSelected: "#1C1C20",
-    border: "#24242A",
-    tint: "#FFFFFF",
-    tintSoft: "#1D1D22",
-    onTint: "#000000",
-    accentWarm: "#A8A8B3",
+    text: "#F4F4F5",
+    textSecondary: "#A1A1AA",
+    background: "#0A0A0B",
+    backgroundElement: "#121214",
+    backgroundSelected: "#18181B",
+    border: "#27272A",
+    tint: "#F4F4F5",
+    tintSoft: "#1C1C20",
+    onTint: "#09090B",
+    accentWarm: "#A1A1AA",
     danger: "#FF6B78",
     dangerSoft: "#261316",
     dangerSolid: "#E54858",
@@ -64,22 +67,20 @@ export const Colors: Record<"light" | "dark", ThemePalette> = {
 };
 
 /**
- * 글래스모피즘 테마 전용 반투명 색상표.
- * 사용자의 다크·라이트 모드 배경 위에서 프로스티드 유리 질감과
- * 고대비 솔리드 포인트가 자연스럽게 어우러지도록 설계했다.
+ * 글래스모피즘 테마 색상표 (웹·iOS·Android 공통: 스모크 유리 다크 · 프로스티드 화이트 라이트).
  */
 export const GlassColors: Record<"light" | "dark", ThemePalette> = {
   light: {
-    text: "#0D1117",
-    textSecondary: "#555E6F",
-    background: "#DFE4ED",
-    backgroundElement: "rgba(255, 255, 255, 0.56)",
-    backgroundSelected: "rgba(15, 23, 42, 0.075)",
-    border: "rgba(15, 23, 42, 0.10)",
-    tint: "#111318",
-    tintSoft: "rgba(15, 23, 42, 0.09)",
+    text: "#09090B",
+    textSecondary: "#52525B",
+    background: "#F4F4F5",
+    backgroundElement: "rgba(255, 255, 255, 0.65)",
+    backgroundSelected: "rgba(9, 9, 11, 0.05)",
+    border: "rgba(9, 9, 11, 0.08)",
+    tint: "#18181B",
+    tintSoft: "rgba(9, 9, 11, 0.07)",
     onTint: "#FFFFFF",
-    accentWarm: "#4B5565",
+    accentWarm: "#52525B",
     danger: "#DC2646",
     dangerSoft: "rgba(220, 38, 70, 0.11)",
     dangerSolid: "#DC2646",
@@ -87,16 +88,16 @@ export const GlassColors: Record<"light" | "dark", ThemePalette> = {
     success: "#059669",
   },
   dark: {
-    text: "#FFFFFF",
-    textSecondary: "rgba(255, 255, 255, 0.64)",
-    background: "#07070A",
-    backgroundElement: "rgba(255, 255, 255, 0.095)",
-    backgroundSelected: "rgba(255, 255, 255, 0.16)",
-    border: "rgba(255, 255, 255, 0.18)",
-    tint: "#FFFFFF",
-    tintSoft: "rgba(255, 255, 255, 0.14)",
-    onTint: "#111318",
-    accentWarm: "#D4D4DC",
+    text: "#F4F4F5",
+    textSecondary: "#A1A1AA",
+    background: "#09090B",
+    backgroundElement: "rgba(24, 24, 27, 0.55)",
+    backgroundSelected: "rgba(255, 255, 255, 0.08)",
+    border: "rgba(255, 255, 255, 0.14)",
+    tint: "#F4F4F5",
+    tintSoft: "rgba(255, 255, 255, 0.10)",
+    onTint: "#09090B",
+    accentWarm: "#A1A1AA",
     danger: "#FF6B78",
     dangerSoft: "rgba(255, 107, 120, 0.16)",
     dangerSolid: "#E54858",
@@ -104,6 +105,10 @@ export const GlassColors: Record<"light" | "dark", ThemePalette> = {
     success: "#4ADE80",
   },
 };
+
+/** 하위 호환 별칭 (웹·앱 공통 팔레트로 통합) */
+export const WebColors = Colors;
+export const WebGlassColors = GlassColors;
 
 export type ThemeColor = keyof ThemePalette;
 
