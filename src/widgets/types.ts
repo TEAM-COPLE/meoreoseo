@@ -155,6 +155,7 @@ export type TimetableWidgetItem = {
   id: string;
   name: string;
   startLabel: string;
+  endLabel: string;
   timeLabel: string;
   room: string;
   color: string;
@@ -166,6 +167,22 @@ export type TimetableWidgetProps = WidgetThemeProps & {
   semesterName: string;
   totalCount: number;
   items: TimetableWidgetItem[];
+};
+
+export type WeeklyTimetableDay = {
+  /** 0=월 .. 6=일 */
+  day: number;
+  dayLabel: string;
+  isToday: boolean;
+  items: TimetableWidgetItem[];
+};
+
+export type WeeklyTimetableWidgetProps = WidgetThemeProps & {
+  colorScheme: WidgetColorScheme;
+  semesterName: string;
+  todayDay: number;
+  totalCount: number;
+  days: WeeklyTimetableDay[];
 };
 
 export type DashboardWidgetProps = WidgetThemeProps & {
@@ -277,6 +294,7 @@ export const INITIAL_TIMETABLE_WIDGET_PROPS: TimetableWidgetProps = {
       id: 'preview-1',
       name: '인터랙션 디자인',
       startLabel: '09:00',
+      endLabel: '10:30',
       timeLabel: '09:00 – 10:30',
       room: '조형관 302',
       color: '#4C6EF5',
@@ -285,6 +303,7 @@ export const INITIAL_TIMETABLE_WIDGET_PROPS: TimetableWidgetProps = {
       id: 'preview-2',
       name: '알고리즘',
       startLabel: '13:00',
+      endLabel: '14:30',
       timeLabel: '13:00 – 14:30',
       room: '공학관 410',
       color: '#0CA678',
@@ -293,9 +312,109 @@ export const INITIAL_TIMETABLE_WIDGET_PROPS: TimetableWidgetProps = {
       id: 'preview-3',
       name: '데이터 시각화',
       startLabel: '15:00',
+      endLabel: '16:30',
       timeLabel: '15:00 – 16:30',
       room: '창의관 205',
       color: '#F76707',
+    },
+  ],
+};
+
+export const INITIAL_WEEKLY_TIMETABLE_WIDGET_PROPS: WeeklyTimetableWidgetProps = {
+  ...DEFAULT_WIDGET_THEME_PROPS,
+  colorScheme: 'dark',
+  semesterName: '2026년 2학기',
+  todayDay: 1,
+  totalCount: 6,
+  days: [
+    {
+      day: 0,
+      dayLabel: '월',
+      isToday: false,
+      items: [
+        {
+          id: 'wk-mon-1',
+          name: '인터랙션 디자인',
+          startLabel: '09:00',
+          endLabel: '10:30',
+          timeLabel: '09:00 – 10:30',
+          room: '조형관 302',
+          color: '#4C6EF5',
+        },
+        {
+          id: 'wk-mon-2',
+          name: '알고리즘',
+          startLabel: '13:00',
+          endLabel: '14:30',
+          timeLabel: '13:00 – 14:30',
+          room: '공학관 410',
+          color: '#0CA678',
+        },
+      ],
+    },
+    {
+      day: 1,
+      dayLabel: '화',
+      isToday: true,
+      items: [
+        {
+          id: 'wk-tue-1',
+          name: '데이터 시각화',
+          startLabel: '10:30',
+          endLabel: '12:00',
+          timeLabel: '10:30 – 12:00',
+          room: '창의관 205',
+          color: '#F76707',
+        },
+      ],
+    },
+    {
+      day: 2,
+      dayLabel: '수',
+      isToday: false,
+      items: [
+        {
+          id: 'wk-wed-1',
+          name: '인터랙션 디자인',
+          startLabel: '09:00',
+          endLabel: '10:30',
+          timeLabel: '09:00 – 10:30',
+          room: '조형관 302',
+          color: '#4C6EF5',
+        },
+      ],
+    },
+    {
+      day: 3,
+      dayLabel: '목',
+      isToday: false,
+      items: [
+        {
+          id: 'wk-thu-1',
+          name: '운영체제',
+          startLabel: '14:00',
+          endLabel: '15:30',
+          timeLabel: '14:00 – 15:30',
+          room: '공학관 301',
+          color: '#7048E8',
+        },
+      ],
+    },
+    {
+      day: 4,
+      dayLabel: '금',
+      isToday: false,
+      items: [
+        {
+          id: 'wk-fri-1',
+          name: '캡스톤 디자인',
+          startLabel: '10:00',
+          endLabel: '12:00',
+          timeLabel: '10:00 – 12:00',
+          room: '창의관 102',
+          color: '#37B24D',
+        },
+      ],
     },
   ],
 };

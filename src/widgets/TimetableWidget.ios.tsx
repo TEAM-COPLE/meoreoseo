@@ -38,7 +38,8 @@ function TimetableWidgetLayout(props: TimetableWidgetProps, environment: WidgetE
       : props.themeDark) ?? fallback;
 
   const isSmall = environment.widgetFamily === 'systemSmall';
-  const maxItems = environment.widgetFamily === 'systemLarge' ? 6 : 3;
+  const maxItems =
+    environment.widgetFamily === 'systemLarge' ? 6 : isSmall ? 2 : 3;
 
   return (
     <VStack
@@ -53,12 +54,12 @@ function TimetableWidgetLayout(props: TimetableWidgetProps, environment: WidgetE
       <HStack spacing={6}>
         <Link destination="meoreoseo://study?section=timetable">
           <HStack spacing={6}>
-            <Text modifiers={[font({ size: 15, weight: 'bold' }), foregroundStyle(c.text)]}>
-              시간표
+            <Text modifiers={[font({ size: isSmall ? 13 : 15, weight: 'bold' }), foregroundStyle(c.text)]}>
+              오늘 시간표
             </Text>
             <Text
               modifiers={[
-                font({ size: 11, weight: 'semibold' }),
+                font({ size: 10, weight: 'semibold' }),
                 foregroundStyle(c.tint),
                 padding({ horizontal: 7, vertical: 2 }),
                 background(c.tintSoft),
@@ -111,28 +112,49 @@ function TimetableWidgetLayout(props: TimetableWidgetProps, environment: WidgetE
               <Text modifiers={[font({ size: 10, weight: 'bold' }), foregroundStyle(item.color)]}>
                 ●
               </Text>
-              <Text modifiers={[font({ size: 11, weight: 'bold' }), foregroundStyle(c.tint)]}>
-                {item.startLabel}
-              </Text>
-              <Text
-                modifiers={[
-                  font({ size: 12, weight: 'semibold' }),
-                  foregroundStyle(c.text),
-                  lineLimit(1),
-                ]}>
-                {item.name}
-              </Text>
-              <Spacer />
-              {!isSmall && item.room ? (
-                <Text
-                  modifiers={[
-                    font({ size: 10 }),
-                    foregroundStyle(c.textSecondary),
-                    lineLimit(1),
-                  ]}>
-                  {item.room}
-                </Text>
-              ) : null}
+              <VStack alignment="leading" spacing={2}>
+                <HStack spacing={6}>
+                  <Text
+                    modifiers={[
+                      font({ size: 12, weight: 'semibold' }),
+                      foregroundStyle(c.text),
+                      lineLimit(1),
+                    ]}>
+                    {item.name}
+                  </Text>
+                  <Spacer />
+                  {!isSmall && item.room ? (
+                    <Text
+                      modifiers={[
+                        font({ size: 10 }),
+                        foregroundStyle(c.textSecondary),
+                        lineLimit(1),
+                      ]}>
+                      {item.room}
+                    </Text>
+                  ) : null}
+                </HStack>
+                <HStack spacing={5}>
+                  <Text
+                    modifiers={[
+                      font({ size: 11, weight: 'semibold' }),
+                      foregroundStyle(c.tint),
+                      lineLimit(1),
+                    ]}>
+                    {item.timeLabel || `${item.startLabel} – ${item.endLabel}`}
+                  </Text>
+                  {isSmall && item.room ? (
+                    <Text
+                      modifiers={[
+                        font({ size: 10 }),
+                        foregroundStyle(c.textSecondary),
+                        lineLimit(1),
+                      ]}>
+                      {`· ${item.room}`}
+                    </Text>
+                  ) : null}
+                </HStack>
+              </VStack>
             </HStack>
           ))}
         </VStack>

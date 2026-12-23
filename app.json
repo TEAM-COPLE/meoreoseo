@@ -2,7 +2,7 @@
   "expo": {
     "name": "멀어서",
     "slug": "meoreoseo",
-    "version": "1.1.1",
+    "version": "1.1.2",
     "runtimeVersion": {
       "policy": "fingerprint"
     },
@@ -103,8 +103,8 @@
             },
             {
               "name": "TimetableWidget",
-              "displayName": "시간표",
-              "description": "오늘 요일의 수업 시간표와 강의실을 홈 화면에서 바로 확인하세요.",
+              "displayName": "오늘 시간표",
+              "description": "오늘 요일의 수업 시작·종료 시간, 과목명, 위치를 홈 화면에서 바로 확인하세요.",
               "ios": {
                 "supportedFamilies": [
                   "systemSmall",
@@ -120,6 +120,26 @@
                 "targetCellHeight": 2,
                 "resizeMode": "both",
                 "initialLayout": "./src/widgets/TimetableWidget.android.tsx"
+              }
+            },
+            {
+              "name": "WeeklyTimetableWidget",
+              "displayName": "주간 시간표",
+              "description": "이번 주 전체 수업의 시작·종료 시간, 과목명, 위치를 홈 화면에서 한눈에 확인하세요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemMedium",
+                  "systemLarge"
+                ],
+                "initialLayout": "./src/widgets/WeeklyTimetableWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 250,
+                "minHeight": 220,
+                "targetCellWidth": 4,
+                "targetCellHeight": 4,
+                "resizeMode": "both",
+                "initialLayout": "./src/widgets/WeeklyTimetableWidget.android.tsx"
               }
             },
             {

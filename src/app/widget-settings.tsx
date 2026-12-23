@@ -55,13 +55,16 @@ import {
   INITIAL_STUDY_WIDGET_PROPS,
   INITIAL_TIMETABLE_WIDGET_PROPS,
   INITIAL_TODO_WIDGET_PROPS,
+  INITIAL_WEEKLY_TIMETABLE_WIDGET_PROPS,
+  type WeeklyTimetableDay,
   type WidgetPalette,
 } from '@/widgets/types';
 
 type PreviewWidgetKey =
   | 'dashboard-medium'
   | 'dashboard-large'
-  | 'timetable'
+  | 'timetable-today'
+  | 'timetable-weekly'
   | 'todos'
   | 'events'
   | 'routines'
@@ -74,7 +77,8 @@ type WallpaperPreset = 'gradient' | 'dark' | 'light';
 const WIDGET_PREVIEW_TABS: readonly { key: PreviewWidgetKey; label: string; size: string }[] = [
   { key: 'dashboard-medium', label: '오늘 통합', size: '4×2' },
   { key: 'dashboard-large', label: '오늘 통합', size: '4×4' },
-  { key: 'timetable', label: '시간표', size: '4×2' },
+  { key: 'timetable-today', label: '오늘 시간표', size: '4×2' },
+  { key: 'timetable-weekly', label: '주간 시간표', size: '4×4' },
   { key: 'todos', label: '할 일', size: '4×2' },
   { key: 'events', label: '일정', size: '4×2' },
   { key: 'routines', label: '하루 루틴', size: '4×2' },
@@ -176,39 +180,60 @@ export default function WidgetSettingsScreen() {
     const activeHabits = habitsQuery.data ?? [];
     const activeNotes = notesQuery.data ?? [];
 
-    // 오늘 요일 시간표 추출 (0=월 .. 6=일)
+    // 오늘 요일 + 주간 시간표 추출 (0=월 .. 6=일)
     const jsDay = new Date().getDay();
     const ttDay = (jsDay + 6) % 7;
     const ttStore = timetableQuery.data;
     const activeSem =
       ttStore?.semesters.find((s) => s.isActive) ?? ttStore?.semesters[0] ?? null;
-    const todayClasses: {
+    type PreviewTimetableEntry = {
       id: string;
       name: string;
       startLabel: string;
+      endLabel: string;
       timeLabel: string;
       room: string;
       color: string;
       startMin: number;
-    }[] = [];
+    };
+    const byDay: PreviewTimetableEntry[][] = Array.from({ length: 7 }, () => []);
+    let weeklyTotalCount = 0;
     if (ttStore && activeSem) {
       for (const c of ttStore.courses) {
         if (c.semesterId !== activeSem.id) continue;
         for (const s of c.slots) {
-          if (s.day !== ttDay) continue;
-          todayClasses.push({
-            id: `${c.id}-${s.startMin}`,
+          if (s.day < 0 || s.day > 6) continue;
+          const startLabel = formatMinutes(s.startMin);
+          const endLabel = formatMinutes(s.endMin);
+          byDay[s.day].push({
+            id: `${c.id}-${s.day}-${s.startMin}`,
             name: c.name,
-            startLabel: formatMinutes(s.startMin),
-            timeLabel: `${formatMinutes(s.startMin)} – ${formatMinutes(s.endMin)}`,
+            startLabel,
+            endLabel,
+            timeLabel: `${startLabel} – ${endLabel}`,
             room: c.room,
             color: c.color,
             startMin: s.startMin,
           });
+          weeklyTotalCount += 1;
         }
       }
-      todayClasses.sort((a, b) => a.startMin - b.startMin);
+      for (let d = 0; d < 7; d += 1) {
+        byDay[d].sort((a, b) => a.startMin - b.startMin);
+      }
     }
+    const todayClasses = byDay[ttDay];
+    const hasWeekend = byDay[5].length > 0 || byDay[6].length > 0;
+    const maxWeekDays = activeSem?.showWeekend || hasWeekend ? 7 : 5;
+    const weeklyDays: WeeklyTimetableDay[] =
+      weeklyTotalCount > 0
+        ? Array.from({ length: maxWeekDays }, (_, d) => ({
+            day: d,
+            dayLabel: DAY_LABELS[d],
+            isToday: d === ttDay,
+            items: byDay[d].map(({ startMin: _s, ...rest }) => rest),
+          })).filter((d) => d.items.length > 0)
+        : INITIAL_WEEKLY_TIMETABLE_WIDGET_PROPS.days;
 
     const todayStudySec = (studySessionsQuery.data ?? [])
       .filter((s) => s.study_date === today)
@@ -234,6 +259,9 @@ export default function WidgetSettingsScreen() {
       semesterName: activeSem?.name ?? INITIAL_TIMETABLE_WIDGET_PROPS.semesterName,
       timetableItems:
         todayClasses.length > 0 ? todayClasses.slice(0, 3) : INITIAL_TIMETABLE_WIDGET_PROPS.items,
+      weeklyTimetableDays: weeklyDays,
+      weeklyTimetableTotalCount:
+        weeklyTotalCount > 0 ? weeklyTotalCount : INITIAL_WEEKLY_TIMETABLE_WIDGET_PROPS.totalCount,
       todoPendingCount:
         pendingTodos.length > 0 ? pendingTodos.length : INITIAL_TODO_WIDGET_PROPS.pendingCount,
       todos:
@@ -692,8 +720,8 @@ export default function WidgetSettingsScreen() {
               ]}>
               <Sliders size={14} color={theme.textSecondary} strokeWidth={2} />
               <ThemedText type="small" themeColor="textSecondary" style={styles.guideText}>
-                저장하면 홈 화면에 배치된 모든 위젯(오늘 통합 4×2·4×4, 시간표, 할 일, 일정, 루틴,
-                공부, 습관, 메모)에 디자인이 바로 반영돼요.
+                저장하면 홈 화면에 배치된 모든 위젯(오늘 통합 4×2·4×4, 오늘 시간표, 주간 시간표,
+                할 일, 일정, 루틴, 공부, 습관, 메모)에 디자인이 바로 반영돼요.
               </ThemedText>
             </View>
           </View>
@@ -826,10 +854,13 @@ type PreviewData = {
     id: string;
     name: string;
     startLabel: string;
+    endLabel: string;
     timeLabel: string;
     room: string;
     color: string;
   }[];
+  weeklyTimetableDays: readonly WeeklyTimetableDay[];
+  weeklyTimetableTotalCount: number;
   todoPendingCount: number;
   todos: readonly {
     id: string;
@@ -867,7 +898,7 @@ function WidgetLivePreview({
   palette: WidgetPalette;
   data: PreviewData;
 }) {
-  const isLarge = widgetKey === 'dashboard-large';
+  const isLarge = widgetKey === 'dashboard-large' || widgetKey === 'timetable-weekly';
 
   return (
     <View
@@ -987,36 +1018,109 @@ function WidgetLivePreview({
         </View>
       ) : null}
 
-      {widgetKey === 'timetable' ? (
+      {widgetKey === 'timetable-today' ? (
         <View style={styles.wCol}>
           <View style={styles.wHeaderRow}>
             <View style={styles.wHeaderLeft}>
               <View style={[styles.wDot, { backgroundColor: c.tint }]} />
-              <ThemedText style={[styles.wTitle, { color: c.text }]}>시간표</ThemedText>
+              <ThemedText style={[styles.wTitle, { color: c.text }]}>오늘 시간표</ThemedText>
               <View style={[styles.wBadge, { backgroundColor: c.tintSoft }]}>
                 <ThemedText style={[styles.wBadgeText, { color: c.tint }]}>
                   {`${data.dayLabel} · ${data.timetableItems.length}개`}
                 </ThemedText>
               </View>
             </View>
-            <ThemedText style={[styles.wMeta, { color: c.textSecondary }]}>
-              {data.semesterName}
-            </ThemedText>
+            <View style={[styles.wActionChip, { backgroundColor: c.tintSoft }]}>
+              <ThemedText style={[styles.wActionText, { color: c.tint }]}>전체 보기</ThemedText>
+            </View>
           </View>
           {data.timetableItems.slice(0, 3).map((item) => (
             <View key={item.id} style={[styles.wRowCard, { backgroundColor: c.surface }]}>
-              <View style={[styles.wColorBar, { backgroundColor: item.color }]} />
-              <ThemedText style={[styles.wTagLabel, { color: c.tint }]}>
-                {item.startLabel}
-              </ThemedText>
-              <ThemedText numberOfLines={1} style={[styles.wRowText, { color: c.text }]}>
-                {item.name}
-              </ThemedText>
-              {item.room ? (
-                <ThemedText numberOfLines={1} style={[styles.wMeta, { color: c.textSecondary }]}>
-                  {item.room}
+              <View style={[styles.wColorBarTall, { backgroundColor: item.color }]} />
+              <View style={styles.wTimetableBody}>
+                <View style={styles.wHeaderRow}>
+                  <ThemedText numberOfLines={1} style={[styles.wRowTextBold, { color: c.text }]}>
+                    {item.name}
+                  </ThemedText>
+                  {item.room ? (
+                    <ThemedText
+                      numberOfLines={1}
+                      style={[styles.wMeta, { color: c.textSecondary }]}>
+                      {item.room}
+                    </ThemedText>
+                  ) : null}
+                </View>
+                <ThemedText style={[styles.wTagLabel, { color: c.tint }]}>
+                  {item.timeLabel || `${item.startLabel} – ${item.endLabel}`}
                 </ThemedText>
-              ) : null}
+              </View>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
+      {widgetKey === 'timetable-weekly' ? (
+        <View style={styles.wCol}>
+          <View style={styles.wHeaderRow}>
+            <View style={styles.wHeaderLeft}>
+              <View style={[styles.wDot, { backgroundColor: c.tint }]} />
+              <ThemedText style={[styles.wTitle, { color: c.text }]}>주간 시간표</ThemedText>
+              <View style={[styles.wBadge, { backgroundColor: c.tintSoft }]}>
+                <ThemedText style={[styles.wBadgeText, { color: c.tint }]}>
+                  {`${data.semesterName} · ${data.weeklyTimetableTotalCount}개`}
+                </ThemedText>
+              </View>
+            </View>
+            <View style={[styles.wActionChip, { backgroundColor: c.tintSoft }]}>
+              <ThemedText style={[styles.wActionText, { color: c.tint }]}>전체 보기</ThemedText>
+            </View>
+          </View>
+          {data.weeklyTimetableDays.slice(0, 3).map((dayEntry) => (
+            <View key={`wk-${dayEntry.day}`} style={styles.wWeekDayGroup}>
+              <View style={styles.wWeekDayHeader}>
+                <View
+                  style={[
+                    styles.wWeekDayPill,
+                    { backgroundColor: dayEntry.isToday ? c.tint : c.tintSoft },
+                  ]}>
+                  <ThemedText
+                    style={[
+                      styles.wWeekDayPillText,
+                      { color: dayEntry.isToday ? c.onTint : c.tint },
+                    ]}>
+                    {dayEntry.isToday
+                      ? `${dayEntry.dayLabel}요일 · 오늘`
+                      : `${dayEntry.dayLabel}요일`}
+                  </ThemedText>
+                </View>
+                <ThemedText style={[styles.wMeta, { color: c.textSecondary }]}>
+                  {`${dayEntry.items.length}개`}
+                </ThemedText>
+              </View>
+              {dayEntry.items.slice(0, 2).map((item) => (
+                <View key={item.id} style={[styles.wRowCard, { backgroundColor: c.surface }]}>
+                  <View style={[styles.wColorBarTall, { backgroundColor: item.color }]} />
+                  <View style={styles.wTimetableBody}>
+                    <View style={styles.wHeaderRow}>
+                      <ThemedText
+                        numberOfLines={1}
+                        style={[styles.wRowTextBold, { color: c.text }]}>
+                        {item.name}
+                      </ThemedText>
+                      {item.room ? (
+                        <ThemedText
+                          numberOfLines={1}
+                          style={[styles.wMeta, { color: c.textSecondary }]}>
+                          {item.room}
+                        </ThemedText>
+                      ) : null}
+                    </View>
+                    <ThemedText style={[styles.wTagLabel, { color: c.tint }]}>
+                      {item.timeLabel || `${item.startLabel} – ${item.endLabel}`}
+                    </ThemedText>
+                  </View>
+                </View>
+              ))}
             </View>
           ))}
         </View>
@@ -1587,6 +1691,33 @@ const styles = StyleSheet.create({
     width: 4,
     height: 18,
     borderRadius: 99,
+  },
+  wColorBarTall: {
+    width: 4,
+    height: 28,
+    borderRadius: 99,
+  },
+  wTimetableBody: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  wWeekDayGroup: {
+    gap: 4,
+  },
+  wWeekDayHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  wWeekDayPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  wWeekDayPillText: {
+    fontSize: 10,
+    fontWeight: '700',
   },
   wProgressTrack: {
     height: 6,

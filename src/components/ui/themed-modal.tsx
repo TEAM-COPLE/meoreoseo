@@ -161,6 +161,8 @@ type ThemedModalProps = PropsWithChildren<{
   dismissOnBackdrop?: boolean;
   /** 카드 추가 스타일 (padding/gap 등 필요 시 미세 조정) */
   cardStyle?: StyleProp<ViewStyle>;
+  /** 모달 위에 겹쳐 띄울 오버레이 슬롯 (예: TimePickerOverlaySlot) */
+  overlaySlot?: ReactNode;
 }>;
 
 /**
@@ -174,6 +176,7 @@ export function ThemedModal({
   maxWidth = 480,
   dismissOnBackdrop = false,
   cardStyle,
+  overlaySlot,
   children,
 }: ThemedModalProps) {
   const theme = useTheme();
@@ -237,6 +240,7 @@ export function ThemedModal({
             cardElement
           )}
         </KeyboardAvoidingView>
+        {overlaySlot}
       </View>
     </Modal>
   );

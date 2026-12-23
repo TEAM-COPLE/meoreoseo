@@ -11,6 +11,7 @@ import { StyleSheet, View } from 'react-native';
 import {
   buildSpaceSolarHtml,
   type SpaceCameraMode,
+  type SpaceShuttlePreset,
   type SpaceSolarState,
 } from './space-solar-html';
 
@@ -18,6 +19,7 @@ export type SpaceSolarHandle = {
   zoomIn: () => void;
   zoomOut: () => void;
   focusMode: (mode: SpaceCameraMode) => void;
+  setShuttlePreset: (preset: SpaceShuttlePreset) => void;
 };
 
 type Props = {
@@ -26,8 +28,22 @@ type Props = {
   onInteractChange?: (interacting: boolean) => void;
 };
 
+let cachedShuttleModelPromise: Promise<ArrayBuffer | null> | null = null;
+
+function fetchWebShuttleModel(): Promise<ArrayBuffer | null> {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') {
+    return Promise.resolve(null);
+  }
+  if (!cachedShuttleModelPromise) {
+    cachedShuttleModelPromise = fetch('/models/space-shuttle.glb')
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .catch(() => null);
+  }
+  return cachedShuttleModelPromise;
+}
+
 /**
- * 웹용 iframe + Three.js 3D 태양계 뷰.
+ * 웹용 iframe + 순수 WebGL 3D 태양계 & Discovery 우주왕복선 뷰.
  */
 export const SpaceSolar = forwardRef<SpaceSolarHandle, Props>(function SpaceSolar(
   { state, height, onInteractChange },
@@ -37,6 +53,7 @@ export const SpaceSolar = forwardRef<SpaceSolarHandle, Props>(function SpaceSola
   const initialStateRef = useRef(state);
   const latestStateRef = useRef(state);
   const lastSentSigRef = useRef('');
+  const modelSentRef = useRef(false);
 
   useEffect(() => {
     latestStateRef.current = state;
@@ -44,8 +61,20 @@ export const SpaceSolar = forwardRef<SpaceSolarHandle, Props>(function SpaceSola
 
   const html = useMemo(() => buildSpaceSolarHtml(initialStateRef.current), []);
 
+  const sendModelToIframe = useCallback(() => {
+    if (modelSentRef.current) return;
+    fetchWebShuttleModel().then((buf) => {
+      if (!buf || modelSentRef.current) return;
+      const win = iframeRef.current?.contentWindow;
+      if (!win) return;
+      modelSentRef.current = true;
+      const copy = buf.slice(0);
+      win.postMessage({ type: 'model', buffer: copy }, '*', [copy]);
+    });
+  }, []);
+
   const postUpdate = useCallback((target: SpaceSolarState, force = false) => {
-    const quantizedProgress = Math.round(target.progress * 2000) / 2000;
+    const quantizedProgress = Math.round(target.progress * 20000) / 20000;
     const sig = `${target.origin}:${target.destination}:${target.arrived ? 1 : 0}:${target.running ? 1 : 0}:${target.cameraMode}:${quantizedProgress}`;
     if (!force && sig === lastSentSigRef.current) return;
     lastSentSigRef.current = sig;
@@ -65,6 +94,9 @@ export const SpaceSolar = forwardRef<SpaceSolarHandle, Props>(function SpaceSola
     focusMode: (mode: SpaceCameraMode) => {
       iframeRef.current?.contentWindow?.postMessage({ type: 'reset', mode }, '*');
     },
+    setShuttlePreset: (preset: SpaceShuttlePreset) => {
+      iframeRef.current?.contentWindow?.postMessage({ type: 'preset', preset }, '*');
+    },
   }));
 
   useEffect(() => {
@@ -82,7 +114,11 @@ export const SpaceSolar = forwardRef<SpaceSolarHandle, Props>(function SpaceSola
         title="태양계 3D 우주선 항해"
         sandbox="allow-scripts"
         srcDoc={html}
-        onLoad={() => postUpdate(latestStateRef.current, true)}
+        onLoad={() => {
+          modelSentRef.current = false;
+          postUpdate(latestStateRef.current, true);
+          sendModelToIframe();
+        }}
         style={{
           width: '100%',
           height: '100%',

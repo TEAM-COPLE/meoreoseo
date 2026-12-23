@@ -37,6 +37,11 @@ import { Button } from "@/components/ui/button";
 import { TimetableSkeleton } from "@/components/ui/loading-animation";
 import { Card } from "@/components/ui/screen";
 import { ModalHeader, ThemedModal } from "@/components/ui/themed-modal";
+import {
+  dismissActiveTimePicker,
+  openTimePicker,
+  TimePickerOverlaySlot,
+} from "@/components/ui/time-picker-modal";
 import { Radius, Spacing } from "@/constants/theme";
 import { useNotes } from "@/hooks/use-notes";
 import { useResponsive } from "@/hooks/use-responsive";
@@ -1668,6 +1673,38 @@ function CourseEditorModal({
   );
   const [err, setErr] = useState<string | null>(null);
 
+  async function pickSlotTime(idx: number, field: "start" | "end") {
+    const slot = slots[idx];
+    if (!slot) return;
+    const currentMin =
+      parseTimeToMinutes(field === "start" ? slot.start : slot.end) ??
+      (field === "start" ? 9 * 60 : 10 * 60 + 30);
+    const res = await openTimePicker({
+      title: field === "start" ? "시작 시간" : "종료 시간",
+      initialHour: Math.floor(currentMin / 60),
+      initialMinute: currentMin % 60,
+    });
+    if (res.kind !== "select") return;
+
+    const pickedMin = res.hour * 60 + res.minute;
+    const pickedStr = formatMinutes(pickedMin);
+    setErr(null);
+    setSlots((prev) =>
+      prev.map((item, i) => {
+        if (i !== idx) return item;
+        if (field === "start") {
+          const curEndMin = parseTimeToMinutes(item.end);
+          const nextEnd =
+            curEndMin === null || curEndMin <= pickedMin
+              ? formatMinutes(Math.min(23 * 60 + 59, pickedMin + 90))
+              : item.end;
+          return { ...item, start: pickedStr, end: nextEnd };
+        }
+        return { ...item, end: pickedStr };
+      }),
+    );
+  }
+
   function handleSubmit() {
     const trimmedName = name.trim();
     if (!trimmedName) {
@@ -1716,7 +1753,15 @@ function CourseEditorModal({
   }
 
   return (
-    <ThemedModal visible onClose={onClose} maxWidth={520}>
+    <ThemedModal
+      visible
+      onClose={() => {
+        if (dismissActiveTimePicker()) return;
+        onClose();
+      }}
+      maxWidth={520}
+      overlaySlot={<TimePickerOverlaySlot />}
+    >
           <ModalHeader
             title={initial ? "과목 수정" : "과목 직접 추가"}
             onClose={onClose}
@@ -1885,41 +1930,81 @@ function CourseEditorModal({
                   </View>
 
                   <View style={styles.timeInputRow}>
-                    <TextInput
-                      value={slot.start}
-                      onChangeText={(txt) =>
-                        setSlots((prev) =>
-                          prev.map((item, i) =>
-                            i === idx ? { ...item, start: txt } : item,
-                          ),
-                        )
-                      }
-                      placeholder="09:00"
-                      placeholderTextColor={theme.textSecondary}
-                      style={[
-                        styles.timeInput,
-                        { color: theme.text, borderColor: theme.border },
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="시작 시간 선택"
+                      onPress={() => {
+                        void pickSlotTime(idx, "start");
+                      }}
+                      style={({ pressed }) => [
+                        styles.timePickerBtn,
+                        {
+                          backgroundColor: theme.backgroundElement,
+                          borderColor: theme.border,
+                          opacity: pressed ? 0.76 : 1,
+                        },
                       ]}
-                    />
+                    >
+                      <ThemedText
+                        type="small"
+                        themeColor="textSecondary"
+                        style={{ fontSize: 10 }}
+                      >
+                        시작
+                      </ThemedText>
+                      <View style={styles.timePickerValueRow}>
+                        <Clock size={13} color={theme.tint} strokeWidth={2} />
+                        <ThemedText
+                          type="smallBold"
+                          numberOfLines={1}
+                          style={{ fontSize: 12, fontVariant: ["tabular-nums"] }}
+                        >
+                          {formatSlotTime(
+                            parseTimeToMinutes(slot.start) ?? 9 * 60,
+                            true,
+                          )}
+                        </ThemedText>
+                      </View>
+                    </Pressable>
                     <ThemedText type="small" themeColor="textSecondary">
                       ~
                     </ThemedText>
-                    <TextInput
-                      value={slot.end}
-                      onChangeText={(txt) =>
-                        setSlots((prev) =>
-                          prev.map((item, i) =>
-                            i === idx ? { ...item, end: txt } : item,
-                          ),
-                        )
-                      }
-                      placeholder="10:30"
-                      placeholderTextColor={theme.textSecondary}
-                      style={[
-                        styles.timeInput,
-                        { color: theme.text, borderColor: theme.border },
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="종료 시간 선택"
+                      onPress={() => {
+                        void pickSlotTime(idx, "end");
+                      }}
+                      style={({ pressed }) => [
+                        styles.timePickerBtn,
+                        {
+                          backgroundColor: theme.backgroundElement,
+                          borderColor: theme.border,
+                          opacity: pressed ? 0.76 : 1,
+                        },
                       ]}
-                    />
+                    >
+                      <ThemedText
+                        type="small"
+                        themeColor="textSecondary"
+                        style={{ fontSize: 10 }}
+                      >
+                        종료
+                      </ThemedText>
+                      <View style={styles.timePickerValueRow}>
+                        <Clock size={13} color={theme.tint} strokeWidth={2} />
+                        <ThemedText
+                          type="smallBold"
+                          numberOfLines={1}
+                          style={{ fontSize: 12, fontVariant: ["tabular-nums"] }}
+                        >
+                          {formatSlotTime(
+                            parseTimeToMinutes(slot.end) ?? 10 * 60 + 30,
+                            true,
+                          )}
+                        </ThemedText>
+                      </View>
+                    </Pressable>
                     {slots.length > 1 ? (
                       <Pressable
                         onPress={() =>
@@ -2210,14 +2295,18 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
-  timeInput: {
-    width: 78,
+  timePickerBtn: {
+    flex: 1,
     borderWidth: 1,
-    borderRadius: Radius.small,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    fontSize: 13,
-    textAlign: "center",
+    borderRadius: Radius.medium,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    gap: 2,
+  },
+  timePickerValueRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
   },
   stepBox: {
     borderWidth: 1,

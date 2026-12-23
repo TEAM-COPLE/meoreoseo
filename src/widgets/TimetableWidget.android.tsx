@@ -1,4 +1,4 @@
-import { Box, Button, Column, Row, Spacer, Text } from '@expo/ui/jetpack-compose';
+import { Box, Button, Column, LazyColumn, Row, Spacer, Text } from '@expo/ui/jetpack-compose';
 import {
   background,
   cornerRadius,
@@ -40,7 +40,7 @@ function TimetableWidgetLayout(props: TimetableWidgetProps, environment: WidgetE
   return (
     <Column modifiers={[fillMaxSize(), background(c.bg), cornerRadius(20), paddingAll(12)]}>
       <Box modifiers={[fillMaxWidth()]}>
-        <Box contentAlignment="centerStart" modifiers={[fillMaxWidth(), padding(0, 0, 74, 0)]}>
+        <Box contentAlignment="centerStart" modifiers={[fillMaxWidth(), padding(0, 0, 70, 0)]}>
           <Button
             {...({ target: 'open:/study?section=timetable' } as object)}
             colors={{ containerColor: c.headerBg, contentColor: c.text }}
@@ -49,7 +49,7 @@ function TimetableWidgetLayout(props: TimetableWidgetProps, environment: WidgetE
               <Box modifiers={[size(8, 8), background(c.tint), cornerRadius(99)]} />
               <Spacer modifiers={[width(6)]} />
               <Text color={c.text} style={{ fontSize: 14, fontWeight: '700' }}>
-                시간표
+                오늘 시간표
               </Text>
               <Spacer modifiers={[width(6)]} />
               <Box modifiers={[background(c.tintSoft), cornerRadius(99), padding(7, 2, 7, 2)]}>
@@ -90,51 +90,52 @@ function TimetableWidgetLayout(props: TimetableWidgetProps, environment: WidgetE
           </Box>
         </Button>
       ) : (
-        <Column modifiers={[fillMaxWidth()]}>
-          {props.items.slice(0, 4).map((item, idx) => (
-            <Column key={item.id} modifiers={[fillMaxWidth()]}>
-              {idx > 0 ? <Spacer modifiers={[height(5)]} /> : null}
+        <LazyColumn modifiers={[fillMaxSize()]}>
+          {props.items.map((item, idx) => (
+            <Column key={item.id} modifiers={[fillMaxWidth(), padding(0, idx > 0 ? 5 : 0, 0, 0)]}>
               <Button
                 {...({ target: 'open:/study?section=timetable' } as object)}
                 colors={{ containerColor: c.surface, contentColor: c.text }}
                 contentPadding={{ start: 10, top: 7, end: 10, bottom: 7 }}
                 modifiers={[fillMaxWidth(), cornerRadius(10)]}>
-                <Box modifiers={[fillMaxWidth()]}>
-                  <Box
-                    contentAlignment="centerStart"
-                    modifiers={[fillMaxWidth(), padding(0, 0, item.room ? 64 : 0, 0)]}>
-                    <Row verticalAlignment="center">
-                      <Box modifiers={[size(4, 18), background(item.color), cornerRadius(99)]} />
-                      <Spacer modifiers={[width(8)]} />
-                      <Text color={c.tint} style={{ fontSize: 11, fontWeight: '700' }}>
-                        {item.startLabel}
-                      </Text>
-                      <Spacer modifiers={[width(6)]} />
-                      <Text
-                        color={c.text}
-                        maxLines={1}
-                        overflow="ellipsis"
-                        style={{ fontSize: 12, fontWeight: '600' }}>
-                        {item.name}
-                      </Text>
-                    </Row>
-                  </Box>
-                  {item.room ? (
-                    <Box contentAlignment="centerEnd" modifiers={[fillMaxWidth()]}>
-                      <Text
-                        color={c.textSecondary}
-                        maxLines={1}
-                        overflow="ellipsis"
-                        style={{ fontSize: 10, fontWeight: '500' }}>
-                        {item.room}
-                      </Text>
+                <Row verticalAlignment="center" modifiers={[fillMaxWidth()]}>
+                  <Box modifiers={[size(4, 30), background(item.color), cornerRadius(99)]} />
+                  <Spacer modifiers={[width(8)]} />
+                  <Column modifiers={[fillMaxWidth()]}>
+                    <Box modifiers={[fillMaxWidth()]}>
+                      <Box
+                        contentAlignment="centerStart"
+                        modifiers={[fillMaxWidth(), padding(0, 0, item.room ? 74 : 0, 0)]}>
+                        <Text
+                          color={c.text}
+                          maxLines={1}
+                          overflow="ellipsis"
+                          style={{ fontSize: 12, fontWeight: '700' }}>
+                          {item.name}
+                        </Text>
+                      </Box>
+                      {item.room ? (
+                        <Box contentAlignment="centerEnd" modifiers={[fillMaxWidth()]}>
+                          <Text
+                            color={c.textSecondary}
+                            maxLines={1}
+                            overflow="ellipsis"
+                            style={{ fontSize: 10, fontWeight: '500' }}>
+                            {item.room}
+                          </Text>
+                        </Box>
+                      ) : null}
                     </Box>
-                  ) : null}
-                </Box>
+                    <Spacer modifiers={[height(2)]} />
+                    <Text color={c.tint} maxLines={1} style={{ fontSize: 11, fontWeight: '600' }}>
+                      {item.timeLabel || `${item.startLabel} – ${item.endLabel}`}
+                    </Text>
+                  </Column>
+                </Row>
               </Button>
             </Column>
           ))}
-        </Column>
+        </LazyColumn>
       )}
     </Column>
   );

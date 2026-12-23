@@ -214,24 +214,85 @@ const PREVIEW_LAYOUTS = {
 
   <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
     <ImageView android:layout_width="8dp" android:layout_height="8dp" android:background="@drawable/widget_preview_dot_tint" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="시간표" android:textColor="@color/widget_text" android:textSize="14sp" android:textStyle="bold" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="오늘 시간표" android:textColor="@color/widget_text" android:textSize="14sp" android:textStyle="bold" />
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:background="@drawable/widget_preview_tint_pill" android:paddingHorizontal="7dp" android:paddingVertical="2dp" android:text="화요일 · 3개" android:textColor="@color/widget_tint" android:textSize="11sp" android:textStyle="bold" />
     <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/widget_preview_action_btn" android:paddingHorizontal="8dp" android:paddingVertical="4dp" android:text="전체 보기" android:textColor="@color/widget_tint" android:textSize="11sp" android:textStyle="bold" />
   </LinearLayout>
 
   <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:background="@drawable/widget_preview_surface" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="10dp" android:paddingVertical="7dp">
-    <ImageView android:layout_width="4dp" android:layout_height="18dp" android:background="@drawable/widget_preview_course_blue" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="09:00" android:textColor="@color/widget_tint" android:textSize="11sp" android:textStyle="bold" />
-    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:layout_weight="1" android:maxLines="1" android:text="인터랙션 디자인" android:textColor="@color/widget_text" android:textSize="12sp" android:textStyle="bold" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="조형관 302" android:textColor="@color/widget_text_secondary" android:textSize="10sp" />
+    <ImageView android:layout_width="4dp" android:layout_height="28dp" android:background="@drawable/widget_preview_course_blue" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:orientation="vertical">
+      <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:maxLines="1" android:text="인터랙션 디자인" android:textColor="@color/widget_text" android:textSize="12sp" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="조형관 302" android:textColor="@color/widget_text_secondary" android:textSize="10sp" />
+      </LinearLayout>
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="09:00 – 10:30" android:textColor="@color/widget_tint" android:textSize="11sp" android:textStyle="bold" />
+    </LinearLayout>
   </LinearLayout>
 
   <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:background="@drawable/widget_preview_surface" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="10dp" android:paddingVertical="7dp">
-    <ImageView android:layout_width="4dp" android:layout_height="18dp" android:background="@drawable/widget_preview_course_mint" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="13:00" android:textColor="@color/widget_tint" android:textSize="11sp" android:textStyle="bold" />
-    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:layout_weight="1" android:maxLines="1" android:text="알고리즘" android:textColor="@color/widget_text" android:textSize="12sp" android:textStyle="bold" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="공학관 410" android:textColor="@color/widget_text_secondary" android:textSize="10sp" />
+    <ImageView android:layout_width="4dp" android:layout_height="28dp" android:background="@drawable/widget_preview_course_mint" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:orientation="vertical">
+      <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:maxLines="1" android:text="알고리즘" android:textColor="@color/widget_text" android:textSize="12sp" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="공학관 410" android:textColor="@color/widget_text_secondary" android:textSize="10sp" />
+      </LinearLayout>
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="13:00 – 14:30" android:textColor="@color/widget_tint" android:textSize="11sp" android:textStyle="bold" />
+    </LinearLayout>
+  </LinearLayout>
+</LinearLayout>
+`,
+  WeeklyTimetableWidget: `<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:orientation="vertical"
+  android:background="@drawable/widget_preview_bg"
+  android:padding="12dp">
+
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+    <ImageView android:layout_width="8dp" android:layout_height="8dp" android:background="@drawable/widget_preview_dot_tint" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="주간 시간표" android:textColor="@color/widget_text" android:textSize="14sp" android:textStyle="bold" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:background="@drawable/widget_preview_tint_pill" android:paddingHorizontal="7dp" android:paddingVertical="2dp" android:text="2026년 2학기 · 6개" android:textColor="@color/widget_tint" android:textSize="10sp" android:textStyle="bold" />
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/widget_preview_action_btn" android:paddingHorizontal="8dp" android:paddingVertical="4dp" android:text="전체 보기" android:textColor="@color/widget_tint" android:textSize="11sp" android:textStyle="bold" />
+  </LinearLayout>
+
+  <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:background="@drawable/widget_preview_tint_pill" android:paddingHorizontal="6dp" android:paddingVertical="2dp" android:text="월요일" android:textColor="@color/widget_tint" android:textSize="10sp" android:textStyle="bold" />
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:background="@drawable/widget_preview_surface" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="9dp" android:paddingVertical="6dp">
+    <ImageView android:layout_width="4dp" android:layout_height="26dp" android:background="@drawable/widget_preview_course_blue" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:orientation="vertical">
+      <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:maxLines="1" android:text="인터랙션 디자인" android:textColor="@color/widget_text" android:textSize="12sp" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="조형관 302" android:textColor="@color/widget_text_secondary" android:textSize="10sp" />
+      </LinearLayout>
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="09:00 – 10:30" android:textColor="@color/widget_tint" android:textSize="10sp" android:textStyle="bold" />
+    </LinearLayout>
+  </LinearLayout>
+
+  <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:background="@drawable/widget_preview_check_done" android:paddingHorizontal="6dp" android:paddingVertical="2dp" android:text="화요일 · 오늘" android:textColor="@color/widget_on_tint" android:textSize="10sp" android:textStyle="bold" />
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:background="@drawable/widget_preview_surface" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="9dp" android:paddingVertical="6dp">
+    <ImageView android:layout_width="4dp" android:layout_height="26dp" android:background="@drawable/widget_preview_course_mint" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:orientation="vertical">
+      <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:maxLines="1" android:text="알고리즘" android:textColor="@color/widget_text" android:textSize="12sp" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="공학관 410" android:textColor="@color/widget_text_secondary" android:textSize="10sp" />
+      </LinearLayout>
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="13:00 – 14:30" android:textColor="@color/widget_tint" android:textSize="10sp" android:textStyle="bold" />
+    </LinearLayout>
+  </LinearLayout>
+
+  <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:background="@drawable/widget_preview_tint_pill" android:paddingHorizontal="6dp" android:paddingVertical="2dp" android:text="수요일" android:textColor="@color/widget_tint" android:textSize="10sp" android:textStyle="bold" />
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:background="@drawable/widget_preview_surface" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="9dp" android:paddingVertical="6dp">
+    <ImageView android:layout_width="4dp" android:layout_height="26dp" android:background="@drawable/widget_preview_course_blue" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:orientation="vertical">
+      <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:maxLines="1" android:text="데이터 시각화" android:textColor="@color/widget_text" android:textSize="12sp" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="창의관 205" android:textColor="@color/widget_text_secondary" android:textSize="10sp" />
+      </LinearLayout>
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="15:00 – 16:30" android:textColor="@color/widget_tint" android:textSize="10sp" android:textStyle="bold" />
+    </LinearLayout>
   </LinearLayout>
 </LinearLayout>
 `,
@@ -555,7 +616,8 @@ module.exports = function withWidgetPreviews(config) {
         const infoPath = path.join(xmlDir, `${snake}_info.xml`);
         if (fs.existsSync(infoPath)) {
           let infoXml = fs.readFileSync(infoPath, 'utf8');
-          const isDashboardLarge = widgetName === 'DashboardWidget';
+          const isDashboardLarge =
+            widgetName === 'DashboardWidget' || widgetName === 'WeeklyTimetableWidget';
           const isDashboardMedium = widgetName === 'DashboardMediumWidget';
           const minResizeAttrs = isDashboardLarge
             ? '\n  android:minResizeWidth="220dp"\n  android:minResizeHeight="180dp"'
