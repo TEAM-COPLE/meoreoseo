@@ -2,28 +2,26 @@ import {
   Armchair,
   Award,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
+  ChevronRight,
+  Globe2,
   Layers,
   LocateFixed,
+  MapPin,
   Minus,
   Plane,
   PlaneLanding,
   PlaneTakeoff,
   Plus,
   Radio,
-  Search,
   Volume2,
   VolumeX,
-  X,
   Zap,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Linking,
   Pressable,
-  ScrollView,
   StyleSheet,
-  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -41,24 +39,25 @@ import { FadeSlideIn } from './common';
 import { FlightPassportModal } from './flight-passport-modal';
 import {
   BoardingPassTearOverlay,
-  FlightSeatSelector,
   seatClassLabel,
   seatPositionLabel,
 } from './flight-boarding';
+import { FlightRouteModal } from './flight-route-modal';
+import { FlightSeatModal } from './flight-seat-modal';
 import {
   buildAtcTimeline,
   formatAtcTimestamp,
+  getTakeoffStabilizeSeconds,
+  LANDING_APPROACH_AIR_PROGRESS,
   TAXI_IN_SECONDS,
   TAXI_OUT_SECONDS,
   type AtcMessage,
 } from './flight-atc';
 import { FlightGlobe, type FlightGlobeHandle } from './flight-globe';
-import type { FlightGlobeState } from './flight-globe-html';
+import type { FlightGlobeState, FlightPhase3D, FlightViewMode } from './flight-globe-html';
 import {
-  FLIGHT_REGIONS,
   FLIGHT_ROUTES,
   formatFlightMinutes,
-  type FlightRegion,
 } from './flight-routes';
 import { FlightAudioPopup } from './flight-audio-popup';
 import { ThemeModalShell } from './theme-modal-shell';
@@ -101,10 +100,13 @@ export function FlightTimerModal({
   const globeRef = useRef<FlightGlobeHandle>(null);
 
   const [routeId, setRouteId] = useState<string>('cju');
-  const [regionFilter, setRegionFilter] = useState<'전체' | FlightRegion>('전체');
-  const [routeQuery, setRouteQuery] = useState('');
+  const [routePickerOpen, setRoutePickerOpen] = useState(false);
   const [mapInteracting, setMapInteracting] = useState(false);
   const [mapStyle, setMapStyle] = useFlightMapStyle();
+  const [plane3dKey, setPlane3dKey] = useState<string | null>(null);
+  const [plane3dStyle, setPlane3dStyle] = useState<'satellite' | 'dark'>('satellite');
+  const [plane3dLockNotice, setPlane3dLockNotice] = useState<string | null>(null);
+  const lockNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { passport, recordFlight } = useFlightPassport();
   const [passportOpen, setPassportOpen] = useState(false);
   const recordedArrivalKeyRef = useRef<string | null>(null);
@@ -118,16 +120,6 @@ export function FlightTimerModal({
   const [dismissedArrivalKey, setDismissedArrivalKey] = useState<string | null>(null);
 
   const isLandscape = width >= 900 || width > height;
-
-  const filteredRoutes = useMemo(() => {
-    const q = routeQuery.trim().toLowerCase();
-    return FLIGHT_ROUTES.filter((item) => {
-      if (regionFilter !== '전체' && item.region !== regionFilter) return false;
-      if (!q) return true;
-      const hay = `${item.codeTo} ${item.cityTo} ${item.cityToEn} ${item.country}`.toLowerCase();
-      return hay.includes(q);
-    });
-  }, [regionFilter, routeQuery]);
 
   const route = useMemo(
     () => FLIGHT_ROUTES.find((r) => r.id === routeId) ?? FLIGHT_ROUTES[0],
@@ -198,6 +190,72 @@ export function FlightTimerModal({
   const remainingKm = Math.max(0, route.distanceKm - flownKm);
   const percent = Math.min(100, Math.round(progress * 100));
 
+  // 전 비행 과정 단계 계산 (택싱·이륙 안정화·착륙 단계에서는 3D 비행기 뷰 잠금 -> 순항 안정화 이후에만 표시)
+  const flightPhaseInfo = useMemo<{ phase: FlightPhase3D; phaseProgress: number }>(() => {
+    if (!running) {
+      return { phase: 'boarding', phaseProgress: 0 };
+    }
+    if (arrived) {
+      return { phase: 'arrived', phaseProgress: 1 };
+    }
+    if (includeTaxiing && activeElapsed < TAXI_OUT_SECONDS) {
+      const taxiOutP = Math.max(0, Math.min(1, activeElapsed / TAXI_OUT_SECONDS));
+      return { phase: 'taxi-out', phaseProgress: taxiOutP };
+    }
+    if (includeTaxiing && activeElapsed >= TAXI_OUT_SECONDS + flightSeconds) {
+      const taxiInP = Math.max(
+        0,
+        Math.min(1, (activeElapsed - (TAXI_OUT_SECONDS + flightSeconds)) / TAXI_IN_SECONDS),
+      );
+      return { phase: 'taxi-in', phaseProgress: taxiInP };
+    }
+    const airElapsed = includeTaxiing
+      ? Math.max(0, activeElapsed - TAXI_OUT_SECONDS)
+      : activeElapsed;
+    const stabilizeSeconds = getTakeoffStabilizeSeconds(flightSeconds, includeTaxiing);
+    if (airElapsed < stabilizeSeconds) {
+      return {
+        phase: 'takeoff',
+        phaseProgress: Math.max(0, Math.min(1, airElapsed / stabilizeSeconds)),
+      };
+    }
+    if (airProgress >= LANDING_APPROACH_AIR_PROGRESS) {
+      return {
+        phase: 'landing',
+        phaseProgress: Math.max(
+          0,
+          Math.min(
+            1,
+            (airProgress - LANDING_APPROACH_AIR_PROGRESS) /
+              (1 - LANDING_APPROACH_AIR_PROGRESS),
+          ),
+        ),
+      };
+    }
+    return {
+      phase: 'cruise',
+      phaseProgress: Math.max(0, Math.min(1, airProgress)),
+    };
+  }, [running, arrived, includeTaxiing, activeElapsed, flightSeconds, airProgress]);
+
+  const canViewPlane3d = running && !arrived && flightPhaseInfo.phase === 'cruise';
+  const effectiveViewMode: FlightViewMode =
+    canViewPlane3d && plane3dKey === arrivalKey ? 'plane3d' : 'globe';
+
+  useEffect(() => {
+    return () => {
+      if (lockNoticeTimerRef.current) clearTimeout(lockNoticeTimerRef.current);
+    };
+  }, []);
+
+  const showLockNotice = useCallback((msg: string) => {
+    setPlane3dLockNotice(msg);
+    if (lockNoticeTimerRef.current) clearTimeout(lockNoticeTimerRef.current);
+    lockNoticeTimerRef.current = setTimeout(() => setPlane3dLockNotice(null), 2600);
+  }, []);
+
+  const activeMapStyle = effectiveViewMode === 'plane3d' ? plane3dStyle : mapStyle;
+
   const globeState = useMemo<FlightGlobeState>(
     () => ({
       fromLat: route.fromLat,
@@ -207,12 +265,16 @@ export function FlightTimerModal({
       codeFrom: route.codeFrom,
       codeTo: route.codeTo,
       progress: airProgress,
+      flightSeconds,
       arrived,
       running,
       routeId: route.id,
-      mapStyle,
+      mapStyle: activeMapStyle,
+      viewMode: effectiveViewMode,
+      phase: flightPhaseInfo.phase,
+      phaseProgress: flightPhaseInfo.phaseProgress,
     }),
-    [route, airProgress, arrived, running, mapStyle],
+    [route, airProgress, flightSeconds, arrived, running, activeMapStyle, effectiveViewMode, flightPhaseInfo],
   );
 
   const [openedAt] = useState(() => Date.now());
@@ -241,20 +303,24 @@ export function FlightTimerModal({
     : theme.border;
   const glassCard = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'card') : null;
   const glassPill = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'pill') : null;
-  const glassInput = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'input') : null;
   const accent = isDark ? '#FFFFFF' : theme.text;
   const accentMuted = isDark ? 'rgba(255, 255, 255, 0.58)' : theme.textSecondary;
   const pathAccent = arrived ? theme.success : isDark ? '#60A5FA' : '#2563EB';
 
-  const statusText = arrived
-    ? '목적지 도착'
-    : running
-      ? includeTaxiing && activeElapsed < TAXI_OUT_SECONDS
-        ? '지상 활주 중'
-        : includeTaxiing && activeElapsed >= TAXI_OUT_SECONDS + flightSeconds
-          ? '게이트 이동 중'
-          : '순항 중'
-      : '탑승 준비';
+  const statusText =
+    flightPhaseInfo.phase === 'arrived'
+      ? '목적지 도착'
+      : flightPhaseInfo.phase === 'boarding'
+        ? '탑승 준비'
+        : flightPhaseInfo.phase === 'taxi-out'
+          ? '지상 활주 중'
+          : flightPhaseInfo.phase === 'takeoff'
+            ? '이륙 상승 중'
+            : flightPhaseInfo.phase === 'landing'
+              ? '착륙 접근 중'
+              : flightPhaseInfo.phase === 'taxi-in'
+                ? '게이트 이동 중'
+                : '순항 중';
 
   const globeNode = (
     <View style={[styles.globeArea, isLandscape && styles.globeAreaLandscape]}>
@@ -319,16 +385,131 @@ export function FlightTimerModal({
         </View>
       </View>
 
+      {/* 순항 전/착륙 중 3D 비행기 잠금 안내 토스트 */}
+      {plane3dLockNotice ? (
+        <View pointerEvents="none" style={styles.lockNoticeWrap}>
+          <View style={styles.lockNoticePill}>
+            <ThemedText type="small" style={styles.lockNoticeText}>
+              {plane3dLockNotice}
+            </ThemedText>
+          </View>
+        </View>
+      ) : null}
+
+      {/* 좌측 하단 오버레이: 지구본 ↔ 3D 비행기 자유 시점 전환 + 프리셋 */}
+      <View style={styles.viewControls}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            effectiveViewMode === 'plane3d'
+              ? '3D 지구본 시점으로 전환'
+              : canViewPlane3d
+                ? '3D 비행기 시점으로 전환'
+                : '순항 안정화 후 3D 비행기 시점 이용 가능'
+          }
+          hitSlop={6}
+          onPress={() => {
+            if (!canViewPlane3d) {
+              const reason =
+                flightPhaseInfo.phase === 'landing' ||
+                flightPhaseInfo.phase === 'taxi-in' ||
+                flightPhaseInfo.phase === 'arrived'
+                  ? '착륙 및 지상 이동 중에는 3D 지구본으로 표시돼요.'
+                  : '이륙 후 고도가 안정되면 3D 비행기 시점이 열려요.';
+              showLockNotice(reason);
+              return;
+            }
+            setPlane3dKey((prev) => (prev === arrivalKey ? null : arrivalKey));
+          }}
+          style={({ pressed }) => [
+            styles.viewToggleBtn,
+            effectiveViewMode === 'plane3d' && {
+              borderColor: 'rgba(96, 165, 250, 0.78)',
+              backgroundColor: 'rgba(20, 42, 78, 0.90)',
+            },
+            !canViewPlane3d && {
+              opacity: pressed ? 0.55 : 0.62,
+            },
+            canViewPlane3d && { opacity: pressed ? 0.72 : 1 },
+          ]}>
+          {effectiveViewMode === 'plane3d' ? (
+            <Globe2 size={13} color="#93C5FD" strokeWidth={2.1} />
+          ) : (
+            <Plane
+              size={13}
+              color={canViewPlane3d ? '#FFFFFF' : 'rgba(255, 255, 255, 0.68)'}
+              strokeWidth={2.1}
+            />
+          )}
+          <ThemedText
+            type="smallBold"
+            style={{
+              color:
+                effectiveViewMode === 'plane3d'
+                  ? '#BFDBFE'
+                  : canViewPlane3d
+                    ? '#FFFFFF'
+                    : 'rgba(255, 255, 255, 0.72)',
+              fontSize: 11,
+            }}>
+            {effectiveViewMode === 'plane3d'
+              ? '지구본'
+              : canViewPlane3d
+                ? '3D 비행기'
+                : '순항 시 3D'}
+          </ThemedText>
+        </Pressable>
+
+        {effectiveViewMode === 'plane3d' ? (
+          <View style={styles.presetRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="수직 항공 시점"
+              hitSlop={4}
+              onPress={() => globeRef.current?.setCameraPreset('topdown')}
+              style={({ pressed }) => [styles.presetPill, { opacity: pressed ? 0.7 : 1 }]}>
+              <ThemedText type="smallBold" style={styles.presetText}>
+                수직
+              </ThemedText>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="하늘 지평선 시점"
+              hitSlop={4}
+              onPress={() => globeRef.current?.setCameraPreset('horizon')}
+              style={({ pressed }) => [styles.presetPill, { opacity: pressed ? 0.7 : 1 }]}>
+              <ThemedText type="smallBold" style={styles.presetText}>
+                하늘
+              </ThemedText>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
+
       {/* 우측 하단 오버레이: 지도 스타일 / 확대 / 축소 / 경로 초점 버튼 */}
       <View style={styles.zoomControls}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={mapStyle === 'dark' ? '위성 지도로 전환' : '다크 지도로 전환'}
+          accessibilityLabel={
+            effectiveViewMode === 'plane3d'
+              ? plane3dStyle === 'dark'
+                ? '주간 하늘 · 위성 지형으로 전환'
+                : '야간 밤하늘 · 다크 지형으로 전환'
+              : mapStyle === 'dark'
+                ? '위성 지도로 전환'
+                : '다크 지도로 전환'
+          }
           hitSlop={6}
-          onPress={() => setMapStyle((prev) => (prev === 'dark' ? 'satellite' : 'dark'))}
+          onPress={() => {
+            if (effectiveViewMode === 'plane3d') {
+              setPlane3dStyle((prev) => (prev === 'dark' ? 'satellite' : 'dark'));
+            } else {
+              setMapStyle((prev) => (prev === 'dark' ? 'satellite' : 'dark'));
+            }
+          }}
           style={({ pressed }) => [
             styles.zoomBtn,
-            mapStyle === 'satellite' && {
+            activeMapStyle === 'satellite' && {
               borderColor: 'rgba(96, 165, 250, 0.7)',
               backgroundColor: 'rgba(20, 38, 68, 0.88)',
             },
@@ -336,7 +517,7 @@ export function FlightTimerModal({
           ]}>
           <Layers
             size={14}
-            color={mapStyle === 'satellite' ? '#93C5FD' : '#FFFFFF'}
+            color={activeMapStyle === 'satellite' ? '#93C5FD' : '#FFFFFF'}
             strokeWidth={2}
           />
         </Pressable>
@@ -358,7 +539,7 @@ export function FlightTimerModal({
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="경로 중심으로 이동"
+          accessibilityLabel={effectiveViewMode === 'plane3d' ? '시점 초기화' : '경로 중심으로 이동'}
           hitSlop={6}
           onPress={() => globeRef.current?.reset()}
           style={({ pressed }) => [styles.zoomBtn, { opacity: pressed ? 0.65 : 1 }]}>
@@ -563,183 +744,64 @@ export function FlightTimerModal({
   const controlsSection = useMemo(
     () => (
       <>
-        <View style={styles.routeSection}>
-        <View style={styles.routeHeaderRow}>
-          <ThemedText type="smallBold" themeColor="textSecondary">
-            목적지 노선 선택
-          </ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            {filteredRoutes.length}곳
-          </ThemedText>
-        </View>
-
-        {/* 공항 검색 입력 */}
-        <View
-          style={[
-            styles.routeSearchRow,
-            glassInput,
-            !isGlass && { backgroundColor: theme.backgroundElement, borderColor: theme.border },
-          ]}>
-          <Search size={15} color={theme.textSecondary} strokeWidth={1.9} />
-          <TextInput
-            value={routeQuery}
-            onChangeText={setRouteQuery}
-            placeholder="공항 코드·도시·국가 검색 (예: NRT, 파리, 일본)"
-            placeholderTextColor={theme.textSecondary}
-            autoCapitalize="none"
-            style={[styles.routeSearchInput, { color: theme.text }]}
-          />
-          {routeQuery.length > 0 ? (
+        {/* 목적지 · 좌석 선택 팝업 열기 (비행 중에는 변경 불가 및 숨김) */}
+        {!running ? (
+          <View style={styles.seatSection}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="검색어 지우기"
-              hitSlop={8}
-              onPress={() => setRouteQuery('')}>
-              <X size={14} color={theme.textSecondary} strokeWidth={2} />
-            </Pressable>
-          ) : null}
-        </View>
-
-        {/* 권역 필터 */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.regionRow}>
-          {FLIGHT_REGIONS.map((region) => {
-            const active = regionFilter === region;
-            return (
-              <Pressable
-                key={region}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                onPress={() => setRegionFilter(region)}
-                style={({ pressed }) => [
-                  styles.regionChip,
-                  !active && glassPill,
-                  {
-                    backgroundColor: active
-                      ? theme.tint
-                      : (glassPill?.backgroundColor ?? theme.backgroundElement),
-                    borderColor: active
-                      ? theme.tint
-                      : (glassPill?.borderColor ?? theme.border),
-                    opacity: pressed ? 0.75 : 1,
-                  },
-                ]}>
+              accessibilityLabel="목적지 노선 선택 열기"
+              onPress={() => setRoutePickerOpen(true)}
+              style={({ pressed }) => [
+                styles.seatToggleRow,
+                glassCard,
+                {
+                  backgroundColor: glassCard?.backgroundColor ?? theme.backgroundElement,
+                  borderColor: routePickerOpen
+                    ? theme.tint
+                    : (glassCard?.borderColor ?? theme.border),
+                  opacity: pressed ? 0.78 : 1,
+                },
+              ]}>
+              <View style={styles.seatToggleLeft}>
+                <MapPin size={16} color={theme.textSecondary} strokeWidth={1.9} />
+                <ThemedText type="smallBold">목적지</ThemedText>
                 <ThemedText
-                  type="smallBold"
-                  style={{
-                    color: active ? theme.onTint : theme.textSecondary,
-                    fontSize: 12,
-                  }}>
-                  {region}
+                  type="small"
+                  themeColor="textSecondary"
+                  numberOfLines={1}
+                  style={{ flexShrink: 1 }}>
+                  {route.codeTo} · {route.cityTo} ({formatFlightMinutes(route.minutes)})
                 </ThemedText>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+              </View>
+              <ChevronRight size={16} color={theme.textSecondary} strokeWidth={2} />
+            </Pressable>
 
-        {/* 공항 목록 */}
-        {filteredRoutes.length === 0 ? (
-          <ThemedText type="small" themeColor="textSecondary" style={styles.emptyRoutes}>
-            검색 조건에 맞는 공항이 없습니다.
-          </ThemedText>
-        ) : (
-          <ScrollView
-            nestedScrollEnabled
-            style={styles.routeListScroll}
-            contentContainerStyle={styles.routeGrid}
-            showsVerticalScrollIndicator={false}
-            showsHorizontalScrollIndicator={false}>
-            {filteredRoutes.map((item) => {
-              const selected = item.id === route.id;
-              return (
-                <Pressable
-                  key={item.id}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected }}
-                  onPress={() => setRouteId(item.id)}
-                  style={({ pressed }) => [
-                    styles.routeChip,
-                    !selected && glassCard,
-                    {
-                      backgroundColor: selected
-                        ? theme.tint
-                        : (glassCard?.backgroundColor ?? theme.backgroundElement),
-                      borderColor: selected
-                        ? theme.tint
-                        : (glassCard?.borderColor ?? theme.border),
-                      opacity: pressed ? 0.78 : 1,
-                    },
-                  ]}>
-                  <View style={styles.routeChipTop}>
-                    <ThemedText
-                      type="smallBold"
-                      numberOfLines={1}
-                      style={{ color: selected ? theme.onTint : theme.text }}>
-                      {item.codeTo} · {item.cityTo}
-                    </ThemedText>
-                  </View>
-                  <ThemedText
-                    type="small"
-                    numberOfLines={1}
-                    style={{
-                      color: selected ? theme.onTint : theme.textSecondary,
-                      opacity: selected ? 0.85 : 1,
-                      fontSize: 11,
-                    }}>
-                    {item.country} · {formatFlightMinutes(item.minutes)}
-                  </ThemedText>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        )}
-      </View>
-
-      {/* 좌석 선택 아코디언 */}
-      {!running ? (
-        <View style={styles.seatSection}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="비행기 좌석 선택 열기"
-            accessibilityState={{ expanded: seatPickerOpen }}
-            onPress={() => setSeatPickerOpen((prev) => !prev)}
-            style={({ pressed }) => [
-              styles.seatToggleRow,
-              glassCard,
-              {
-                backgroundColor: glassCard?.backgroundColor ?? theme.backgroundElement,
-                borderColor: seatPickerOpen
-                  ? theme.tint
-                  : (glassCard?.borderColor ?? theme.border),
-                opacity: pressed ? 0.78 : 1,
-              },
-            ]}>
-            <View style={styles.seatToggleLeft}>
-              <Armchair size={16} color={theme.textSecondary} strokeWidth={1.9} />
-              <ThemedText type="smallBold">좌석</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                {selectedSeat} ({seatClassLabel(selectedSeat)} · {seatPositionLabel(selectedSeat)})
-              </ThemedText>
-            </View>
-            {seatPickerOpen ? (
-              <ChevronUp size={16} color={theme.textSecondary} strokeWidth={2} />
-            ) : (
-              <ChevronDown size={16} color={theme.textSecondary} strokeWidth={2} />
-            )}
-          </Pressable>
-
-          {seatPickerOpen ? (
-            <FlightSeatSelector
-              selectedSeat={selectedSeat}
-              onSelectSeat={(seat) => {
-                setSelectedSeat(seat);
-              }}
-            />
-          ) : null}
-        </View>
-      ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="비행기 좌석 선택 열기"
+              onPress={() => setSeatPickerOpen(true)}
+              style={({ pressed }) => [
+                styles.seatToggleRow,
+                glassCard,
+                {
+                  backgroundColor: glassCard?.backgroundColor ?? theme.backgroundElement,
+                  borderColor: seatPickerOpen
+                    ? theme.tint
+                    : (glassCard?.borderColor ?? theme.border),
+                  opacity: pressed ? 0.78 : 1,
+                },
+              ]}>
+              <View style={styles.seatToggleLeft}>
+                <Armchair size={16} color={theme.textSecondary} strokeWidth={1.9} />
+                <ThemedText type="smallBold">좌석</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+                  {selectedSeat} ({seatClassLabel(selectedSeat)} · {seatPositionLabel(selectedSeat)})
+                </ThemedText>
+              </View>
+              <ChevronRight size={16} color={theme.textSecondary} strokeWidth={2} />
+            </Pressable>
+          </View>
+        ) : null}
 
       {running ? (
         <Pressable
@@ -765,6 +827,8 @@ export function FlightTimerModal({
             accessibilityRole="button"
             disabled={busy || tearingMode !== null}
             onPress={() => {
+              setRoutePickerOpen(false);
+              setSeatPickerOpen(false);
               setFlightMode('with-taxi');
               setTearingMode('with-taxi');
             }}
@@ -786,6 +850,8 @@ export function FlightTimerModal({
             accessibilityRole="button"
             disabled={busy || tearingMode !== null}
             onPress={() => {
+              setRoutePickerOpen(false);
+              setSeatPickerOpen(false);
               setFlightMode('immediate');
               setTearingMode('immediate');
             }}
@@ -807,10 +873,8 @@ export function FlightTimerModal({
     </>
     ),
     [
-      filteredRoutes,
       route,
-      routeQuery,
-      regionFilter,
+      routePickerOpen,
       running,
       arrived,
       busy,
@@ -819,10 +883,7 @@ export function FlightTimerModal({
       selectedSeat,
       totalWithTaxiSeconds,
       theme,
-      isGlass,
       glassCard,
-      glassPill,
-      glassInput,
       handleStop,
     ],
   );
@@ -921,6 +982,30 @@ export function FlightTimerModal({
     </>
   );
 
+  const modelCreditNode = (
+    <View style={styles.creditRow}>
+      <ThemedText type="small" themeColor="textSecondary" style={styles.creditText}>
+        &quot;Boeing 777-300ER Model&quot; (
+        <ThemedText
+          type="small"
+          themeColor="tint"
+          style={styles.creditLink}
+          onPress={() => Linking.openURL('https://skfb.ly/oSUMt')}>
+          https://skfb.ly/oSUMt
+        </ThemedText>
+        ) by hakai315 is licensed under{' '}
+        <ThemedText
+          type="small"
+          themeColor="tint"
+          style={styles.creditLink}
+          onPress={() => Linking.openURL('http://creativecommons.org/licenses/by/4.0/')}>
+          Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/)
+        </ThemedText>
+        .
+      </ThemedText>
+    </View>
+  );
+
   return (
     <ThemeModalShell
       visible={visible}
@@ -943,6 +1028,7 @@ export function FlightTimerModal({
           </View>
           {atcPanel}
           {controlsSection}
+          {modelCreditNode}
         </>
       }
       portraitBody={
@@ -961,8 +1047,12 @@ export function FlightTimerModal({
           {controlsSection}
 
           <ThemedText type="small" themeColor="textSecondary" style={styles.footerHint}>
-            지구본을 드래그하거나 두 손가락으로 확대·축소할 수 있어요.
+            {effectiveViewMode === 'plane3d'
+              ? '화면을 상하좌우로 스와이프해 하늘·지형·수직 항공 시점을 자유롭게 둘러보세요.'
+              : '지구본을 드래그하거나 두 손가락으로 확대·축소할 수 있어요.'}
           </ThemedText>
+
+          {modelCreditNode}
         </>
       }
       overlays={
@@ -971,6 +1061,24 @@ export function FlightTimerModal({
             visible={passportOpen}
             passport={passport}
             onClose={() => setPassportOpen(false)}
+          />
+
+          <FlightRouteModal
+            visible={routePickerOpen && !running}
+            selectedRouteId={routeId}
+            onSelectRoute={(nextId) => {
+              if (!running) setRouteId(nextId);
+            }}
+            onClose={() => setRoutePickerOpen(false)}
+          />
+
+          <FlightSeatModal
+            visible={seatPickerOpen && !running}
+            selectedSeat={selectedSeat}
+            onSelectSeat={(nextSeat) => {
+              if (!running) setSelectedSeat(nextSeat);
+            }}
+            onClose={() => setSeatPickerOpen(false)}
           />
 
           <FlightAudioPopup
@@ -1155,6 +1263,80 @@ const styles = StyleSheet.create({
     borderRadius: Radius.full,
     borderWidth: 1,
   },
+  lockNoticeWrap: {
+    position: 'absolute',
+    left: Spacing.three,
+    right: Spacing.three,
+    bottom: 48,
+    alignItems: 'center',
+  },
+  lockNoticePill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: Radius.full,
+    backgroundColor: 'rgba(10, 14, 24, 0.88)',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.28)',
+  },
+  lockNoticeText: {
+    color: '#F1F5F9',
+    fontSize: 11,
+    textAlign: 'center',
+  },
+  creditRow: {
+    paddingHorizontal: Spacing.two,
+    alignItems: 'center',
+  },
+  creditText: {
+    fontSize: 10,
+    lineHeight: 15,
+    textAlign: 'center',
+    opacity: 0.72,
+  },
+  creditLink: {
+    fontSize: 10,
+    lineHeight: 15,
+    textDecorationLine: 'underline',
+  },
+  viewControls: {
+    position: 'absolute',
+    left: Spacing.two + 2,
+    bottom: Spacing.two + 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  viewToggleBtn: {
+    height: 32,
+    paddingHorizontal: 10,
+    borderRadius: Radius.small + 2,
+    backgroundColor: 'rgba(10, 14, 24, 0.82)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  presetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  presetPill: {
+    height: 32,
+    paddingHorizontal: 9,
+    borderRadius: Radius.small + 2,
+    backgroundColor: 'rgba(10, 14, 24, 0.76)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  presetText: {
+    color: 'rgba(255, 255, 255, 0.88)',
+    fontSize: 11,
+  },
   zoomControls: {
     position: 'absolute',
     right: Spacing.two + 2,
@@ -1264,68 +1446,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 15,
     fontVariant: ['tabular-nums'],
-  },
-  routeSection: {
-    gap: Spacing.two,
-  },
-  routeHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  routeSearchRow: {
-    minHeight: 40,
-    paddingHorizontal: Spacing.three - 4,
-    borderRadius: Radius.medium,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-  },
-  routeSearchInput: {
-    flex: 1,
-    minHeight: 38,
-    fontSize: 14,
-  },
-  regionRow: {
-    flexDirection: 'row',
-    gap: 6,
-    paddingVertical: 2,
-  },
-  regionChip: {
-    minHeight: 30,
-    paddingHorizontal: 11,
-    borderRadius: Radius.small + 2,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  routeListScroll: {
-    maxHeight: 220,
-  },
-  routeGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.two,
-  },
-  routeChip: {
-    flexGrow: 1,
-    flexBasis: '46%',
-    minWidth: 136,
-    paddingHorizontal: Spacing.three - 4,
-    paddingVertical: Spacing.two + 1,
-    borderRadius: Radius.medium,
-    borderWidth: 1,
-    gap: 2,
-  },
-  routeChipTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  emptyRoutes: {
-    textAlign: 'center',
-    paddingVertical: Spacing.three,
   },
   seatSection: {
     gap: Spacing.two,

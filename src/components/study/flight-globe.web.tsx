@@ -8,12 +8,17 @@ import {
 } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { buildFlightGlobeHtml, type FlightGlobeState } from './flight-globe-html';
+import {
+  buildFlightGlobeHtml,
+  type FlightCameraPreset,
+  type FlightGlobeState,
+} from './flight-globe-html';
 
 export type FlightGlobeHandle = {
   zoomIn: () => void;
   zoomOut: () => void;
   reset: () => void;
+  setCameraPreset: (preset: FlightCameraPreset) => void;
 };
 
 type Props = {
@@ -22,10 +27,24 @@ type Props = {
   onInteractChange?: (interacting: boolean) => void;
 };
 
+let cachedModelPromise: Promise<ArrayBuffer | null> | null = null;
+
+function fetchWebModelBuffer(): Promise<ArrayBuffer | null> {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') {
+    return Promise.resolve(null);
+  }
+  if (!cachedModelPromise) {
+    cachedModelPromise = fetch('/models/boeing-777.glb')
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .catch(() => null);
+  }
+  return cachedModelPromise;
+}
+
 /**
  * 웹용 iframe + Globe.gl 3D 지구본 뷰.
  * sandbox="allow-scripts" 로 부모 오리진(localStorage 토큰 등)과 완전히 격리하고,
- * postMessage로 실시간 비행 진행률과 줌 조작을 전달한다.
+ * postMessage로 실시간 비행 진행률과 줌 조작, 그리고 동일 오리진에서 받은 GLB 모델을 전달한다.
  */
 export const FlightGlobe = forwardRef<FlightGlobeHandle, Props>(function FlightGlobe(
   { state, height, onInteractChange },
@@ -35,18 +54,41 @@ export const FlightGlobe = forwardRef<FlightGlobeHandle, Props>(function FlightG
   const initialStateRef = useRef(state);
   const latestStateRef = useRef(state);
   const lastSentSigRef = useRef('');
+  const modelSentRef = useRef(false);
   latestStateRef.current = state;
 
   const html = useMemo(() => buildFlightGlobeHtml(initialStateRef.current), []);
 
+  const sendModelToIframe = useCallback(() => {
+    if (modelSentRef.current) return;
+    fetchWebModelBuffer().then((buf) => {
+      if (!buf || modelSentRef.current) return;
+      const win = iframeRef.current?.contentWindow;
+      if (!win) return;
+      modelSentRef.current = true;
+      const copy = buf.slice(0);
+      win.postMessage({ type: 'model', buffer: copy }, '*', [copy]);
+    });
+  }, []);
+
   const postUpdate = useCallback((target: FlightGlobeState, force = false) => {
-    const quantizedProgress = Math.round(target.progress * 2000) / 2000;
+    const quantizedProgress = Math.round(target.progress * 20000) / 20000;
+    const quantizedPhaseProgress = Math.round((target.phaseProgress ?? 0) * 1000) / 1000;
     const mapStyle = target.mapStyle ?? 'dark';
-    const sig = `${target.routeId}:${target.arrived ? 1 : 0}:${target.running ? 1 : 0}:${mapStyle}:${quantizedProgress}`;
+    const viewMode = target.viewMode ?? 'globe';
+    const phase = target.phase ?? 'cruise';
+    const sig = `${target.routeId}:${target.arrived ? 1 : 0}:${target.running ? 1 : 0}:${mapStyle}:${viewMode}:${phase}:${quantizedPhaseProgress}:${quantizedProgress}`;
     if (!force && sig === lastSentSigRef.current) return;
     lastSentSigRef.current = sig;
     iframeRef.current?.contentWindow?.postMessage(
-      { type: 'update', state: { ...target, progress: quantizedProgress } },
+      {
+        type: 'update',
+        state: {
+          ...target,
+          progress: quantizedProgress,
+          phaseProgress: quantizedPhaseProgress,
+        },
+      },
       '*',
     );
   }, []);
@@ -61,11 +103,17 @@ export const FlightGlobe = forwardRef<FlightGlobeHandle, Props>(function FlightG
     reset: () => {
       iframeRef.current?.contentWindow?.postMessage({ type: 'reset' }, '*');
     },
+    setCameraPreset: (preset) => {
+      iframeRef.current?.contentWindow?.postMessage({ type: 'preset', preset }, '*');
+    },
   }));
 
   useEffect(() => {
     postUpdate(state);
-  }, [postUpdate, state]);
+    if (state.viewMode === 'plane3d') {
+      sendModelToIframe();
+    }
+  }, [postUpdate, sendModelToIframe, state]);
 
   return (
     <View
@@ -78,7 +126,13 @@ export const FlightGlobe = forwardRef<FlightGlobeHandle, Props>(function FlightG
         title="비행 경로 3D 지구본"
         sandbox="allow-scripts"
         srcDoc={html}
-        onLoad={() => postUpdate(latestStateRef.current, true)}
+        onLoad={() => {
+          modelSentRef.current = false;
+          postUpdate(latestStateRef.current, true);
+          if (latestStateRef.current.viewMode === 'plane3d') {
+            sendModelToIframe();
+          }
+        }}
         style={{
           width: '100%',
           height: '100%',

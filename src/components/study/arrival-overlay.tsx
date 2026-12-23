@@ -10,7 +10,7 @@ type Props = {
   /** 전체 화면 배경색 (비행기: 파란색, 우주선: 남색) */
   backgroundColor: string;
   icon: LucideIcon;
-  /** 상단 작은 배지 (예: "KE 1201" 또는 "ARES-7") */
+  /** 상단 작은 배지 (예: "MR 1201" 또는 "ARES-7") */
   badge: string;
   /** 목적지 설명 (예: "인천(ICN) → 제주(CJU)" 또는 "화성") */
   destination: string;

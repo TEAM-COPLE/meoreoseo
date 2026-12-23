@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { Armchair, Plane, Utensils } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -26,10 +27,13 @@ const ECONOMY_FRONT_ROWS = [28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40] 
 const ECONOMY_REAR_ROWS = [41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51] as const;
 const ECONOMY_TAIL_ROWS = [52, 53] as const;
 
+const ECONOMY_TWO_SIDE_ROWS = new Set([46, 47, 48, 49]);
+
 export function seatClassLabel(seat: string): string {
   const row = Number.parseInt(seat, 10);
   if (row <= 2) return '퍼스트';
   if (row <= 15) return '비즈니스';
+  if (row <= 20) return '프리미엄 이코노미';
   return '이코노미';
 }
 
@@ -37,19 +41,25 @@ export function seatClassCode(seat: string): string {
   const row = Number.parseInt(seat, 10);
   if (row <= 2) return 'FIRST';
   if (row <= 15) return 'BUSINESS';
+  if (row <= 20) return 'PREMIUM';
   return 'ECONOMY';
 }
 
 export function seatPositionLabel(seat: string): string {
   const row = Number.parseInt(seat, 10);
   const col = seat.slice(-1).toUpperCase();
-  if (col === 'A' || col === 'J') return '창가석';
-  if (row <= 2) return '중앙석';
+  if (row <= 2) {
+    return col === 'A' || col === 'K' ? '창가 스위트' : '중앙 스위트';
+  }
   if (row <= 15) {
-    if (col === 'E') return '중앙석';
+    return col === 'A' || col === 'K' ? '창가석' : '중앙 복도석';
+  }
+  if (col === 'A' || col === 'K') return '창가석';
+  if (row <= 20 || ECONOMY_TWO_SIDE_ROWS.has(row)) {
+    if (col === 'E' || col === 'F') return '중앙석';
     return '복도석';
   }
-  if (col === 'B' || col === 'E' || col === 'H') return '중앙석';
+  if (col === 'B' || col === 'E' || col === 'F' || col === 'J') return '중앙석';
   return '복도석';
 }
 
@@ -817,9 +827,14 @@ export function FlightSeatSelector({
   );
 }
 
-const BARCODE_WIDTHS = [
-  2, 1, 3, 1, 1, 2, 1, 3, 2, 1, 1, 2, 3, 1, 2, 1, 1, 3, 1, 2, 1, 2, 3, 1, 1, 2, 1, 3, 2, 1, 2, 1,
-];
+const MEOREOSEO_WHITE_LOGO = require('@/assets/images/meoreoseo-white-logo.png');
+
+const TICKET_MONO_FONT = Platform.select({
+  ios: 'Menlo',
+  android: 'monospace',
+  web: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+  default: 'monospace',
+});
 
 const BOARDING_MONTHS = [
   'JAN',
@@ -836,11 +851,24 @@ const BOARDING_MONTHS = [
   'DEC',
 ] as const;
 
-function formatBoardingDate(): string {
+function formatBoardingDateCompact(): string {
   const now = new Date();
   const day = String(now.getDate()).padStart(2, '0');
   const month = BOARDING_MONTHS[now.getMonth()] ?? 'DEC';
-  return `${day} ${month}`;
+  return `${day}${month}`;
+}
+
+function formatHHMM(offsetMinutes: number): string {
+  const d = new Date(Date.now() + offsetMinutes * 60_000);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${hh}${mm}`;
+}
+
+function formatPaddedSeat(seat: string): string {
+  const match = seat.trim().match(/^(\d+)([A-Za-z]+)$/);
+  if (!match) return seat.toUpperCase();
+  return `${match[1].padStart(2, '0')}${match[2].toUpperCase()}`;
 }
 
 function deriveGate(route: FlightRoute): string {
@@ -848,116 +876,92 @@ function deriveGate(route: FlightRoute): string {
     route.codeTo.charCodeAt(0) * 13 +
     route.codeTo.charCodeAt(1) * 7 +
     route.codeTo.charCodeAt(2) * 3;
-  const terminal = ['A', 'B', 'C', 'D'][seed % 4] ?? 'A';
+  const terminal = ['A', 'B', 'C', 'D'][seed % 4] ?? 'B';
   const gateNo = String((seed % 28) + 1).padStart(2, '0');
   return `${terminal}${gateNo}`;
 }
 
-function getTicketPalette(seat: string) {
+function deriveSeqNo(route: FlightRoute, seat: string): string {
+  const row = Number.parseInt(seat, 10) || 1;
+  const code = (route.codeTo.charCodeAt(0) + row * 7) % 180;
+  return String(code + 1).padStart(3, '0');
+}
+
+function getEmiratesBlueMeta(seat: string) {
   const code = seatClassCode(seat);
   if (code === 'FIRST') {
     return {
-      headerBg: '#14110E',
-      headerAccent: '#F59E0B',
-      headerSub: '#FDE68A',
-      badgeBg: 'rgba(245, 158, 11, 0.16)',
-      badgeBorder: 'rgba(251, 191, 36, 0.45)',
-      badgeText: '#FCD34D',
-      paperBg: '#FFFDF7',
-      stubBg: '#F9F3E5',
-      accentColor: '#B45309',
-      divider: '#EAE0CC',
-      seatStripBg: '#FEF7E6',
-      seatStripBorder: '#F3DFB4',
-      tearGlow: '#F59E0B',
-      cabinTag: 'FIRST SUITE',
-      boardingGroup: 'GROUP 1',
+      cabinTitle: 'FIRST',
+      tierLabel: 'PLATINUM',
+      zone: 'A',
+      loungeLabel: 'Meoreoseo First Class Lounge',
     };
   }
   if (code === 'BUSINESS') {
     return {
-      headerBg: '#0D1B36',
-      headerAccent: '#60A5FA',
-      headerSub: '#BFDBFE',
-      badgeBg: 'rgba(96, 165, 250, 0.16)',
-      badgeBorder: 'rgba(147, 197, 253, 0.42)',
-      badgeText: '#93C5FD',
-      paperBg: '#FAFCFF',
-      stubBg: '#EEF4FC',
-      accentColor: '#1D4ED8',
-      divider: '#DCE6F5',
-      seatStripBg: '#EFF6FF',
-      seatStripBorder: '#C7DDFC',
-      tearGlow: '#3B82F6',
-      cabinTag: 'PRESTIGE',
-      boardingGroup: 'GROUP 2',
+      cabinTitle: 'BUSINESS',
+      tierLabel: 'GOLD',
+      zone: 'B',
+      loungeLabel: 'Meoreoseo Business Class Lounge',
+    };
+  }
+  if (code === 'PREMIUM') {
+    return {
+      cabinTitle: 'PREMIUM',
+      tierLabel: 'SILVER',
+      zone: 'C',
+      loungeLabel: 'Meoreoseo Priority Boarding',
     };
   }
   return {
-    headerBg: '#0F2438',
-    headerAccent: '#38BDF8',
-    headerSub: '#BAE6FD',
-    badgeBg: 'rgba(56, 189, 248, 0.16)',
-    badgeBorder: 'rgba(125, 211, 252, 0.42)',
-    badgeText: '#7DD3FC',
-    paperBg: '#FFFFFF',
-    stubBg: '#F1F5F9',
-    accentColor: '#0369A1',
-    divider: '#E2E8F0',
-    seatStripBg: '#F0F9FF',
-    seatStripBorder: '#CBE8FA',
-    tearGlow: '#0EA5E9',
-    cabinTag: 'ECONOMY',
-    boardingGroup: 'GROUP 3',
+    cabinTitle: 'ECONOMY',
+    tierLabel: 'BLUE',
+    zone: 'D',
+    loungeLabel: 'Meoreoseo Air Cabin',
   };
 }
 
 /** Paper.mp3 길이(862ms)에 맞춰 절취선 찢김(520ms) + 스텁 분리(340ms) = 860ms로 동기화한다. */
-/** Paper.mp3 길이(862ms)에 맞춰 절취선 찢김(520ms) + 스텁 분리(340ms) = 860ms로 동기화한다. */
 const TICKET_ENTRANCE_MS = 280;
-const TICKET_HOLD_MS = 260;
+const TICKET_HOLD_MS = 320;
 const TEAR_RIP_MS = 520;
 const TEAR_DETACH_MS = 340;
 const TICKET_EXIT_MS = 220;
 
-const PERF_NOTCH_R = 10;
-const PERF_TOOTH_H = 3;
-const PERF_STRIP_H = PERF_NOTCH_R + PERF_TOOTH_H; // 13px
+const VPERF_TOOTH_W = 3;
+const VPERF_STRIP_W = 6;
 
 /**
- * 탑승권 본권 하단과 스텁 상단이 맞물리는 실제 SVG 절취선 경로를 생성한다.
- * - 양옆 반원 노치는 가짜 원형이 아닌 실제 투명 컷아웃으로 그려 배경색과 완벽히 일치한다.
- * - 본권 하단 톱니(y: 10~13)와 스텁 상단 톱니(y: 0~3, marginTop: -3)가 1px 오차 없이 맞물린다.
+ * 에미레이트 스타일 가로형 탑승권의 좌측 본권과 우측 스텁이 맞물리는 수직 SVG 절취선 경로를 생성한다.
  */
-function buildPerforatedEdgePaths(width: number): { topPath: string; stubPath: string } {
-  const w = Math.max(120, Math.round(width));
-  const r = PERF_NOTCH_R;
-  const innerStart = r;
-  const innerEnd = w - r;
-  const span = innerEnd - innerStart;
-  const toothCount = Math.max(12, Math.round(span / 8));
-  const step = span / (toothCount * 2);
+function buildVerticalPerforatedEdgePaths(height: number): {
+  leftEdgePath: string;
+  rightEdgePath: string;
+} {
+  const h = Math.max(140, Math.round(height));
+  const toothCount = Math.max(14, Math.round(h / 9));
+  const step = h / (toothCount * 2);
 
-  let teethTop = '';
-  let teethStub = '';
+  let leftTeeth = '';
+  let rightTeeth = '';
   for (let i = 0; i < toothCount; i++) {
-    const xUp = innerStart + (i * 2 + 1) * step;
-    const xDown = innerStart + (i * 2 + 2) * step;
+    const yIn = (i * 2 + 1) * step;
+    const yOut = (i * 2 + 2) * step;
     const isLast = i === toothCount - 1;
-    teethTop += ` L ${xUp.toFixed(2)} 10`;
-    teethTop += isLast ? ` L ${innerEnd.toFixed(2)} 11.5` : ` L ${xDown.toFixed(2)} 13`;
-    teethStub += ` L ${xUp.toFixed(2)} 0`;
-    teethStub += isLast ? ` L ${innerEnd.toFixed(2)} 1.5` : ` L ${xDown.toFixed(2)} 3`;
+    leftTeeth += ` L ${VPERF_STRIP_W - VPERF_TOOTH_W} ${yIn.toFixed(2)}`;
+    leftTeeth += isLast ? ` L ${VPERF_STRIP_W - 1.5} ${h}` : ` L ${VPERF_STRIP_W} ${yOut.toFixed(2)}`;
+    rightTeeth += ` L 0 ${yIn.toFixed(2)}`;
+    rightTeeth += isLast ? ` L 1.5 ${h}` : ` L ${VPERF_TOOTH_W} ${yOut.toFixed(2)}`;
   }
 
-  const topPath = `M 0 0 L 0 1.5 A ${r} ${r} 0 0 1 ${innerStart} 11.5${teethTop} A ${r} ${r} 0 0 1 ${w} 1.5 L ${w} 0 Z`;
-  const stubPath = `M 0 ${PERF_STRIP_H} L 0 11.5 A ${r} ${r} 0 0 0 ${innerStart} 1.5${teethStub} A ${r} ${r} 0 0 0 ${w} 11.5 L ${w} ${PERF_STRIP_H} Z`;
-  return { topPath, stubPath };
+  const leftEdgePath = `M 0 0 L ${VPERF_STRIP_W - 1.5} 0${leftTeeth} L 0 ${h} Z`;
+  const rightEdgePath = `M ${VPERF_STRIP_W} 0 L 1.5 0${rightTeeth} L ${VPERF_STRIP_W} ${h} Z`;
+  return { leftEdgePath, rightEdgePath };
 }
 
 /**
- * 비행 시작 시 탑승권(티켓)이 절취선을 따라 찢어지며 비행이 시작되는 오버레이 애니메이션.
- * 절취 시작 시점(onTearStart)에 Paper.mp3(862ms)를 재생해 찢김 모션(860ms)과 정확히 동기화한다.
+ * 비행 시작 시 에미레이트 보딩 패스 레이아웃 기반(멀어서 로고 + 기존 블루 컬러) 탑승권이
+ * 수직 절취선을 따라 우측 스텁이 찢어지며 비행이 시작되는 오버레이 애니메이션.
  */
 export function BoardingPassTearOverlay({
   visible,
@@ -978,15 +982,17 @@ export function BoardingPassTearOverlay({
   onTearStart?: () => void;
   onComplete: () => void;
 }) {
-  const [ticketWidth, setTicketWidth] = useState(340);
+  const { width: windowWidth } = useWindowDimensions();
+  const isCompact = windowWidth < 460;
+  const [ticketHeight, setTicketHeight] = useState(212);
   const [overlayOpacity] = useState(() => new Animated.Value(0));
   const [cardScale] = useState(() => new Animated.Value(0.92));
   const [cardEnterY] = useState(() => new Animated.Value(18));
   const [perforationOpacity] = useState(() => new Animated.Value(1));
-  const [topLift] = useState(() => new Animated.Value(0));
-  const [topRotate] = useState(() => new Animated.Value(0));
-  const [stubDrop] = useState(() => new Animated.Value(0));
-  const [stubShift] = useState(() => new Animated.Value(0));
+  const [mainShiftX] = useState(() => new Animated.Value(0));
+  const [mainRotate] = useState(() => new Animated.Value(0));
+  const [stubShiftX] = useState(() => new Animated.Value(0));
+  const [stubDropY] = useState(() => new Animated.Value(0));
   const [stubRotate] = useState(() => new Animated.Value(0));
   const [stubOpacity] = useState(() => new Animated.Value(1));
 
@@ -1003,10 +1009,10 @@ export function BoardingPassTearOverlay({
       cardScale.setValue(0.92);
       cardEnterY.setValue(18);
       perforationOpacity.setValue(1);
-      topLift.setValue(0);
-      topRotate.setValue(0);
-      stubDrop.setValue(0);
-      stubShift.setValue(0);
+      mainShiftX.setValue(0);
+      mainRotate.setValue(0);
+      stubShiftX.setValue(0);
+      stubDropY.setValue(0);
       stubRotate.setValue(0);
       stubOpacity.setValue(1);
       return;
@@ -1040,63 +1046,63 @@ export function BoardingPassTearOverlay({
       Animated.delay(TICKET_HOLD_MS),
     ]);
 
-    // 2단계: Paper.mp3(862ms)와 동기화된 절취(520ms) + 스텁 분리(340ms) + 페이드아웃(220ms)
+    // 2단계: Paper.mp3(862ms)와 동기화된 수직 절취(520ms) + 우측 스텁 분리(340ms) + 페이드아웃(220ms)
     const tearAndExitAnim = Animated.sequence([
       Animated.parallel([
         Animated.timing(perforationOpacity, {
           toValue: 0,
-          duration: 320,
+          duration: 300,
           easing: Easing.out(Easing.quad),
           useNativeDriver: true,
         }),
-        Animated.timing(topLift, {
-          toValue: -7,
+        Animated.timing(mainShiftX, {
+          toValue: -5,
           duration: TEAR_RIP_MS,
           easing: Easing.out(Easing.cubic),
           useNativeDriver: true,
         }),
-        Animated.timing(topRotate, {
+        Animated.timing(mainRotate, {
           toValue: 1,
           duration: TEAR_RIP_MS,
           easing: Easing.out(Easing.quad),
           useNativeDriver: true,
         }),
-        Animated.timing(stubDrop, {
-          toValue: 18,
+        Animated.timing(stubShiftX, {
+          toValue: 12,
           duration: TEAR_RIP_MS,
           easing: Easing.out(Easing.quad),
           useNativeDriver: true,
         }),
-        Animated.timing(stubShift, {
-          toValue: 7,
+        Animated.timing(stubDropY, {
+          toValue: 14,
           duration: TEAR_RIP_MS,
           easing: Easing.out(Easing.quad),
           useNativeDriver: true,
         }),
         Animated.timing(stubRotate, {
-          toValue: 0.36,
+          toValue: 0.42,
           duration: TEAR_RIP_MS,
           easing: Easing.out(Easing.quad),
           useNativeDriver: true,
         }),
       ]),
       Animated.parallel([
-        Animated.timing(topLift, {
-          toValue: -13,
+        Animated.timing(mainShiftX, {
+          toValue: -9,
           duration: TEAR_DETACH_MS,
           easing: Easing.out(Easing.cubic),
           useNativeDriver: true,
         }),
-        Animated.timing(stubDrop, {
-          toValue: 96,
+        Animated.timing(stubShiftX, {
+          toValue: 44,
           duration: TEAR_DETACH_MS,
           easing: Easing.in(Easing.cubic),
           useNativeDriver: true,
         }),
-        Animated.timing(stubShift, {
-          toValue: 24,
+        Animated.timing(stubDropY, {
+          toValue: 86,
           duration: TEAR_DETACH_MS,
-          easing: Easing.out(Easing.quad),
+          easing: Easing.in(Easing.cubic),
           useNativeDriver: true,
         }),
         Animated.timing(stubRotate, {
@@ -1142,271 +1148,470 @@ export function BoardingPassTearOverlay({
     cardScale,
     cardEnterY,
     perforationOpacity,
-    topLift,
-    topRotate,
-    stubDrop,
-    stubShift,
+    mainShiftX,
+    mainRotate,
+    stubShiftX,
+    stubDropY,
     stubRotate,
     stubOpacity,
   ]);
 
   if (!visible) return null;
 
-  const palette = getTicketPalette(seat);
-  const boardingDate = formatBoardingDate();
+  const meta = getEmiratesBlueMeta(seat);
+  const boardingDate = formatBoardingDateCompact();
   const gateCode = deriveGate(route);
-  const { topPath, stubPath } = buildPerforatedEdgePaths(ticketWidth);
-  const topRotateDeg = topRotate.interpolate({
+  const flightCode = route.flightNo.replace(/\s+/g, '');
+  const paddedSeat = formatPaddedSeat(seat);
+  const boardingTime = formatHHMM(0);
+  const gateCloseTime = formatHHMM(15);
+  const departureTime = formatHHMM(25);
+  const seqNo = deriveSeqNo(route, seat);
+  const passengerText = subjectName?.trim()
+    ? subjectName.trim().toUpperCase()
+    : 'MEOREOSEO/PASSENGER';
+
+  const { leftEdgePath, rightEdgePath } = buildVerticalPerforatedEdgePaths(ticketHeight);
+  const mainRotateDeg = mainRotate.interpolate({
     inputRange: [0, 1],
-    outputRange: ['0deg', '-1.4deg'],
+    outputRange: ['0deg', '-1.3deg'],
   });
   const stubRotateDeg = stubRotate.interpolate({
     inputRange: [0, 1],
-    outputRange: ['0deg', '13deg'],
+    outputRange: ['0deg', '14deg'],
   });
 
+  // 기존 파란색 컬러 팔레트 유지 (에미레이트 보딩 패스 톤 + 멀어서 블루)
+  const paperMainBg = '#E6F1FD';
+  const paperStubBg = '#DCEBFC';
+  const brandBlue = '#1D4ED8';
+  const inkDark = '#0D1B36';
+
   return (
-    <Animated.View style={[styles.overlay, { opacity: overlayOpacity }]}>
+    <Animated.View
+      style={[
+        styles.overlay,
+        { opacity: overlayOpacity, paddingHorizontal: isCompact ? 10 : Spacing.four },
+      ]}>
       <GlassModalBackdrop />
       <Animated.View
-        onLayout={(e) => {
-          const w = Math.round(e.nativeEvent.layout.width);
-          if (w > 120 && Math.abs(w - ticketWidth) > 1) {
-            setTicketWidth(w);
-          }
-        }}
         style={[
-          styles.ticketWrap,
+          styles.ekTicketWrap,
           {
             transform: [{ translateY: cardEnterY }, { scale: cardScale }],
           },
         ]}>
-        {/* 탑승권 상단 (본권 + 하단 절취선 톱니/노치 SVG) */}
+        {/* ── 좌측 본권 (Main Boarding Pass) ── */}
         <Animated.View
+          onLayout={(e) => {
+            const h = Math.round(e.nativeEvent.layout.height);
+            if (h > 120 && Math.abs(h - ticketHeight) > 1) {
+              setTicketHeight(h);
+            }
+          }}
           style={[
-            styles.ticketTopOuter,
+            styles.ekMainOuter,
             {
-              transform: [{ translateY: topLift }, { rotate: topRotateDeg }],
+              transform: [{ translateX: mainShiftX }, { rotate: mainRotateDeg }],
             },
           ]}>
-          <View style={[styles.ticketTop, { backgroundColor: palette.paperBg }]}>
-            {/* 상단 컬러 액센트 바 */}
-            <View style={[styles.ticketTopStripe, { backgroundColor: palette.headerAccent }]} />
-
-            {/* 항공사 헤더 */}
-            <View style={[styles.ticketHeader, { backgroundColor: palette.headerBg }]}>
-              <View style={styles.ticketBrandCol}>
-                <View style={styles.ticketBrand}>
-                  <Plane size={14} color={palette.headerAccent} strokeWidth={2.2} />
-                  <ThemedText style={styles.ticketAirlineName}>MEOREOSEO AIR</ThemedText>
-                </View>
-                <ThemedText style={[styles.ticketSubtitle, { color: palette.headerSub }]}>
-                  BOARDING PASS · {route.flightNo}
+          <View
+            style={[
+              styles.ekMainCard,
+              {
+                backgroundColor: paperMainBg,
+                paddingLeft: isCompact ? 10 : 16,
+                paddingRight: isCompact ? 10 : 16,
+                paddingBottom: isCompact ? 10 : 13,
+              },
+            ]}>
+            {/* 상단: 멀어서 블루 리본 탭 + 대형 클래스명 */}
+            <View style={styles.ekTopHeaderRow}>
+              <View
+                style={[
+                  styles.ekLogoTab,
+                  {
+                    backgroundColor: brandBlue,
+                    width: isCompact ? 30 : 38,
+                    height: isCompact ? 38 : 48,
+                  },
+                ]}>
+                <Image
+                  source={MEOREOSEO_WHITE_LOGO}
+                  contentFit="contain"
+                  style={{
+                    width: isCompact ? 17 : 22,
+                    height: isCompact ? 17 : 22,
+                  }}
+                />
+                <ThemedText
+                  numberOfLines={1}
+                  style={[styles.ekLogoTabLabel, { fontSize: isCompact ? 5.5 : 6.5 }]}>
+                  Meoreoseo
                 </ThemedText>
               </View>
 
-              <View
+              <ThemedText
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
                 style={[
-                  styles.ticketClassPill,
+                  styles.ekClassTitle,
                   {
-                    backgroundColor: palette.badgeBg,
-                    borderColor: palette.badgeBorder,
+                    color: inkDark,
+                    fontSize: isCompact ? 18 : 25,
+                    lineHeight: isCompact ? 22 : 29,
+                    letterSpacing: isCompact ? 0.5 : 0.9,
                   },
                 ]}>
-                <ThemedText style={[styles.ticketClassPillText, { color: palette.badgeText }]}>
-                  {palette.cabinTag}
+                {meta.cabinTitle}
+              </ThemedText>
+            </View>
+
+            {/* 승객(과목)명 + 등급 */}
+            <View style={[styles.ekPassengerRow, { marginTop: isCompact ? 8 : 11 }]}>
+              <View style={styles.ekPassengerLeft}>
+                <ThemedText
+                  numberOfLines={1}
+                  style={[
+                    styles.ekMonoStrong,
+                    { fontSize: isCompact ? 10.5 : 13, color: inkDark },
+                  ]}>
+                  {passengerText}
+                </ThemedText>
+                <View style={styles.ekAirlineMiniRow}>
+                  <ThemedText
+                    style={[styles.ekMonoSub, { fontSize: isCompact ? 8 : 9.5 }]}>
+                    MR
+                  </ThemedText>
+                  <Plane size={isCompact ? 8 : 10} color="#334E73" strokeWidth={2.2} />
+                </View>
+              </View>
+              <ThemedText
+                style={[
+                  styles.ekMonoStrong,
+                  { fontSize: isCompact ? 9.5 : 11.5, color: brandBlue },
+                ]}>
+                {meta.tierLabel}
+              </ThemedText>
+            </View>
+
+            {/* 상단 구분선 */}
+            <View style={[styles.ekRule, { backgroundColor: inkDark }]} />
+
+            {/* 목적지 · 편명 · 날짜 */}
+            <View style={styles.ekDestFlightRow}>
+              <View style={styles.ekDestUnderlineWrap}>
+                <ThemedText
+                  numberOfLines={1}
+                  style={[
+                    styles.ekMonoStrong,
+                    { fontSize: isCompact ? 10.5 : 13, color: inkDark },
+                  ]}>
+                  {route.cityToEn.toUpperCase()}
+                </ThemedText>
+                <View style={[styles.ekBlueUnderline, { backgroundColor: brandBlue }]} />
+              </View>
+              <ThemedText
+                style={[
+                  styles.ekMonoStrong,
+                  { fontSize: isCompact ? 10 : 12, color: inkDark },
+                ]}>
+                {flightCode}
+              </ThemedText>
+              <ThemedText
+                style={[
+                  styles.ekMonoStrong,
+                  { fontSize: isCompact ? 10 : 12, color: inkDark },
+                ]}>
+                {boardingDate}
+              </ThemedText>
+            </View>
+
+            {/* 5열 탑승 정보 (Gate · Boarding at · Gate closes at · Seat · Zone) */}
+            <View style={styles.ekGridRow}>
+              <View style={styles.ekGridCol}>
+                <ThemedText style={[styles.ekColLabel, { fontSize: isCompact ? 7 : 8.5 }]}>
+                  Gate
+                </ThemedText>
+                <ThemedText
+                  style={[
+                    styles.ekBigVal,
+                    { fontSize: isCompact ? 13 : 17, color: brandBlue },
+                  ]}>
+                  {gateCode}
+                </ThemedText>
+              </View>
+
+              <View style={styles.ekGridCol}>
+                <ThemedText style={[styles.ekColLabel, { fontSize: isCompact ? 7 : 8.5 }]}>
+                  Boarding at
+                </ThemedText>
+                <ThemedText
+                  style={[
+                    styles.ekBigVal,
+                    { fontSize: isCompact ? 13 : 17, color: inkDark },
+                  ]}>
+                  {boardingTime}
+                </ThemedText>
+              </View>
+
+              <View style={styles.ekGridCol}>
+                <ThemedText style={[styles.ekColLabel, { fontSize: isCompact ? 7 : 8.5 }]}>
+                  Closes at
+                </ThemedText>
+                <ThemedText
+                  style={[
+                    styles.ekBigVal,
+                    { fontSize: isCompact ? 13 : 17, color: inkDark },
+                  ]}>
+                  {gateCloseTime}
+                </ThemedText>
+              </View>
+
+              <View style={styles.ekGridCol}>
+                <ThemedText style={[styles.ekColLabel, { fontSize: isCompact ? 7 : 8.5 }]}>
+                  Seat
+                </ThemedText>
+                <ThemedText
+                  style={[
+                    styles.ekBigVal,
+                    { fontSize: isCompact ? 13 : 17, color: inkDark },
+                  ]}>
+                  {paddedSeat}
+                </ThemedText>
+              </View>
+
+              <View style={[styles.ekGridCol, styles.ekGridColEnd]}>
+                <ThemedText style={[styles.ekColLabel, { fontSize: isCompact ? 7 : 8.5 }]}>
+                  Zone
+                </ThemedText>
+                <ThemedText
+                  style={[
+                    styles.ekBigVal,
+                    { fontSize: isCompact ? 13 : 17, color: inkDark },
+                  ]}>
+                  {meta.zone}
                 </ThemedText>
               </View>
             </View>
 
-            {/* 본문 */}
-            <View style={styles.ticketBody}>
-              {/* 출발 → 도착 히어로 */}
-              <View style={styles.ticketRouteRow}>
-                <View style={styles.ticketAirportCol}>
-                  <ThemedText style={styles.ticketCode}>{route.codeFrom}</ThemedText>
-                  <ThemedText numberOfLines={1} style={styles.ticketCity}>
-                    {route.cityFrom}
-                  </ThemedText>
-                </View>
+            {/* 하단 구분선 */}
+            <View style={[styles.ekRule, { backgroundColor: inkDark }]} />
 
-                <View style={styles.ticketArcWrap}>
-                  <Svg width={108} height={34} viewBox="0 0 108 34">
-                    <Path
-                      d="M 8 24 Q 54 2 100 24"
-                      fill="none"
-                      stroke={palette.divider}
-                      strokeWidth={1.6}
-                      strokeDasharray="3 3"
-                    />
-                    <Circle cx={8} cy={24} r={3} fill={palette.accentColor} />
-                    <Circle cx={100} cy={24} r={3} fill={palette.accentColor} />
-                  </Svg>
-                  <View style={styles.ticketArcPlane}>
-                    <Plane size={15} color={palette.accentColor} strokeWidth={2.2} />
-                  </View>
-                  <ThemedText style={styles.ticketDistanceText}>
-                    {route.distanceKm.toLocaleString()} km
-                  </ThemedText>
-                </View>
+            {/* 라운지 / 비행 모드 안내 */}
+            <ThemedText
+              numberOfLines={1}
+              style={[
+                styles.ekLoungeText,
+                { fontSize: isCompact ? 8.5 : 10.5, color: inkDark },
+              ]}>
+              {meta.loungeLabel} · {formatFlightMinutes(totalMinutes)} ({modeLabel})
+            </ThemedText>
 
-                <View style={[styles.ticketAirportCol, styles.ticketRight]}>
-                  <ThemedText style={styles.ticketCode}>{route.codeTo}</ThemedText>
-                  <ThemedText numberOfLines={1} style={styles.ticketCity}>
-                    {route.cityTo}
-                  </ThemedText>
-                </View>
-              </View>
-
-              {/* 구분선 */}
-              <View style={[styles.ticketHairline, { backgroundColor: palette.divider }]} />
-
-              {/* 4열 비행 정보 */}
-              <View style={styles.ticketMetaGrid}>
-                <View style={styles.ticketMetaCol}>
-                  <ThemedText style={styles.ticketMetaLabel}>FLIGHT</ThemedText>
-                  <ThemedText style={styles.ticketMetaVal}>{route.flightNo}</ThemedText>
-                </View>
-                <View style={styles.ticketMetaCol}>
-                  <ThemedText style={styles.ticketMetaLabel}>DATE</ThemedText>
-                  <ThemedText style={styles.ticketMetaVal}>{boardingDate}</ThemedText>
-                </View>
-                <View style={styles.ticketMetaCol}>
-                  <ThemedText style={styles.ticketMetaLabel}>DURATION</ThemedText>
-                  <ThemedText style={styles.ticketMetaVal}>
-                    {formatFlightMinutes(totalMinutes)}
-                  </ThemedText>
-                </View>
-                <View style={[styles.ticketMetaCol, styles.ticketRight]}>
-                  <ThemedText style={styles.ticketMetaLabel}>GATE</ThemedText>
-                  <ThemedText style={[styles.ticketMetaVal, { color: palette.accentColor }]}>
-                    {gateCode}
-                  </ThemedText>
-                </View>
-              </View>
-
-              {/* 좌석 · 보딩 하이라이트 스트립 */}
-              <View
-                style={[
-                  styles.ticketSeatStrip,
-                  {
-                    backgroundColor: palette.seatStripBg,
-                    borderColor: palette.seatStripBorder,
-                  },
-                ]}>
-                <View style={styles.ticketSeatBlock}>
-                  <ThemedText style={styles.ticketMetaLabel}>SEAT</ThemedText>
-                  <View style={styles.ticketSeatValRow}>
-                    <ThemedText style={[styles.ticketSeatBig, { color: palette.accentColor }]}>
-                      {seat}
-                    </ThemedText>
-                    <ThemedText style={styles.ticketSeatPos}>
-                      {seatPositionLabel(seat)}
-                    </ThemedText>
-                  </View>
-                </View>
-
-                <View
-                  style={[styles.ticketSeatDivider, { backgroundColor: palette.seatStripBorder }]}
-                />
-
-                <View style={styles.ticketSeatBlock}>
-                  <ThemedText style={styles.ticketMetaLabel}>BOARDING</ThemedText>
-                  <ThemedText style={styles.ticketMetaVal}>{palette.boardingGroup}</ThemedText>
-                </View>
-
-                <View
-                  style={[styles.ticketSeatDivider, { backgroundColor: palette.seatStripBorder }]}
-                />
-
-                <View style={[styles.ticketSeatBlock, styles.ticketRight]}>
-                  <ThemedText style={styles.ticketMetaLabel}>MODE</ThemedText>
-                  <ThemedText style={styles.ticketMetaVal}>{modeLabel}</ThemedText>
-                </View>
-              </View>
-
-              {subjectName ? (
-                <View style={styles.ticketSubjectRow}>
-                  <ThemedText style={styles.ticketSubjectTag}>FOCUS</ThemedText>
-                  <ThemedText numberOfLines={1} style={styles.ticketSubject}>
-                    {subjectName}
-                  </ThemedText>
-                </View>
-              ) : null}
-            </View>
+            {/* 하단 BOARDING PASS 풋터 */}
+            <ThemedText
+              style={[
+                styles.ekFooterLabel,
+                { fontSize: isCompact ? 9 : 11, color: inkDark },
+              ]}>
+              BOARDING PASS
+            </ThemedText>
           </View>
 
-          {/* 본권 하단 투명 노치 + 톱니 절취 가장자리 */}
-          <View style={styles.perfEdgeTopWrap}>
+          {/* 본권 우측 수직 절취 톱니 SVG + 점선 */}
+          <View style={styles.ekVertEdgeWrap}>
             <Svg
-              width={ticketWidth}
-              height={PERF_STRIP_H}
-              viewBox={`0 0 ${ticketWidth} ${PERF_STRIP_H}`}>
-              <Path d={topPath} fill={palette.paperBg} />
+              width={VPERF_STRIP_W}
+              height={ticketHeight}
+              viewBox={`0 0 ${VPERF_STRIP_W} ${ticketHeight}`}>
+              <Path d={leftEdgePath} fill={paperMainBg} />
             </Svg>
             <Animated.View
               pointerEvents="none"
-              style={[styles.perfDashedOverlay, { opacity: perforationOpacity }]}>
-              <Svg width={ticketWidth} height={4} viewBox={`0 0 ${ticketWidth} 4`}>
+              style={[styles.ekVertDashOverlay, { opacity: perforationOpacity }]}>
+              <Svg
+                width={4}
+                height={ticketHeight}
+                viewBox={`0 0 4 ${ticketHeight}`}>
                 <Line
-                  x1={PERF_NOTCH_R + 4}
-                  y1={2}
-                  x2={ticketWidth - PERF_NOTCH_R - 4}
-                  y2={2}
-                  stroke={palette.divider}
-                  strokeWidth={1.3}
-                  strokeDasharray="4 4"
+                  x1={2}
+                  y1={4}
+                  x2={2}
+                  y2={ticketHeight - 4}
+                  stroke="#7BA0C7"
+                  strokeWidth={1.2}
+                  strokeDasharray="4 3"
                 />
               </Svg>
             </Animated.View>
           </View>
         </Animated.View>
 
-        {/* 탑승권 하단 (상단 맞물림 톱니/노치 SVG + 찢어져 떨어지는 스텁) */}
+        {/* ── 우측 절취 스텁 (Tear-Off Stub) ── */}
         <Animated.View
           style={[
-            styles.ticketStubOuter,
+            styles.ekStubOuter,
             {
               opacity: stubOpacity,
               transform: [
-                { translateY: stubDrop },
-                { translateX: stubShift },
+                { translateX: stubShiftX },
+                { translateY: stubDropY },
                 { rotate: stubRotateDeg },
               ],
             },
           ]}>
-          <View style={styles.perfEdgeStubWrap}>
+          <View style={styles.ekVertEdgeWrap}>
             <Svg
-              width={ticketWidth}
-              height={PERF_STRIP_H}
-              viewBox={`0 0 ${ticketWidth} ${PERF_STRIP_H}`}>
-              <Path d={stubPath} fill={palette.stubBg} />
+              width={VPERF_STRIP_W}
+              height={ticketHeight}
+              viewBox={`0 0 ${VPERF_STRIP_W} ${ticketHeight}`}>
+              <Path d={rightEdgePath} fill={paperStubBg} />
             </Svg>
           </View>
 
-          <View style={[styles.ticketStub, { backgroundColor: palette.stubBg }]}>
-            <View style={styles.stubTopRow}>
-              <ThemedText style={styles.stubRouteText}>
-                {route.codeFrom} → {route.codeTo} · {route.flightNo}
-              </ThemedText>
-              <ThemedText style={[styles.stubSeatBadge, { color: palette.accentColor }]}>
-                SEAT {seat}
-              </ThemedText>
-            </View>
-
-            <View style={styles.barcodeRow}>
-              {BARCODE_WIDTHS.map((w, idx) => (
-                <View
-                  key={idx}
-                  style={[styles.barcodeBar, { width: w * 1.65, marginHorizontal: 1.25 }]}
+          <View
+            style={[
+              styles.ekStubCard,
+              {
+                backgroundColor: paperStubBg,
+                paddingLeft: isCompact ? 6 : 10,
+                paddingRight: isCompact ? 8 : 13,
+                paddingBottom: isCompact ? 10 : 13,
+              },
+            ]}>
+            {/* 상단: 스텁용 멀어서 블루 리본 탭 + 클래스명 */}
+            <View style={styles.ekTopHeaderRow}>
+              <View
+                style={[
+                  styles.ekLogoTab,
+                  {
+                    backgroundColor: brandBlue,
+                    width: isCompact ? 26 : 34,
+                    height: isCompact ? 38 : 48,
+                  },
+                ]}>
+                <Image
+                  source={MEOREOSEO_WHITE_LOGO}
+                  contentFit="contain"
+                  style={{
+                    width: isCompact ? 15 : 20,
+                    height: isCompact ? 15 : 20,
+                  }}
                 />
-              ))}
+                <ThemedText
+                  numberOfLines={1}
+                  style={[styles.ekLogoTabLabel, { fontSize: isCompact ? 5 : 6 }]}>
+                  Meoreoseo
+                </ThemedText>
+              </View>
+
+              <ThemedText
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.65}
+                style={[
+                  styles.ekClassTitle,
+                  {
+                    color: inkDark,
+                    fontSize: isCompact ? 13 : 19,
+                    lineHeight: isCompact ? 17 : 23,
+                    letterSpacing: isCompact ? 0.2 : 0.6,
+                  },
+                ]}>
+                {meta.cabinTitle}
+              </ThemedText>
             </View>
 
-            <ThemedText style={styles.stubLabel}>
-              MRO · {route.codeFrom}
-              {route.codeTo} · {seatClassCode(seat)} · {gateCode}
+            {/* 스텁 승객 · 등급 · 편명/날짜 */}
+            <View style={[styles.ekStubInfoBlock, { marginTop: isCompact ? 8 : 11 }]}>
+              <ThemedText
+                numberOfLines={1}
+                style={[
+                  styles.ekMonoStrong,
+                  { fontSize: isCompact ? 9 : 11, color: inkDark },
+                ]}>
+                {passengerText}
+              </ThemedText>
+              <ThemedText
+                style={[
+                  styles.ekMonoStrong,
+                  { fontSize: isCompact ? 8.5 : 10, color: brandBlue },
+                ]}>
+                {meta.tierLabel}
+              </ThemedText>
+              <ThemedText
+                numberOfLines={1}
+                style={[
+                  styles.ekMonoStrong,
+                  { fontSize: isCompact ? 8.5 : 10.5, color: inkDark },
+                ]}>
+                {flightCode}  {boardingDate}
+              </ThemedText>
+            </View>
+
+            {/* 출발 - 도착 공항 코드 (예: ICN - CJU) */}
+            <ThemedText
+              style={[
+                styles.ekMonoStrong,
+                {
+                  fontSize: isCompact ? 10 : 12,
+                  color: inkDark,
+                  marginTop: isCompact ? 6 : 8,
+                },
+              ]}>
+              {route.codeFrom} - {route.codeTo}
             </ThemedText>
+
+            {/* 스텁 3열 (Departure · Seat · Zone) */}
+            <View style={[styles.ekGridRow, { marginTop: isCompact ? 6 : 8 }]}>
+              <View style={styles.ekGridCol}>
+                <ThemedText style={[styles.ekColLabel, { fontSize: isCompact ? 6.5 : 8 }]}>
+                  Departure
+                </ThemedText>
+                <ThemedText
+                  style={[
+                    styles.ekBigVal,
+                    { fontSize: isCompact ? 11.5 : 15, color: inkDark },
+                  ]}>
+                  {departureTime}
+                </ThemedText>
+              </View>
+
+              <View style={styles.ekGridCol}>
+                <ThemedText style={[styles.ekColLabel, { fontSize: isCompact ? 6.5 : 8 }]}>
+                  Seat
+                </ThemedText>
+                <ThemedText
+                  style={[
+                    styles.ekBigVal,
+                    { fontSize: isCompact ? 11.5 : 15, color: brandBlue },
+                  ]}>
+                  {paddedSeat}
+                </ThemedText>
+              </View>
+
+              <View style={[styles.ekGridCol, styles.ekGridColEnd]}>
+                <ThemedText style={[styles.ekColLabel, { fontSize: isCompact ? 6.5 : 8 }]}>
+                  Zone
+                </ThemedText>
+                <ThemedText
+                  style={[
+                    styles.ekBigVal,
+                    { fontSize: isCompact ? 11.5 : 15, color: inkDark },
+                  ]}>
+                  {meta.zone}
+                </ThemedText>
+              </View>
+            </View>
+
+            {/* 하단 Seq 풋터 */}
+            <View style={styles.ekStubFooter}>
+              <ThemedText
+                style={[styles.ekMonoSub, { fontSize: isCompact ? 8 : 9.5 }]}>
+                Seq  {seqNo}
+              </ThemedText>
+            </View>
           </View>
         </Animated.View>
       </Animated.View>
@@ -1744,7 +1949,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#94A3B8',
   },
-  // Boarding pass tear overlay
+  // Emirates-style horizontal boarding pass tear overlay (Meoreoseo Blue)
   overlay: {
     position: 'absolute',
     top: 0,
@@ -1755,276 +1960,173 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(5, 8, 16, 0.84)',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: Spacing.four,
   },
-  ticketWrap: {
+  ekTicketWrap: {
     width: '100%',
-    maxWidth: 356,
+    maxWidth: 680,
+    flexDirection: 'row',
+    alignItems: 'stretch',
   },
-  ticketTopOuter: {
+  ekMainOuter: {
+    flex: 64,
+    flexDirection: 'row',
+    alignItems: 'stretch',
     zIndex: 2,
     shadowColor: '#000000',
-    shadowOpacity: 0.35,
+    shadowOpacity: 0.36,
     shadowRadius: 20,
     shadowOffset: { width: 0, height: 10 },
   },
-  ticketTop: {
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
+  ekMainCard: {
+    flex: 1,
+    borderTopLeftRadius: 14,
+    borderBottomLeftRadius: 14,
     overflow: 'hidden',
   },
-  ticketTopStripe: {
-    height: 4,
-    width: '100%',
-  },
-  ticketHeader: {
-    paddingHorizontal: Spacing.three + 2,
-    paddingVertical: Spacing.three - 2,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
-  },
-  ticketBrandCol: {
-    gap: 2,
-  },
-  ticketBrand: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  ticketAirlineName: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    lineHeight: 16,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-  },
-  ticketSubtitle: {
-    fontSize: 10,
-    lineHeight: 13,
-    fontWeight: '600',
-    letterSpacing: 0.9,
-    opacity: 0.88,
-  },
-  ticketClassPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  ticketClassPillText: {
-    fontSize: 10,
-    lineHeight: 13,
-    fontWeight: '800',
-    letterSpacing: 0.9,
-  },
-  ticketBody: {
-    paddingHorizontal: Spacing.three + 2,
-    paddingTop: Spacing.three + 2,
-    paddingBottom: Spacing.two + 2,
-    gap: Spacing.three - 2,
-  },
-  ticketRouteRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.one,
-  },
-  ticketAirportCol: {
-    minWidth: 74,
-    gap: 2,
-  },
-  ticketCode: {
-    fontSize: 31,
-    lineHeight: 36,
-    fontWeight: '800',
-    color: '#0F172A',
-    letterSpacing: 1.1,
-    fontVariant: ['tabular-nums'],
-  },
-  ticketCity: {
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: '600',
-    color: '#64748B',
-  },
-  ticketArcWrap: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+  ekVertEdgeWrap: {
+    width: VPERF_STRIP_W,
     position: 'relative',
   },
-  ticketArcPlane: {
+  ekVertDashOverlay: {
     position: 'absolute',
-    top: 2,
-    transform: [{ rotate: '45deg' }],
+    top: 0,
+    bottom: 0,
+    right: -1,
+    width: 4,
   },
-  ticketDistanceText: {
-    fontSize: 10,
-    lineHeight: 13,
+  ekStubOuter: {
+    flex: 36,
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    marginLeft: -VPERF_TOOTH_W,
+    zIndex: 1,
+    shadowColor: '#000000',
+    shadowOpacity: 0.28,
+    shadowRadius: 16,
+    shadowOffset: { width: 4, height: 10 },
+  },
+  ekStubCard: {
+    flex: 1,
+    borderTopRightRadius: 14,
+    borderBottomRightRadius: 14,
+    overflow: 'hidden',
+  },
+  ekTopHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 7,
+  },
+  ekLogoTab: {
+    borderBottomLeftRadius: 3,
+    borderBottomRightRadius: 3,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    paddingBottom: 4,
+    gap: 2,
+    flexShrink: 0,
+  },
+  ekLogoTabLabel: {
+    color: '#FFFFFF',
     fontWeight: '700',
-    color: '#64748B',
-    marginTop: -2,
+    letterSpacing: -0.2,
+    lineHeight: 8,
+  },
+  ekClassTitle: {
+    flexShrink: 1,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    paddingBottom: 1,
+  },
+  ekPassengerRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  ekPassengerLeft: {
+    flex: 1,
+    gap: 1,
+  },
+  ekAirlineMiniRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  ekMonoStrong: {
+    fontFamily: TICKET_MONO_FONT,
+    fontWeight: '700',
     letterSpacing: 0.3,
     fontVariant: ['tabular-nums'],
   },
-  ticketRight: {
-    alignItems: 'flex-end',
-  },
-  ticketHairline: {
-    height: 1,
-    width: '100%',
-  },
-  ticketMetaGrid: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
-  },
-  ticketMetaCol: {
-    gap: 2,
-  },
-  ticketMetaLabel: {
-    fontSize: 9,
-    lineHeight: 12,
-    fontWeight: '700',
-    color: '#94A3B8',
-    letterSpacing: 0.8,
-  },
-  ticketMetaVal: {
-    fontSize: 13,
-    lineHeight: 17,
-    fontWeight: '800',
-    color: '#0F172A',
+  ekMonoSub: {
+    fontFamily: TICKET_MONO_FONT,
+    fontWeight: '600',
+    color: '#334E73',
+    letterSpacing: 0.3,
     fontVariant: ['tabular-nums'],
   },
-  ticketSeatStrip: {
+  ekRule: {
+    height: 1.5,
+    width: '100%',
+    marginVertical: 6,
+    opacity: 0.88,
+  },
+  ekDestFlightRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: Spacing.three - 2,
-    paddingVertical: Spacing.two + 1,
-    gap: Spacing.two,
+    gap: 6,
+    marginBottom: 6,
   },
-  ticketSeatBlock: {
-    gap: 2,
+  ekDestUnderlineWrap: {
+    flexShrink: 1,
+    alignSelf: 'flex-start',
   },
-  ticketSeatValRow: {
+  ekBlueUnderline: {
+    height: 1.5,
+    width: '100%',
+    marginTop: 1,
+    opacity: 0.72,
+  },
+  ekGridRow: {
     flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 5,
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: 4,
   },
-  ticketSeatBig: {
-    fontSize: 18,
-    lineHeight: 22,
+  ekGridCol: {
+    gap: 1,
+  },
+  ekGridColEnd: {
+    alignItems: 'flex-end',
+  },
+  ekColLabel: {
+    color: '#334E73',
+    fontWeight: '600',
+    letterSpacing: -0.1,
+  },
+  ekBigVal: {
+    fontFamily: TICKET_MONO_FONT,
     fontWeight: '800',
     letterSpacing: 0.4,
     fontVariant: ['tabular-nums'],
   },
-  ticketSeatPos: {
-    fontSize: 11,
-    lineHeight: 14,
+  ekLoungeText: {
+    fontFamily: TICKET_MONO_FONT,
     fontWeight: '600',
-    color: '#475569',
+    letterSpacing: 0.1,
   },
-  ticketSeatDivider: {
-    width: 1,
-    height: 28,
-  },
-  ticketSubjectRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingTop: 2,
-  },
-  ticketSubjectTag: {
-    fontSize: 9,
-    lineHeight: 12,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    color: '#64748B',
-    backgroundColor: 'rgba(148, 163, 184, 0.16)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  ticketSubject: {
-    flex: 1,
-    fontSize: 12,
-    lineHeight: 16,
+  ekFooterLabel: {
+    fontFamily: TICKET_MONO_FONT,
     fontWeight: '700',
-    color: '#334155',
-  },
-  perfEdgeTopWrap: {
-    marginTop: -1,
-    position: 'relative',
-  },
-  perfDashedOverlay: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: -0.5,
-  },
-  ticketStubOuter: {
-    marginTop: -PERF_TOOTH_H,
-    zIndex: 1,
-    shadowColor: '#000000',
-    shadowOpacity: 0.25,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 8 },
-  },
-  perfEdgeStubWrap: {
-    marginBottom: -1,
-  },
-  ticketStub: {
-    borderBottomLeftRadius: 22,
-    borderBottomRightRadius: 22,
-    paddingHorizontal: Spacing.three + 2,
-    paddingTop: Spacing.one + 2,
-    paddingBottom: Spacing.three,
-    alignItems: 'center',
-    gap: 8,
-  },
-  stubTopRow: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  stubRouteText: {
-    fontSize: 11,
-    lineHeight: 14,
-    fontWeight: '700',
-    color: '#475569',
-    letterSpacing: 0.6,
-  },
-  stubSeatBadge: {
-    fontSize: 11,
-    lineHeight: 14,
-    fontWeight: '800',
     letterSpacing: 0.7,
+    marginTop: 7,
   },
-  barcodeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: 36,
-    width: '100%',
-    overflow: 'hidden',
+  ekStubInfoBlock: {
+    gap: 1,
   },
-  barcodeBar: {
-    height: 34,
-    backgroundColor: '#0F172A',
-    borderRadius: 0.8,
-  },
-  stubLabel: {
-    fontSize: 10,
-    lineHeight: 13,
-    fontWeight: '700',
-    color: '#64748B',
-    letterSpacing: 1.1,
-    fontVariant: ['tabular-nums'],
+  ekStubFooter: {
+    marginTop: 'auto',
+    paddingTop: 7,
   },
 });
