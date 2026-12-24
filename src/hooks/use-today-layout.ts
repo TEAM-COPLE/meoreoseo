@@ -12,6 +12,7 @@ export type TodaySectionId =
   | 'events'
   | 'study'
   | 'habits'
+  | 'workouts'
   | 'news';
 
 export const DEFAULT_TODAY_ORDER: readonly TodaySectionId[] = [
@@ -22,6 +23,7 @@ export const DEFAULT_TODAY_ORDER: readonly TodaySectionId[] = [
   'events',
   'study',
   'habits',
+  'workouts',
   'news',
 ];
 
@@ -33,6 +35,7 @@ export const TODAY_SECTION_LABELS: Record<TodaySectionId, string> = {
   events: '일정',
   study: '공부 타이머',
   habits: '습관',
+  workouts: '운동',
   news: '오늘의 뉴스',
 };
 
@@ -71,12 +74,12 @@ export function createDefaultWebBoard(
           ? [
               ['todos', 'events', 'habits'],
               ['timetable', 'routines'],
-              ['weather', 'study'],
+              ['weather', 'study', 'workouts'],
             ]
           : [
               ['todos', 'events'],
               ['timetable', 'routines'],
-              ['study', 'habits'],
+              ['study', 'habits', 'workouts'],
             ],
       bottom: ['news'],
     };
@@ -88,11 +91,11 @@ export function createDefaultWebBoard(
       weatherMode === 'block'
         ? [
             ['todos', 'events', 'routines', 'habits'],
-            ['weather', 'timetable', 'study'],
+            ['weather', 'timetable', 'study', 'workouts'],
           ]
         : [
             ['todos', 'events', 'routines'],
-            ['timetable', 'study', 'habits'],
+            ['timetable', 'study', 'habits', 'workouts'],
           ],
     bottom: ['news'],
   };
@@ -134,6 +137,7 @@ function isSectionId(value: unknown): value is TodaySectionId {
     value === 'events' ||
     value === 'study' ||
     value === 'habits' ||
+    value === 'workouts' ||
     value === 'news'
   );
 }

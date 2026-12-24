@@ -275,6 +275,41 @@ type TimetableCourseRow = {
   updated_at: string;
 };
 
+/** 운동 기록 한 건. 예: 벤치프레스 3세트, 러닝 30분 */
+type WorkoutRow = {
+  id: string;
+  user_id: string;
+  workout_date: string;
+  category: 'strength' | 'cardio' | 'sports' | 'other';
+  /** 운동 종류 이름표 (lib/workouts.ts 의 ACTIVITIES). 직접 쓴 운동은 'custom' */
+  activity: string;
+  title: string;
+  intensity: 'light' | 'moderate' | 'vigorous';
+  duration_minutes: number | null;
+  distance_km: number | null;
+  /** 근력 운동의 세트 목록 (맨몸이면 weight 가 null) */
+  sets: { weight: number | null; reps: number }[];
+  /** 기록할 때의 몸무게 */
+  weight_kg: number | null;
+  /** 직접 적은 칼로리. 비어 있으면 앱이 계산한다 */
+  calories: number | null;
+  memo: string | null;
+  created_at: string;
+};
+
+/** 기초대사량 계산에 쓰는 신체 정보 */
+type BodyProfileRow = {
+  user_id: string;
+  sex: 'male' | 'female' | null;
+  birth_year: number;
+  height_cm: number;
+  weight_kg: number;
+  /** 운동을 뺀 평소 활동량 */
+  activity_level: 'low' | 'medium' | 'high';
+  created_at: string;
+  updated_at: string;
+};
+
 export type Database = {
   __InternalSupabase: {
     PostgrestVersion: '14.18';
@@ -342,6 +377,23 @@ export type Database = {
       error_logs: Table<
         ErrorLogRow,
         'id' | 'user_id' | 'created_at' | 'detail' | 'app_version'
+      >;
+      workouts: Table<
+        WorkoutRow,
+        | 'id'
+        | 'user_id'
+        | 'intensity'
+        | 'duration_minutes'
+        | 'distance_km'
+        | 'sets'
+        | 'weight_kg'
+        | 'calories'
+        | 'memo'
+        | 'created_at'
+      >;
+      body_profiles: Table<
+        BodyProfileRow,
+        'user_id' | 'sex' | 'activity_level' | 'created_at' | 'updated_at'
       >;
       study_profiles: Table<
         StudyProfileRow,

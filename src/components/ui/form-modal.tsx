@@ -120,12 +120,14 @@ export function FormModal({
               contentContainerStyle={styles.body}
               style={styles.scroll}>
               {children}
-              {error ? (
-                <ThemedText type="small" themeColor="danger">
-                  {error}
-                </ThemedText>
-              ) : null}
             </ScrollView>
+
+            {/* 양식이 길어도 바로 보이도록 스크롤 밖, 버튼 바로 위에 둔다. */}
+            {error ? (
+              <ThemedText type="small" themeColor="danger" accessibilityLiveRegion="polite">
+                {error}
+              </ThemedText>
+            ) : null}
 
             <View style={[styles.footer, { borderTopColor: theme.border }]}>
               {onDelete ? (

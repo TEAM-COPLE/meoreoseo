@@ -4,6 +4,7 @@ import {
     Calendar,
     CheckSquare,
     Clock,
+    Dumbbell,
     Flame,
     Plus,
     Search,
@@ -69,6 +70,7 @@ type NavShortcut = {
     | "/report"
     | "/habits"
     | "/routines"
+    | "/workouts"
     | "/settings"
     | "/note/new";
   Icon: LucideIcon;
@@ -131,6 +133,13 @@ const NAV_SHORTCUTS: readonly NavShortcut[] = [
     sub: "하루 시간표 관리",
     href: "/routines",
     Icon: Clock,
+  },
+  {
+    id: "workouts",
+    label: "운동",
+    sub: "운동 기록 · 칼로리 · 기초대사량",
+    href: "/workouts",
+    Icon: Dumbbell,
   },
   {
     id: "settings",
