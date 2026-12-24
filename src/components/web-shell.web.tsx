@@ -41,9 +41,15 @@ import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useResponsive } from '@/hooks/use-responsive';
 import { useColorScheme, useTheme, useThemeMode } from '@/hooks/use-theme';
 import { isSameNavOrder, moveNavItem, readNavOrder, saveNavOrder } from '@/lib/nav-order';
-import { useTabPreferences } from '@/lib/tab-preferences';
+import {
+  CUSTOMIZABLE_TABS,
+  useTabPreferences,
+  type CustomizableTabPath,
+} from '@/lib/tab-preferences';
 
 const DESKTOP_BREAKPOINT = 960;
+/** 이보다 좁으면 위쪽 메뉴가 한 줄에 안 들어가서 아이콘을 뺀다. */
+const COMPACT_TOP_BAR_WIDTH = 520;
 const SIDEBAR_STORAGE_KEY = 'meoreoseo:web-sidebar-collapsed';
 
 type NavHref =
@@ -94,7 +100,8 @@ const NAV_ITEMS: NavItem[] = [
 
 const DEFAULT_NAV_ORDER: readonly NavHref[] = NAV_ITEMS.map((item) => item.href);
 
-const HIDEABLE_TABS = new Set(['/todos', '/calendar', '/study', '/notes']);
+/** 설정의 "탭 표시 설정"에서 끌 수 있는 메뉴 */
+const HIDEABLE_TABS = new Set<string>(CUSTOMIZABLE_TABS.map((tab) => tab.path));
 
 const SHELL_EXCLUDED_PATHS = new Set(['/sign-in', '/auth-callback']);
 
@@ -136,6 +143,7 @@ export function WebShell({
 
   const showShell = enabled && !SHELL_EXCLUDED_PATHS.has(pathname);
   const isDesktop = width >= DESKTOP_BREAKPOINT;
+  const isCompactTopBar = width < COMPACT_TOP_BAR_WIDTH;
 
   const visibleNavItems = useMemo(
     () =>
@@ -145,7 +153,7 @@ export function WebShell({
         .filter(
           (item) =>
             !HIDEABLE_TABS.has(item.href) ||
-            !hiddenTabs.has(item.href as '/todos' | '/calendar' | '/study' | '/notes'),
+            !hiddenTabs.has(item.href as CustomizableTabPath),
         ),
     [navOrder, hiddenTabs],
   );
@@ -656,6 +664,7 @@ export function WebShell({
                     onPress={() => go(item.href)}
                     style={({ pressed }) => [
                       styles.tabButton,
+                      isCompactTopBar && styles.tabButtonCompact,
                       styles.smoothItem,
                       {
                         backgroundColor: active ? activeBg : 'transparent',
@@ -664,7 +673,9 @@ export function WebShell({
                       },
                       pressed && styles.pressed,
                     ]}>
-                    <Icon size={15} color={fg} strokeWidth={active ? 2.1 : 1.75} />
+                    {isCompactTopBar ? null : (
+                      <Icon size={15} color={fg} strokeWidth={active ? 2.1 : 1.75} />
+                    )}
                     <ThemedText
                       type={active ? 'smallBold' : 'small'}
                       themeColor={active ? (isDark ? 'text' : 'tint') : 'textSecondary'}>
@@ -968,6 +979,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
+  },
+  tabButtonCompact: {
+    paddingHorizontal: 9,
   },
   pressed: {
     opacity: 0.7,

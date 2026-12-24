@@ -55,6 +55,23 @@ function weekStartOf(iso: string): string {
  */
 export default function WorkoutsScreen() {
   const { add, editId } = useLocalSearchParams<{ add?: string; editId?: string }>();
+  return <WorkoutsView add={add} editId={editId} onBack={leave} />;
+}
+
+/**
+ * 운동 화면의 내용. 휴대폰 하단 탭(app-tabs.tsx)에서도 이걸 그대로 쓴다.
+ * 탭에서는 뒤로 갈 곳이 없으므로 onBack 을 넘기지 않는다. 주소의 add·editId 도 넘기지 않는다.
+ * (같은 이름의 값이 할 일·일정 탭에서 쓰여서, 읽으면 운동 양식까지 함께 열린다.)
+ */
+export function WorkoutsView({
+  add,
+  editId,
+  onBack,
+}: {
+  add?: string;
+  editId?: string;
+  onBack?: () => void;
+}) {
   const { width } = useWindowDimensions();
   const isWideWeb = Platform.OS === 'web' && width >= 960;
   const today = useTodayISO();
@@ -97,7 +114,7 @@ export default function WorkoutsScreen() {
     <Screen
       title="운동"
       wide={isWideWeb}
-      onBack={leave}
+      onBack={onBack}
       onRefresh={() => Promise.all([workouts.refetch(), profile.refetch()])}
       action={
         <Button
