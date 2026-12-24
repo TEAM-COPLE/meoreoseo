@@ -19,7 +19,9 @@ type TableName =
   | 'weather_city'
   | 'study_profiles'
   | 'study_subjects'
-  | 'study_sessions';
+  | 'study_sessions'
+  | 'workouts'
+  | 'body_profiles';
 
 const ALL_TABLES: readonly TableName[] = [
   'todos',
@@ -34,6 +36,8 @@ const ALL_TABLES: readonly TableName[] = [
   'study_profiles',
   'study_subjects',
   'study_sessions',
+  'workouts',
+  'body_profiles',
 ];
 
 const tableLocks = new Map<TableName, Promise<unknown>>();
@@ -123,6 +127,8 @@ export type LocalDbSnapshot = {
   studyProfile: StudyProfileRow | null;
   studySubjects: StudySubjectRow[];
   studySessions: StudySessionRow[];
+  workouts: WorkoutRow[];
+  bodyProfile: BodyProfileRow | null;
 };
 
 /** 오프라인 모드 기기 저장소의 전체 데이터를 한 번에 읽는다. */
@@ -140,6 +146,8 @@ export async function readLocalSnapshot(): Promise<LocalDbSnapshot> {
     studyProfiles,
     studySubjects,
     studySessions,
+    workouts,
+    bodyProfiles,
   ] = await Promise.all([
     readTable<TagRow>('tags'),
     readTable<TodoRow>('todos'),
@@ -153,6 +161,8 @@ export async function readLocalSnapshot(): Promise<LocalDbSnapshot> {
     readTable<StudyProfileRow>('study_profiles'),
     readTable<StudySubjectRow>('study_subjects'),
     readTable<StudySessionRow>('study_sessions'),
+    readTable<WorkoutRow>('workouts'),
+    readTable<BodyProfileRow>('body_profiles'),
   ]);
   return {
     tags,
@@ -167,6 +177,8 @@ export async function readLocalSnapshot(): Promise<LocalDbSnapshot> {
     studyProfile: studyProfiles[0] ?? null,
     studySubjects,
     studySessions,
+    workouts,
+    bodyProfile: bodyProfiles[0] ?? null,
   };
 }
 
@@ -186,6 +198,10 @@ export async function replaceLocalSnapshot(snapshot: LocalDbSnapshot): Promise<v
     ),
     withTableLock('study_subjects', () => writeTable('study_subjects', snapshot.studySubjects)),
     withTableLock('study_sessions', () => writeTable('study_sessions', snapshot.studySessions)),
+    withTableLock('workouts', () => writeTable('workouts', snapshot.workouts)),
+    withTableLock('body_profiles', () =>
+      writeTable('body_profiles', snapshot.bodyProfile ? [snapshot.bodyProfile] : []),
+    ),
     withTableLock('weather_city', async () => {
       weatherCityCache = snapshot.weatherCity;
       if (snapshot.weatherCity) {
@@ -916,4 +932,74 @@ export async function localDeleteStudySession(id: string): Promise<void> {
     const rows = await readTable<StudySessionRow>('study_sessions');
     await writeTable('study_sessions', rows.filter((row) => row.id !== id));
   });
+}
+
+// ───────────────────────── 운동 기록 (workouts, body_profiles) ─────────────────────────
+
+type WorkoutRow = Tables<'workouts'>;
+type BodyProfileRow = Tables<'body_profiles'>;
+export type LocalWorkoutValues = Omit<WorkoutRow, 'id' | 'user_id' | 'created_at'>;
+export type LocalBodyProfileValues = Omit<
+  BodyProfileRow,
+  'user_id' | 'created_at' | 'updated_at'
+>;
+
+export async function localListWorkouts(from: string, to: string): Promise<WorkoutRow[]> {
+  const rows = await readTable<WorkoutRow>('workouts');
+  return rows
+    .filter((row) => row.workout_date >= from && row.workout_date <= to)
+    .sort((a, b) => cmpAsc(a.created_at, b.created_at));
+}
+
+export async function localSaveWorkout(
+  id: string | undefined,
+  values: LocalWorkoutValues,
+): Promise<void> {
+  await withTableLock('workouts', async () => {
+    const rows = await readTable<WorkoutRow>('workouts');
+    if (id) {
+      await writeTable(
+        'workouts',
+        rows.map((row) => (row.id === id ? { ...row, ...values } : row)),
+      );
+      return;
+    }
+    const created: WorkoutRow = {
+      ...values,
+      id: generateId(),
+      user_id: DEV_USER_ID,
+      created_at: new Date().toISOString(),
+    };
+    await writeTable('workouts', [...rows, created]);
+  });
+}
+
+export async function localDeleteWorkout(id: string): Promise<void> {
+  await withTableLock('workouts', async () => {
+    const rows = await readTable<WorkoutRow>('workouts');
+    await writeTable('workouts', rows.filter((row) => row.id !== id));
+  });
+}
+
+export async function localGetBodyProfile(): Promise<BodyProfileRow | null> {
+  const rows = await readTable<BodyProfileRow>('body_profiles');
+  return rows[0] ?? null;
+}
+
+export async function localSaveBodyProfile(values: LocalBodyProfileValues): Promise<void> {
+  await withTableLock('body_profiles', async () => {
+    const existing = (await readTable<BodyProfileRow>('body_profiles'))[0];
+    const now = new Date().toISOString();
+    const next: BodyProfileRow = {
+      ...values,
+      user_id: DEV_USER_ID,
+      created_at: existing?.created_at ?? now,
+      updated_at: now,
+    };
+    await writeTable('body_profiles', [next]);
+  });
+}
+
+export async function localDeleteBodyProfile(): Promise<void> {
+  await withTableLock('body_profiles', () => writeTable('body_profiles', []));
 }

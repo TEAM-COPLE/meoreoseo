@@ -12,6 +12,7 @@ import {
     ChevronRight,
     Clock,
     CloudSun,
+    Dumbbell,
     Flame,
     LayoutGrid,
     Newspaper,
@@ -68,6 +69,7 @@ import {
 import { TodayTimetableBody } from "@/components/today-timetable-section";
 import { TodayWebGrid } from "@/components/today-web-grid";
 import { TodayWebHeader } from "@/components/today-web-header";
+import { TodayWorkoutBody } from "@/components/today-workout-section";
 import { TodoPriorityBadge } from "@/components/todo-priority";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -283,6 +285,16 @@ export default function TodayScreen() {
       case "habits":
         return (
           <HabitSection
+            key={id}
+            today={today}
+            index={index}
+            collapsed={isCollapsed}
+            onToggleCollapse={onToggleCollapse}
+          />
+        );
+      case "workouts":
+        return (
+          <WorkoutSection
             key={id}
             today={today}
             index={index}
@@ -1511,6 +1523,36 @@ function TimetableSection({
       }
     >
       {!collapsed ? <TodayTimetableBody /> : null}
+    </Section>
+  );
+}
+
+/** 오늘 한 운동과 소모 칼로리. 자세한 기록과 분석은 운동 화면(src/app/workouts.tsx)에서 본다. */
+function WorkoutSection({
+  today,
+  index,
+  collapsed,
+  onToggleCollapse,
+}: {
+  today: string;
+  index: number;
+  collapsed: boolean;
+  onToggleCollapse: () => void;
+}) {
+  return (
+    <Section
+      index={index}
+      collapsed={collapsed}
+      onToggleCollapse={onToggleCollapse}
+      title="운동"
+      icon={Dumbbell}
+      onQuickAdd={() =>
+        router.push({ pathname: "/workouts", params: { add: "1" } })
+      }
+      linkLabel="기록 보기"
+      onLink={() => router.push("/workouts")}
+    >
+      {!collapsed ? <TodayWorkoutBody today={today} /> : null}
     </Section>
   );
 }
