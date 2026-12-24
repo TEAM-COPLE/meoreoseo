@@ -1,5 +1,8 @@
 export const COPYRIGHT_TEXT = '© 2026 TEAM-COPLE (멀어서). All rights reserved.';
-export const LEGAL_EFFECTIVE_DATE = '2026년 11월 18일';
+/** 개인정보처리방침 시행일. 내용을 바꾸면 public/privacy.html 도 함께 고친다. */
+export const PRIVACY_EFFECTIVE_DATE = '2026년 12월 24일';
+/** 이용약관 시행일. 내용을 바꾸면 public/terms.html 도 함께 고친다. */
+export const TERMS_EFFECTIVE_DATE = '2026년 11월 18일';
 export const LEGAL_CONTACT_EMAIL = 'seohw1001@gmail.com';
 
 export type LegalSection = {

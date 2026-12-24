@@ -6,7 +6,7 @@ import { Card, Screen } from '@/components/ui/screen';
 import {
   COPYRIGHT_TEXT,
   LEGAL_CONTACT_EMAIL,
-  LEGAL_EFFECTIVE_DATE,
+  PRIVACY_EFFECTIVE_DATE,
   PRIVACY_INTRO,
   PRIVACY_SECTIONS,
 } from '@/constants/legal';
@@ -25,7 +25,7 @@ export default function PrivacyScreen() {
     <Screen title="개인정보처리방침" onBack={leave} hideSettings>
       <Card>
         <ThemedText type="small" themeColor="textSecondary">
-          시행일: {LEGAL_EFFECTIVE_DATE}
+          시행일: {PRIVACY_EFFECTIVE_DATE}
         </ThemedText>
         <ThemedText type="small" selectable style={styles.body}>
           {PRIVACY_INTRO}
