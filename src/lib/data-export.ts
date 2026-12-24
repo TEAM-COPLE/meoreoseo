@@ -2,6 +2,7 @@ import { Platform, Share } from 'react-native';
 
 import { isDevMode, requireUserId } from '@/lib/auth';
 import {
+  localListGradeCourses,
   localListHabits,
   localListNotes,
   localListRoutines,
@@ -32,17 +33,19 @@ async function deliverFile(filename: string, mimeType: string, content: string) 
 async function fetchAllData() {
   const uid = requireUserId();
   if (isDevMode()) {
-    const [todos, notes, habits, routines, studySessions] = await Promise.all([
+    const [grades, todos, notes, habits, routines, studySessions] = await Promise.all([
+      localListGradeCourses(),
       localListTodos(),
       localListNotes(),
       localListHabits(),
       localListRoutines(),
       localListStudySessions('1970-01-01', '2999-12-31'),
     ]);
-    return { todos, notes, habits, routines, studySessions };
+    return { grades, todos, notes, habits, routines, studySessions };
   }
 
-  const [todosRes, notesRes, habitsRes, routinesRes, studyRes] = await Promise.all([
+  const [gradesRes, todosRes, notesRes, habitsRes, routinesRes, studyRes] = await Promise.all([
+    supabase.from('grade_courses').select('*').eq('user_id', uid).order('created_at', { ascending: true }),
     supabase.from('todos').select('*').eq('user_id', uid).order('created_at', { ascending: false }),
     supabase.from('notes').select('*').eq('user_id', uid).order('updated_at', { ascending: false }),
     supabase.from('habits').select('*').eq('user_id', uid).order('created_at', { ascending: true }),
@@ -55,6 +58,7 @@ async function fetchAllData() {
   ]);
 
   return {
+    grades: gradesRes.data ?? [],
     todos: todosRes.data ?? [],
     notes: notesRes.data ?? [],
     habits: habitsRes.data ?? [],
