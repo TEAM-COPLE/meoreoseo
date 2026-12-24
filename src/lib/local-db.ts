@@ -16,6 +16,8 @@ type TableName =
   | 'tags'
   | 'routines'
   | 'routine_logs'
+  | 'grade_courses'
+  | 'grade_settings'
   | 'weather_city'
   | 'study_profiles'
   | 'study_subjects'
@@ -32,6 +34,8 @@ const ALL_TABLES: readonly TableName[] = [
   'tags',
   'routines',
   'routine_logs',
+  'grade_courses',
+  'grade_settings',
   'weather_city',
   'study_profiles',
   'study_subjects',
@@ -122,6 +126,8 @@ export type LocalDbSnapshot = {
   habitLogs: HabitLogRow[];
   routines: RoutineRow[];
   routineLogs: RoutineLogRow[];
+  gradeCourses: GradeCourseRow[];
+  gradeSettings: GradeSettingsRow | null;
   notes: NoteRow[];
   weatherCity: City | null;
   studyProfile: StudyProfileRow | null;
@@ -141,6 +147,8 @@ export async function readLocalSnapshot(): Promise<LocalDbSnapshot> {
     habitLogs,
     routines,
     routineLogs,
+    gradeCourses,
+    gradeSettings,
     notes,
     weatherCity,
     studyProfiles,
@@ -156,6 +164,8 @@ export async function readLocalSnapshot(): Promise<LocalDbSnapshot> {
     readTable<HabitLogRow>('habit_logs'),
     readTable<RoutineRow>('routines'),
     readTable<RoutineLogRow>('routine_logs'),
+    readTable<GradeCourseRow>('grade_courses'),
+    readTable<GradeSettingsRow>('grade_settings'),
     readTable<NoteRow>('notes'),
     localGetWeatherCity(),
     readTable<StudyProfileRow>('study_profiles'),
@@ -172,6 +182,8 @@ export async function readLocalSnapshot(): Promise<LocalDbSnapshot> {
     habitLogs,
     routines,
     routineLogs,
+    gradeCourses,
+    gradeSettings: gradeSettings[0] ?? null,
     notes,
     weatherCity,
     studyProfile: studyProfiles[0] ?? null,
@@ -192,6 +204,10 @@ export async function replaceLocalSnapshot(snapshot: LocalDbSnapshot): Promise<v
     withTableLock('habit_logs', () => writeTable('habit_logs', snapshot.habitLogs)),
     withTableLock('routines', () => writeTable('routines', snapshot.routines)),
     withTableLock('routine_logs', () => writeTable('routine_logs', snapshot.routineLogs)),
+    withTableLock('grade_courses', () => writeTable('grade_courses', snapshot.gradeCourses)),
+    withTableLock('grade_settings', () =>
+      writeTable('grade_settings', snapshot.gradeSettings ? [snapshot.gradeSettings] : []),
+    ),
     withTableLock('notes', () => writeTable('notes', snapshot.notes)),
     withTableLock('study_profiles', () =>
       writeTable('study_profiles', snapshot.studyProfile ? [snapshot.studyProfile] : []),
@@ -618,6 +634,68 @@ export async function localSetRoutineLogDone(
         created_at: new Date().toISOString(),
       },
     ]);
+  });
+}
+
+// ───────────────────────── 성적 (grade_courses, grade_settings) ─────────────────────────
+
+type GradeCourseRow = Tables<'grade_courses'>;
+type GradeSettingsRow = Tables<'grade_settings'>;
+
+export async function localListGradeCourses(): Promise<GradeCourseRow[]> {
+  const rows = await readTable<GradeCourseRow>('grade_courses');
+  return [...rows].sort((a, b) => cmpAsc(a.created_at, b.created_at));
+}
+
+/** 과목 여러 개를 한 번에 추가한다. */
+export async function localAddGradeCourses(
+  list: Omit<GradeCourseRow, 'id' | 'user_id'>[],
+): Promise<void> {
+  await withTableLock('grade_courses', async () => {
+    const rows = await readTable<GradeCourseRow>('grade_courses');
+    const created = list.map((values) => ({ ...values, id: generateId(), user_id: DEV_USER_ID }));
+    await writeTable('grade_courses', [...rows, ...created]);
+  });
+}
+
+export async function localUpdateGradeCourse(
+  id: string,
+  values: Omit<GradeCourseRow, 'id' | 'user_id' | 'created_at'>,
+): Promise<void> {
+  await withTableLock('grade_courses', async () => {
+    const rows = await readTable<GradeCourseRow>('grade_courses');
+    await writeTable(
+      'grade_courses',
+      rows.map((row) => (row.id === id ? { ...row, ...values } : row)),
+    );
+  });
+}
+
+export async function localDeleteGradeCourse(id: string): Promise<void> {
+  await withTableLock('grade_courses', async () => {
+    const rows = await readTable<GradeCourseRow>('grade_courses');
+    await writeTable('grade_courses', rows.filter((row) => row.id !== id));
+  });
+}
+
+export async function localGetGradeSettings(): Promise<GradeSettingsRow | null> {
+  const rows = await readTable<GradeSettingsRow>('grade_settings');
+  return rows[0] ?? null;
+}
+
+export async function localSaveGradeSettings(
+  patch: Partial<Pick<GradeSettingsRow, 'level' | 'gpa_scale'>>,
+): Promise<void> {
+  await withTableLock('grade_settings', async () => {
+    const existing = (await readTable<GradeSettingsRow>('grade_settings'))[0];
+    const next: GradeSettingsRow = {
+      level: existing?.level ?? null,
+      gpa_scale: existing?.gpa_scale ?? '4.5',
+      ...patch,
+      user_id: DEV_USER_ID,
+      updated_at: new Date().toISOString(),
+    };
+    await writeTable('grade_settings', [next]);
   });
 }
 

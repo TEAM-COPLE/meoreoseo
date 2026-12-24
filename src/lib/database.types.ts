@@ -186,6 +186,35 @@ type StudySessionRow = {
   created_at: string;
 };
 
+/** 과목 하나의 성적. 중학교·고등학교·대학교가 같은 표를 쓴다. */
+type GradeCourseRow = {
+  id: string;
+  user_id: string;
+  level: 'middle' | 'high' | 'college';
+  /** 학기 이름. 예: '1학년 1학기', '2026년 2학기' */
+  semester: string;
+  name: string;
+  /** general: 보통, major: 대학 전공, arts: 중학교 체육·예술 */
+  kind: 'general' | 'major' | 'arts';
+  credits: number;
+  /** 비어 있으면 아직 성적을 적지 않은 과목 */
+  grade: string | null;
+  /** 원점수 (적고 싶을 때만) */
+  score: number | null;
+  /** 시간표나 예전 학점 계산기에서 가져온 과목이면 그 과목의 id */
+  source_id: string | null;
+  created_at: string;
+};
+
+/** 성적 화면 설정. 사람마다 한 줄 */
+type GradeSettingsRow = {
+  user_id: string;
+  /** 마지막으로 고른 학생 구분. 아직 안 골랐으면 null */
+  level: 'middle' | 'high' | 'college' | null;
+  gpa_scale: '4.5' | '4.3';
+  updated_at: string;
+};
+
 type StudyLiveRow = {
   user_id: string;
   subject_name: string | null;
@@ -377,6 +406,11 @@ export type Database = {
       >;
       study_subjects: Table<StudySubjectRow, 'id' | 'user_id' | 'color' | 'sort' | 'created_at'>;
       study_sessions: Table<StudySessionRow, 'id' | 'user_id' | 'subject_id' | 'created_at'>;
+      grade_courses: Table<
+        GradeCourseRow,
+        'id' | 'user_id' | 'kind' | 'credits' | 'grade' | 'score' | 'source_id' | 'created_at'
+      >;
+      grade_settings: Table<GradeSettingsRow, 'user_id' | 'level' | 'gpa_scale' | 'updated_at'>;
       study_live: Table<StudyLiveRow, 'user_id' | 'subject_name' | 'updated_at'>;
       study_groups: Table<StudyGroupRow, 'id' | 'description' | 'created_at'>;
       study_group_members: Table<StudyGroupMemberRow, 'joined_at'>;

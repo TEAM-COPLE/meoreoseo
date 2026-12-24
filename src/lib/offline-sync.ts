@@ -31,6 +31,8 @@ function snapshotHasData(s: LocalDbSnapshot): boolean {
     s.habitLogs.length > 0 ||
     s.routines.length > 0 ||
     s.routineLogs.length > 0 ||
+    s.gradeCourses.length > 0 ||
+    s.gradeSettings !== null ||
     s.notes.length > 0 ||
     s.weatherCity !== null ||
     s.studyProfile !== null ||
@@ -225,6 +227,35 @@ export async function migrateOfflineDataToCloud(
     }
   }
 
+  // 5-1. 성적 + 성적 화면 설정 (설정은 더 최근에 고친 쪽을 남긴다)
+  if (snapshot.gradeCourses.length > 0) {
+    const rows: Database['public']['Tables']['grade_courses']['Insert'][] =
+      snapshot.gradeCourses.map((g) => ({ ...g, user_id: userId }));
+    for (const batch of chunked(rows)) {
+      const { error } = await supabase.from('grade_courses').upsert(batch, { onConflict: 'id' });
+      if (error) {
+        failedTables.push('grade_courses');
+        break;
+      }
+    }
+  }
+  if (snapshot.gradeSettings) {
+    const local = snapshot.gradeSettings;
+    const { data: cloud, error: readError } = await supabase
+      .from('grade_settings')
+      .select('updated_at')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (readError) {
+      failedTables.push('grade_settings');
+    } else if (!cloud || Date.parse(cloud.updated_at) < Date.parse(local.updated_at)) {
+      const { error } = await supabase
+        .from('grade_settings')
+        .upsert({ ...local, user_id: userId }, { onConflict: 'user_id' });
+      if (error) failedTables.push('grade_settings');
+    }
+  }
+
   // 6. 메모
   if (snapshot.notes.length > 0) {
     const rows: Database['public']['Tables']['notes']['Insert'][] = snapshot.notes.map((n) => ({
@@ -413,6 +444,8 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
     habitLogsRes,
     routinesRes,
     routineLogsRes,
+    gradeCoursesRes,
+    gradeSettingsRes,
     notesRes,
     settingsRes,
     profileRes,
@@ -428,6 +461,8 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
     supabase.from('habit_logs').select('*').eq('user_id', userId),
     supabase.from('routines').select('*').eq('user_id', userId),
     supabase.from('routine_logs').select('*').eq('user_id', userId),
+    supabase.from('grade_courses').select('*').eq('user_id', userId),
+    supabase.from('grade_settings').select('*').eq('user_id', userId).maybeSingle(),
     supabase.from('notes').select('*').eq('user_id', userId),
     supabase.from('user_settings').select('*').eq('user_id', userId).maybeSingle(),
     supabase.from('study_profiles').select('*').eq('user_id', userId).maybeSingle(),
@@ -445,6 +480,8 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
     habitLogsRes.error,
     routinesRes.error,
     routineLogsRes.error,
+    gradeCoursesRes.error,
+    gradeSettingsRes.error,
     notesRes.error,
     settingsRes.error,
     profileRes.error,
@@ -490,6 +527,10 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
     habitLogs: (habitLogsRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
     routines: (routinesRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
     routineLogs: (routineLogsRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
+    gradeCourses: (gradeCoursesRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
+    gradeSettings: gradeSettingsRes.data
+      ? { ...gradeSettingsRes.data, user_id: DEV_USER_ID }
+      : null,
     notes: (notesRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
     weatherCity,
     studyProfile: profileRes.data ? { ...profileRes.data, user_id: DEV_USER_ID } : null,
