@@ -20,6 +20,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { TextField } from '@/components/ui/text-field';
 import { TimeDialPicker } from '@/components/ui/time-dial-picker';
 import { Radius, Spacing } from '@/constants/theme';
+import { useClockFormat } from '@/hooks/use-clock-format';
 import { useNotificationSettings } from '@/hooks/use-notification-settings';
 import {
   useAddRoutines,
@@ -32,6 +33,7 @@ import {
 } from '@/hooks/use-routines';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import { useTodayISO } from '@/hooks/use-today';
+import { formatClockTime } from '@/lib/clock-format';
 import { WEEKDAY_LABELS } from '@/lib/dates';
 import { confirm, errorMessage } from '@/lib/format';
 import { notificationsSupported } from '@/lib/notifications';
@@ -64,6 +66,7 @@ function leave() {
 export default function RoutinesScreen() {
   const { add, editId } = useLocalSearchParams<{ add?: string; editId?: string }>();
   const theme = useTheme();
+  const { format: clockFormat } = useClockFormat();
   const { width } = useWindowDimensions();
   const isWideWeb = width >= 960;
   const routines = useRoutines();
@@ -268,7 +271,7 @@ export default function RoutinesScreen() {
                         style={({ pressed }) => [styles.body, pressed && styles.pressed]}>
                         <View style={styles.titleLine}>
                           <ThemedText type="smallBold" themeColor="accentWarm" style={styles.time}>
-                            {routineTimeLabel(routine)}
+                            {routineTimeLabel(routine, clockFormat)}
                           </ThemedText>
                           <ThemedText
                             type="default"
@@ -330,7 +333,11 @@ export default function RoutinesScreen() {
       </View>
 
       {activeEditing ? (
-        <RoutineForm routine={activeEditing === 'new' ? null : activeEditing} onClose={closeForm} />
+        <RoutineForm
+          key={activeEditing === 'new' ? 'new' : activeEditing.id}
+          routine={activeEditing === 'new' ? null : activeEditing}
+          onClose={closeForm}
+        />
       ) : null}
     </Screen>
   );
@@ -349,6 +356,7 @@ const NOTIFY_OPTIONS = [
 /** 루틴 추가·수정 양식 */
 function RoutineForm({ routine, onClose }: { routine: Routine | null; onClose: () => void }) {
   const theme = useTheme();
+  const { format: clockFormat } = useClockFormat();
   const { resolvedScheme, isGlass } = useThemeMode();
   const glassPill = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'pill') : null;
   const save = useSaveRoutine();
@@ -458,7 +466,7 @@ function RoutineForm({ routine, onClose }: { routine: Routine | null; onClose: (
             시각
           </ThemedText>
           <ThemedText type="smallBold" themeColor="tint">
-            {toTimeOfDay(hour, minute).slice(0, 5)}
+            {formatClockTime(hour, minute, clockFormat)}
           </ThemedText>
         </View>
         <TimeDialPicker

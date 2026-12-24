@@ -4,7 +4,9 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { getGlassSurfaceStyle } from '@/components/ui/glass-surface';
 import { Radius, Spacing } from '@/constants/theme';
+import { useClockFormat } from '@/hooks/use-clock-format';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
+import { formatClockTime } from '@/lib/clock-format';
 
 import { openTimePicker } from './time-picker-modal';
 
@@ -16,14 +18,6 @@ function parseHHMM(value: string): { hour: number; minute: number } | null {
 
 function formatHHMM(hour: number, minute: number): string {
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-}
-
-function formatDisplayTime(value: string): string {
-  const parsed = parseHHMM(value);
-  if (!parsed) return '';
-  const period = parsed.hour < 12 ? '오전' : '오후';
-  const h12 = parsed.hour === 0 ? 12 : parsed.hour > 12 ? parsed.hour - 12 : parsed.hour;
-  return `${period} ${h12}:${String(parsed.minute).padStart(2, '0')}`;
 }
 
 function plusOneHour(hour: number, minute: number): { hour: number; minute: number } {
@@ -55,6 +49,7 @@ export function TimeRangeField({
 }) {
   const theme = useTheme();
   const { resolvedScheme, isGlass } = useThemeMode();
+  const { format: clockFormat } = useClockFormat();
   const glassInput = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'input') : null;
   const fieldBg = glassInput?.backgroundColor ?? theme.backgroundElement;
   const fieldBorder = glassInput?.borderColor ?? theme.border;
@@ -160,7 +155,7 @@ export function TimeRangeField({
                 styles.timeValueText,
                 { color: startParsed ? theme.text : theme.textSecondary },
               ]}>
-              {startParsed ? formatDisplayTime(start) : '하루 종일'}
+              {startParsed ? formatClockTime(startParsed.hour, startParsed.minute, clockFormat) : '하루 종일'}
             </ThemedText>
           </View>
         </Pressable>
@@ -194,7 +189,7 @@ export function TimeRangeField({
                 styles.timeValueText,
                 { color: endParsed ? theme.text : theme.textSecondary },
               ]}>
-              {endParsed ? formatDisplayTime(end) : '없음'}
+              {endParsed ? formatClockTime(endParsed.hour, endParsed.minute, clockFormat) : '없음'}
             </ThemedText>
           </View>
         </Pressable>

@@ -90,12 +90,17 @@ async function markChecked(): Promise<void> {
   if (error) console.error('news cache mark failed', error.message);
 }
 
+function safeFromCodePoint(cp: number, fallback: string): string {
+  if (!Number.isInteger(cp) || cp < 0 || cp > 0x10ffff) return fallback;
+  return String.fromCodePoint(cp);
+}
+
 /** RSS 안의 &amp; 같은 글자를 원래 글자로 되돌린다. */
 function decodeEntities(text: string): string {
   return text
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
-    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16)))
+    .replace(/&#(\d+);/g, (raw, code) => safeFromCodePoint(Number(code), raw))
+    .replace(/&#x([0-9a-f]+);/gi, (raw, code) => safeFromCodePoint(parseInt(code, 16), raw))
     .replace(/&quot;/g, '"')
     .replace(/&#39;|&apos;/g, "'")
     .replace(/&lt;/g, '<')
@@ -146,18 +151,32 @@ function json(body: string, status = 200): Response {
   });
 }
 
-Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS_HEADERS });
-  if (req.method !== 'GET' && req.method !== 'POST') {
-    return json(JSON.stringify({ error: 'method_not_allowed' }), 405);
-  }
-
-  const cache = await readCache();
-  if (cache && Date.now() - cache.checkedAt < CACHE_MS) return json(JSON.stringify(cache.body));
-
+/** 우리 앱(공개용 apikey)에서 온 요청인지 확인한다. (fail-closed) */
+function isFromOurApp(request: Request): boolean {
+  const sent = request.headers.get('apikey');
+  const allowed: string[] = [];
   try {
+    const keys = JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') ?? '{}');
+    allowed.push(...Object.values(keys).filter((key): key is string => typeof key === 'string'));
+  } catch {
+    // 무시
+  }
+  const legacy = Deno.env.get('SUPABASE_ANON_KEY');
+  if (legacy) allowed.push(legacy);
+  if (allowed.length === 0) return false;
+  return sent !== null && allowed.includes(sent);
+}
+
+let inFlightRefresh: Promise<NewsBody> | null = null;
+
+async function refreshNews(hasCache: boolean): Promise<NewsBody> {
+  if (inFlightRefresh) return inFlightRefresh;
+  const task = (async () => {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), cache ? TIMEOUT_WITH_CACHE_MS : TIMEOUT_MS);
+    const timer = setTimeout(
+      () => controller.abort(),
+      hasCache ? TIMEOUT_WITH_CACHE_MS : TIMEOUT_MS,
+    );
     let xml: string;
     try {
       const res = await fetch(RSS_URL, { signal: controller.signal });
@@ -166,12 +185,34 @@ Deno.serve(async (req) => {
     } finally {
       clearTimeout(timer);
     }
-
     const items = parseRss(xml);
     if (items.length === 0) throw new Error('empty');
-
     const body: NewsBody = { items, fetchedAt: new Date().toISOString() };
     await writeCache(body);
+    return body;
+  })();
+  inFlightRefresh = task;
+  try {
+    return await task;
+  } finally {
+    if (inFlightRefresh === task) inFlightRefresh = null;
+  }
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS_HEADERS });
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    return json(JSON.stringify({ error: 'method_not_allowed' }), 405);
+  }
+  if (!isFromOurApp(req)) {
+    return json(JSON.stringify({ error: 'forbidden' }), 403);
+  }
+
+  const cache = await readCache();
+  if (cache && Date.now() - cache.checkedAt < CACHE_MS) return json(JSON.stringify(cache.body));
+
+  try {
+    const body = await refreshNews(Boolean(cache));
     return json(JSON.stringify(body));
   } catch (error) {
     console.error('news fetch failed', error);

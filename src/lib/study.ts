@@ -156,14 +156,6 @@ export function nicknameProblem(nickname: string): string | null {
   return null;
 }
 
-/** 등수 표시. 1~3등은 메달 */
-export function rankLabel(rank: number): string {
-  if (rank === 1) return '🥇';
-  if (rank === 2) return '🥈';
-  if (rank === 3) return '🥉';
-  return `${rank}`;
-}
-
 /** 처음 쓰는 사람에게 넣어 줄 수 있는 예시 과목 */
 export const SAMPLE_SUBJECTS = [
   { name: '국어', color: 'red' },

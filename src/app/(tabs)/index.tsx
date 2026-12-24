@@ -14,7 +14,6 @@ import {
     CloudSun,
     Dumbbell,
     Flame,
-    LayoutGrid,
     Newspaper,
     Pause,
     Plane,
@@ -64,7 +63,7 @@ import {
 import { ThemedText } from "@/components/themed-text";
 import {
     BoardDragController,
-    EditableBox,
+    MobileTodayEditBoard,
 } from "@/components/today-board-edit";
 import { TodayTimetableBody } from "@/components/today-timetable-section";
 import { TodayWebGrid } from "@/components/today-web-grid";
@@ -87,6 +86,7 @@ import {
 import { WeatherCityPicker } from "@/components/weather-city-picker";
 import { WeatherIcon } from "@/components/weather-icon";
 import { Radius, Spacing } from "@/constants/theme";
+import { useClockFormat } from "@/hooks/use-clock-format";
 import { timeLabel, useEvents } from "@/hooks/use-events";
 import {
     streakOf,
@@ -117,6 +117,7 @@ import {
     useWeatherCity,
 } from "@/hooks/use-weather";
 import { useAuth } from "@/lib/auth";
+import { formatClockHour } from "@/lib/clock-format";
 import { formatDate, toISODate, yearMonthOf } from "@/lib/dates";
 import { confirm, errorMessage } from "@/lib/format";
 import { todoStartOf } from "@/lib/repeat";
@@ -166,7 +167,6 @@ export default function TodayScreen() {
     webBoard,
     webWeatherMode,
     webShowSummary,
-    moveSection,
     setOrder,
     toggleHidden,
     toggleCollapsed,
@@ -217,8 +217,6 @@ export default function TodayScreen() {
   }, [activeMobileOrder, boardDrag]);
 
   const visibleOrder = activeMobileOrder.filter((id) => !hidden.includes(id));
-  // 편집 중에는 숨긴 상자도 흐리게 보여 줘서 다시 켤 수 있게 한다.
-  const shownOrder = editingLayout ? activeMobileOrder : visibleOrder;
 
   function renderSection(id: TodaySectionId, index: number) {
     const isCollapsed = collapsed.includes(id);
@@ -314,39 +312,6 @@ export default function TodayScreen() {
     }
   }
 
-  /** 상자 하나를 그린다. 편집 중이면 옮기기 손잡이가 달린 틀로 감싼다. */
-  function renderBox(
-    id: TodaySectionId,
-    index: number,
-    style?: StyleProp<ViewStyle>,
-  ) {
-    const section = renderSection(id, index);
-    if (editingLayout) {
-      return (
-        <EditableBox
-          key={id}
-          id={id}
-          controller={boardDrag}
-          isHidden={hidden.includes(id)}
-          isDragging={draggingId === id}
-          canMoveUp={index > 0}
-          canMoveDown={index < shownOrder.length - 1}
-          onToggleHidden={() => toggleHidden(id)}
-          onMove={(direction) => moveSection(id, direction)}
-          style={style}
-        >
-          {section}
-        </EditableBox>
-      );
-    }
-    if (!style) return section;
-    return (
-      <View key={id} style={style}>
-        {section}
-      </View>
-    );
-  }
-
   return (
     <Screen
       title="오늘"
@@ -409,129 +374,23 @@ export default function TodayScreen() {
         </View>
       }
     >
-      <TodayWebHeader
-        today={today}
-        hidden={hidden}
-        showWeatherPill={webWeatherMode === "header"}
-        showSummary={webShowSummary}
-        compact={!isWideWeb}
-        editingLayout={editingLayout}
-        onToggleEdit={() => setEditingLayout((prev) => !prev)}
-      />
-
-      {editingLayout && !isWideWeb ? (
-        <View
-          style={[
-            styles.mobileEditControls,
-            {
-              backgroundColor: theme.backgroundElement,
-              borderColor: theme.border,
-            },
-          ]}
-        >
-          <View style={styles.mobileControlGroup}>
-            <ThemedText type="smallBold" themeColor="textSecondary">
-              날씨 표시
-            </ThemedText>
-            <View
-              style={[
-                styles.mobileSegTrack,
-                {
-                  backgroundColor: theme.backgroundSelected,
-                  borderColor: theme.border,
-                },
-              ]}
-            >
-              {(
-                [
-                  { mode: "header" as const, label: "상단", Icon: CloudSun },
-                  { mode: "block" as const, label: "블럭", Icon: LayoutGrid },
-                ] as const
-              ).map(({ mode, label, Icon }) => {
-                const active = webWeatherMode === mode;
-                return (
-                  <Pressable
-                    key={mode}
-                    accessibilityRole="button"
-                    onPress={() => setWebWeatherMode(mode)}
-                    style={[
-                      styles.mobileSegBtn,
-                      active && { backgroundColor: theme.tint },
-                    ]}
-                  >
-                    <Icon
-                      size={13}
-                      color={active ? theme.onTint : theme.textSecondary}
-                      strokeWidth={2}
-                    />
-                    <ThemedText
-                      type="smallBold"
-                      style={{
-                        fontSize: 12,
-                        color: active ? theme.onTint : theme.textSecondary,
-                      }}
-                    >
-                      {label}
-                    </ThemedText>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-
-          <View style={styles.mobileControlGroup}>
-            <ThemedText type="smallBold" themeColor="textSecondary">
-              상단 요약
-            </ThemedText>
-            <View
-              style={[
-                styles.mobileSegTrack,
-                {
-                  backgroundColor: theme.backgroundSelected,
-                  borderColor: theme.border,
-                },
-              ]}
-            >
-              {(
-                [
-                  { show: true, label: "표시" },
-                  { show: false, label: "숨김" },
-                ] as const
-              ).map(({ show, label }) => {
-                const active = webShowSummary === show;
-                return (
-                  <Pressable
-                    key={label}
-                    accessibilityRole="button"
-                    onPress={() => setWebShowSummary(show)}
-                    style={[
-                      styles.mobileSegBtn,
-                      active && { backgroundColor: theme.tint },
-                    ]}
-                  >
-                    <ThemedText
-                      type="smallBold"
-                      style={{
-                        fontSize: 12,
-                        color: active ? theme.onTint : theme.textSecondary,
-                      }}
-                    >
-                      {label}
-                    </ThemedText>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-        </View>
+      {!editingLayout || isWideWeb ? (
+        <TodayWebHeader
+          today={today}
+          hidden={hidden}
+          showWeatherPill={webWeatherMode === "header"}
+          showSummary={webShowSummary}
+          compact={!isWideWeb}
+          editingLayout={editingLayout}
+          onToggleEdit={() => setEditingLayout((prev) => !prev)}
+        />
       ) : null}
 
-      {editingLayout ? (
+      {editingLayout && isWideWeb ? (
         <View style={[styles.editHint, { backgroundColor: theme.tintSoft }]}>
           <ThemedText type="small" themeColor="tint">
-            {isWideWeb
-              ? '2열·3열 전환과 드래그·드롭으로 카드를 원하는 열이나 전체 너비 영역에 배치하세요. 다 됐으면 오른쪽 위 "완료"를 누르세요.'
-              : '↑↓ 버튼으로 순서를 바꾸거나 "옮기기"를 끌어 원하는 자리로 놓으세요. 다 됐으면 오른쪽 위 "완료"를 누르세요.'}
+            2열·3열 전환과 드래그·드롭으로 카드를 원하는 열이나 전체 너비 영역에
+            배치하세요. 다 됐으면 오른쪽 위 &quot;완료&quot;를 누르세요.
           </ThemedText>
         </View>
       ) : null}
@@ -553,13 +412,28 @@ export default function TodayScreen() {
           onToggleHidden={toggleHidden}
           renderSection={renderSection}
         />
+      ) : editingLayout ? (
+        <MobileTodayEditBoard
+          order={activeMobileOrder}
+          hidden={hidden}
+          webWeatherMode={webWeatherMode}
+          webShowSummary={webShowSummary}
+          draggingId={draggingId}
+          controller={boardDrag}
+          onSetWebWeatherMode={setWebWeatherMode}
+          onSetWebShowSummary={setWebShowSummary}
+          onReorder={setOrder}
+          onToggleHidden={toggleHidden}
+          onReset={resetLayout}
+          onDone={() => setEditingLayout(false)}
+        />
       ) : (
         <View style={styles.mobileStack}>
-          {shownOrder.map((id, idx) => renderBox(id, idx))}
+          {visibleOrder.map((id, idx) => renderSection(id, idx))}
         </View>
       )}
 
-      {editingLayout ? (
+      {editingLayout && isWideWeb ? (
         <View style={styles.editFooter}>
           <Button
             label="기본값으로 되돌리기"
@@ -600,6 +474,7 @@ function WeatherSection({
 }) {
   const { resolvedScheme } = useThemeMode();
   const theme = useTheme();
+  const { format: clockFormat } = useClockFormat();
   const city = useWeatherCity();
   const weather = useWeather(city.data);
   const saveCity = useSaveWeatherCity();
@@ -1069,9 +944,13 @@ function WeatherSection({
                             const isNextDayStart =
                               slot.hour === 0 ||
                               (prevDate && slot.date !== prevDate);
+                            const hourText = formatClockHour(
+                              slot.hour,
+                              clockFormat,
+                            );
                             const timeText = isNextDayStart
-                              ? `내일 ${slot.hour}시`
-                              : `${slot.hour}시`;
+                              ? `내일 ${hourText}`
+                              : hourText;
                             const rainVal = slot.rainChance ?? 0;
                             const highRain = rainVal >= 30;
                             return (
@@ -1429,6 +1308,7 @@ function EventSection({
   onToggleCollapse: () => void;
 }) {
   const theme = useTheme();
+  const { format: clockFormat } = useClockFormat();
   const tagColorOf = useTagColorOf();
   const month = useMemo(() => yearMonthOf(today), [today]);
   const events = useEvents(month);
@@ -1489,7 +1369,7 @@ function EventSection({
             ]}
           />
           <ThemedText type="smallBold" themeColor="text" style={styles.time}>
-            {timeLabel(event)}
+            {timeLabel(event, clockFormat)}
           </ThemedText>
           <ThemedText type="default" style={styles.rowBody}>
             {event.title}
@@ -1807,6 +1687,7 @@ function RoutineSection({
 }) {
   const theme = useTheme();
   const { resolvedScheme } = useThemeMode();
+  const { format: clockFormat } = useClockFormat();
   const isLight = resolvedScheme === "light";
   const routines = useRoutines();
   const logs = useRoutineLogs();
@@ -1878,7 +1759,7 @@ function RoutineSection({
         >
           {now ? (
             <ThemedText type="smallBold" themeColor="onTint">
-              지금 · {routineTimeLabel(now)} {now.title}
+              지금 · {routineTimeLabel(now, clockFormat)} {now.title}
             </ThemedText>
           ) : null}
           {next ? (
@@ -1893,7 +1774,7 @@ function RoutineSection({
                   : undefined
               }
             >
-              다음 · {routineTimeLabel(next)} {next.title} (
+              다음 · {routineTimeLabel(next, clockFormat)} {next.title} (
               {minutesUntilLabel(routineMinutes(next) - nowMinutes)})
             </ThemedText>
           ) : null}
@@ -1933,7 +1814,7 @@ function RoutineSection({
                   themeColor="accentWarm"
                   style={styles.routineTime}
                 >
-                  {routineTimeLabel(routine)}
+                  {routineTimeLabel(routine, clockFormat)}
                 </ThemedText>
                 <Pressable
                   accessibilityRole="button"
@@ -2020,12 +1901,16 @@ function StudySection({
   const [error, setError] = useState<string | null>(null);
 
   const running = timer.running && !timer.running.leftAt ? timer.running : null;
-  const now = useNow(running !== null);
+  const isPaused = Boolean(running?.pausedAt);
+  const runningMode = running ? (running.mode ?? "normal") : null;
+  const isSpecialModeRunning =
+    runningMode === "flight" || runningMode === "space";
+  const now = useNow(running !== null && !isPaused);
   const subjectList = subjects.data ?? [];
   const subjectById = new Map(subjectList.map((s) => [s.id, s]));
 
   const runningToday = running
-    ? splitByDay(running.startedAt, now)
+    ? splitByDay(running.startedAt, running.pausedAt ?? now)
         .filter((part) => part.date === today)
         .reduce(
           (total, part) => total + Math.floor((part.end - part.start) / 1000),
@@ -2089,11 +1974,16 @@ function StudySection({
 
   async function pickSubject(subject: StudySubject) {
     setSelectedId(subject.id);
+    if (isSpecialModeRunning || busy) return;
     if (running && userId && running.subjectId !== subject.id) {
       setBusy(true);
       setError(null);
       try {
-        await startStudy(userId, { id: subject.id, name: subject.name });
+        await startStudy(userId, {
+          id: subject.id,
+          name: subject.name,
+          color: tagColorValue(subject.color, scheme),
+        });
       } catch (e) {
         setError(errorMessage(e));
       } finally {
@@ -2130,7 +2020,7 @@ function StudySection({
               numberOfLines={1}
             >
               {running
-                ? `${running.subjectName ?? "공부"} 중 · 이번 ${formatClock(runningSeconds(running, now))}`
+                ? `${running.subjectName ?? "공부"} ${isPaused ? "일시정지" : "중"} · 이번 ${formatClock(runningSeconds(running, now))}`
                 : needsSubject
                   ? subjectList.length === 0
                     ? "공부 탭에서 과목을 먼저 추가해 주세요"
@@ -2750,7 +2640,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   weatherHourCol: {
-    minWidth: 50,
+    minWidth: 58,
     alignItems: "center",
     gap: 4,
   },

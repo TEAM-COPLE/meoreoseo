@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
+import { Platform } from 'react-native';
 
 import { DEV_USER_ID, localAddStudySession } from './local-db';
 import { queryClient } from './query';
@@ -37,6 +38,7 @@ type RunningTimer = {
 };
 
 type PendingSegment = {
+  id?: string;
   userId: string;
   subject_id: string | null;
   study_date: string;
@@ -44,6 +46,10 @@ type PendingSegment = {
   ended_at: string;
   seconds: number;
 };
+
+function segmentKey(seg: PendingSegment): string {
+  return seg.id ?? `${seg.userId}|${seg.started_at}|${seg.ended_at}|${seg.seconds}`;
+}
 
 type TimerState = {
   /** 저장된 상태를 다 읽었는지 */
@@ -61,10 +67,12 @@ const RUNNING_KEY = 'meoreoseo:study-running';
 const PENDING_KEY = 'meoreoseo:study-pending';
 const OPTIONS_KEY = 'meoreoseo:study-options';
 
+const DEFAULT_PAUSE_ON_LEAVE = Platform.OS !== 'web';
+
 let state: TimerState = {
   loaded: false,
   running: null,
-  pauseOnLeave: true,
+  pauseOnLeave: DEFAULT_PAUSE_ON_LEAVE,
   pendingCount: 0,
   notice: null,
 };
@@ -131,7 +139,7 @@ export function loadStudyTimer(): Promise<void> {
       loaded: true,
       running: validRunning,
       pendingCount: countPendingFor(list, activeScopeUserId ?? validRunning?.userId ?? null),
-      pauseOnLeave: options?.pauseOnLeave ?? true,
+      pauseOnLeave: options?.pauseOnLeave ?? DEFAULT_PAUSE_ON_LEAVE,
     });
   })();
   return loadPromise;
@@ -265,7 +273,8 @@ export async function stopStudy(endMs?: number): Promise<number> {
 
   // 자정을 넘기면 날짜별로 나눠서 기록한다.
   const segments: PendingSegment[] = splitByDay(running.startedAt, end)
-    .map((part) => ({
+    .map((part, idx) => ({
+      id: `${running.startedAt}-${idx}-${Math.random().toString(36).slice(2, 8)}`,
       userId: running.userId,
       subject_id: running.subjectId,
       study_date: part.date,
@@ -301,40 +310,57 @@ export async function markStudyLeft(): Promise<void> {
 }
 
 let flushing: Promise<void> | null = null;
+let flushAgainUserId: string | null = null;
 
-/** 아직 못 보낸 기록을 서버로 보낸다. */
+/** 아직 못 보낸 기록을 서버로 보낸다. 전송 도중 추가된 새 기록을 덮어쓰지 않도록 차집합 제거한다. */
 export function flushPendingStudy(userId: string): Promise<void> {
-  flushing ??= (async () => {
+  if (flushing) {
+    flushAgainUserId = userId;
+    return flushing;
+  }
+  flushing = (async () => {
     try {
-      const pending = (await readJson<PendingSegment[]>(PENDING_KEY)) ?? [];
-      const keep: PendingSegment[] = [];
+      const snapshot = (await readJson<PendingSegment[]>(PENDING_KEY)) ?? [];
+      const handledKeys = new Set<string>();
       let dropped = 0;
       let sent = 0;
-      for (const segment of pending) {
+      for (const segment of snapshot) {
         if (segment.userId !== userId) {
           // 다른 계정의 기록은 그 계정으로 로그인했을 때 보낸다.
-          keep.push(segment);
           continue;
         }
-        const { userId: _owner, ...row } = segment;
+        const key = segmentKey(segment);
+        const { userId: _owner, id: _id, ...row } = segment;
         if (userId === DEV_USER_ID) {
           await localAddStudySession(row);
+          handledKeys.add(key);
           sent++;
           continue;
         }
-        const { error } = await supabase.from('study_sessions').insert(row);
+        let { error } = await supabase.from('study_sessions').insert(row);
+        // 잘못된 UUID(22P02)나 삭제된 과목 FK(23503)이면 과목 연결만 비우고 한 번 더 저장 시도
+        if (error && (error.code === '22P02' || error.code === '23503') && row.subject_id) {
+          const retry = await supabase
+            .from('study_sessions')
+            .insert({ ...row, subject_id: null });
+          error = retry.error;
+        }
         if (!error) {
+          handledKeys.add(key);
           sent++;
           continue;
         }
-        // 23P01: 다른 기기의 기록과 시간이 겹침, 42501: 너무 오래된 기록이라 서버가 거절함, 23514: 값 규칙 위반
-        if (['23P01', '42501', '23514'].includes(error.code)) {
+        // 23P01: 시간 겹침, 42501: 13시간 초과 거절, 23514: 값 규칙 위반, 22P02/23503: 복구 불가 데이터 오류
+        if (['23P01', '42501', '23514', '22P02', '23503'].includes(error.code)) {
+          handledKeys.add(key);
           dropped++;
           continue;
         }
         // 인터넷 문제 등은 다음에 다시 보낸다.
-        keep.push(segment);
       }
+      // 전송 도중 stopStudy() 가 새로 넣은 항목을 잃지 않도록 최신 배열을 다시 읽어 처리된 항목만 뺀다.
+      const latest = (await readJson<PendingSegment[]>(PENDING_KEY)) ?? [];
+      const keep = latest.filter((segment) => !handledKeys.has(segmentKey(segment)));
       await writeJson(PENDING_KEY, keep.length > 0 ? keep : null);
       setState({
         pendingCount: countPendingFor(keep, activeScopeUserId ?? userId),
@@ -349,6 +375,11 @@ export function flushPendingStudy(userId: string): Promise<void> {
       }
     } finally {
       flushing = null;
+      const nextUserId = flushAgainUserId;
+      flushAgainUserId = null;
+      if (nextUserId) {
+        void flushPendingStudy(nextUserId);
+      }
     }
   })();
   return flushing;

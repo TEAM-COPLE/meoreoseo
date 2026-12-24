@@ -7,6 +7,7 @@ import {
     classifyWeather,
     type WeatherKind,
 } from "@/components/weather-backdrop";
+import { useClockFormat } from "@/hooks/use-clock-format";
 import { useEvents } from "@/hooks/use-events";
 import {
     toggleHabitLogCoalesced,
@@ -29,7 +30,8 @@ import { useTimetable } from "@/hooks/use-timetable";
 import { toggleTodoCoalesced, useTodos } from "@/hooks/use-todos";
 import { useWeather, useWeatherCity } from "@/hooks/use-weather";
 import { useWidgetSettings } from "@/hooks/use-widget-settings";
-import { addDays, todayISO, yearMonthOf } from "@/lib/dates";
+import { useBodyProfile, useWorkouts } from "@/hooks/use-workouts";
+import { addDays, parseISODate, todayISO, yearMonthOf } from "@/lib/dates";
 import type { WidgetColorScheme } from "@/widgets/types";
 
 /** Expo Go 등 네이티브 위젯 모듈이 없는 환경에서는 false 다. */
@@ -38,7 +40,7 @@ const widgetsSupported =
 
 /** 위젯에서 허용하는 내부 화면 이동 경로만 통과시켜 외부 URL 오픈(Open Redirect)을 막는다. */
 const ALLOWED_WIDGET_ROUTE_RE =
-  /^\/($|(todos|calendar|notes|habits|study|routines|settings|widget-settings|note\/[A-Za-z0-9_-]+)(\?[A-Za-z0-9=&_-]+)?$)/;
+  /^\/($|(todos|calendar|notes|habits|study|routines|workouts|settings|widget-settings|note\/[A-Za-z0-9_-]+)(\?[A-Za-z0-9=&_-]+)?$)/;
 
 function loadWidgetsModule() {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -75,8 +77,10 @@ export function WidgetSync() {
  */
 function WidgetSyncActive() {
   const [today, setToday] = useState(todayISO);
+  const [boundaryTick, setBoundaryTick] = useState(0);
   const month = yearMonthOf(today);
   const colorScheme = useColorScheme();
+  const { format: clockFormat } = useClockFormat();
   const { settings: widgetSettings } = useWidgetSettings();
 
   const needsWeather = widgetSettings.backgroundMode === "weather";
@@ -100,9 +104,13 @@ function WidgetSyncActive() {
   const studySessionsQuery = useStudySessions(studyFrom, today);
   const studySubjectsQuery = useStudySubjects();
   const studyProfileQuery = useStudyProfile();
+  const weekStart = addDays(today, -parseISODate(today).getDay());
+  const workoutsQuery = useWorkouts(weekStart, addDays(weekStart, 6));
+  const bodyProfileQuery = useBodyProfile();
 
   const latestRef = useRef({
     colorScheme,
+    clockFormat,
     widgetSettings,
     weatherKind,
     routines: routinesQuery.data,
@@ -116,11 +124,14 @@ function WidgetSyncActive() {
     studySessions: studySessionsQuery.data,
     studySubjects: studySubjectsQuery.data,
     studyProfile: studyProfileQuery.data,
+    workouts: workoutsQuery.data,
+    bodyProfile: bodyProfileQuery.data,
   });
 
   useEffect(() => {
     latestRef.current = {
       colorScheme,
+      clockFormat,
       widgetSettings,
       weatherKind,
       routines: routinesQuery.data,
@@ -134,9 +145,12 @@ function WidgetSyncActive() {
       studySessions: studySessionsQuery.data,
       studySubjects: studySubjectsQuery.data,
       studyProfile: studyProfileQuery.data,
+      workouts: workoutsQuery.data,
+      bodyProfile: bodyProfileQuery.data,
     };
   }, [
     colorScheme,
+    clockFormat,
     widgetSettings,
     weatherKind,
     routinesQuery.data,
@@ -150,6 +164,8 @@ function WidgetSyncActive() {
     studySessionsQuery.data,
     studySubjectsQuery.data,
     studyProfileQuery.data,
+    workoutsQuery.data,
+    bodyProfileQuery.data,
   ]);
 
   useEffect(() => {
@@ -164,6 +180,7 @@ function WidgetSyncActive() {
   }, [
     today,
     colorScheme,
+    clockFormat,
     widgetSettings,
     weatherKind,
     routinesQuery.data,
@@ -177,16 +194,64 @@ function WidgetSyncActive() {
     studySessionsQuery.data,
     studySubjectsQuery.data,
     studyProfileQuery.data,
+    workoutsQuery.data,
+    bodyProfileQuery.data,
   ]);
 
-  // 위젯 디자인 설정이 바뀌면 지체 없이 즉시 모든 위젯에 반영한다.
+  // 위젯 디자인 설정이나 12/24시간 설정이 바뀌면 지체 없이 즉시 모든 위젯에 반영한다.
   useEffect(() => {
     try {
       loadWidgetsModule().syncAllWidgets(latestRef.current);
     } catch {
       // 무시
     }
-  }, [widgetSettings]);
+  }, [widgetSettings, clockFormat, boundaryTick]);
+
+  // 자정 전환 및 오늘 수업의 시작·종료 시각이 지나면 위젯을 즉시 갱신하도록 다음 경계 시각에 맞춰 예약한다.
+  useEffect(() => {
+    const store = timetableQuery.data;
+    const activeSemester =
+      store?.semesters.find((s) => s.isActive) ?? store?.semesters[0] ?? null;
+
+    const now = new Date();
+    const ttDay = (now.getDay() + 6) % 7;
+    const nowMs = now.getTime();
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    const d = now.getDate();
+
+    let nextBoundaryMs = new Date(y, m, d + 1, 0, 0, 2, 0).getTime();
+    if (store && activeSemester) {
+      for (const course of store.courses) {
+        if (course.semesterId !== activeSemester.id) continue;
+        for (const slot of course.slots) {
+          if (slot.day !== ttDay) continue;
+          for (const min of [slot.startMin, slot.endMin]) {
+            const ts = new Date(
+              y,
+              m,
+              d,
+              Math.floor(min / 60),
+              min % 60,
+              1,
+              0,
+            ).getTime();
+            if (ts > nowMs && ts < nextBoundaryMs) {
+              nextBoundaryMs = ts;
+            }
+          }
+        }
+      }
+    }
+
+    const delay = Math.max(1000, Math.min(nextBoundaryMs - nowMs, 6 * 60 * 60 * 1000));
+    const timer = setTimeout(() => {
+      const nowToday = todayISO();
+      setToday((prev) => (prev === nowToday ? prev : nowToday));
+      setBoundaryTick((t) => t + 1);
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [timetableQuery.data, today, boundaryTick]);
 
   useEffect(() => {
     const appStateSub = AppState.addEventListener("change", (state) => {

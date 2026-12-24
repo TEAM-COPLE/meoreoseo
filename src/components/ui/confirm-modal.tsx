@@ -136,6 +136,7 @@ export function ConfirmRootHost() {
       transparent
       animationType="fade"
       statusBarTranslucent
+      supportedOrientations={['portrait', 'landscape', 'landscape-left', 'landscape-right']}
       onRequestClose={() => finishConfirm(false)}>
       <ConfirmBackdrop confirm={activeConfirm} />
     </Modal>

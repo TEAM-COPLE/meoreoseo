@@ -30,6 +30,7 @@ import { TimePickerRootHost } from '@/components/ui/time-picker-modal';
 import { InitialDbLoadingOverlay } from '@/components/ui/loading-animation';
 import { useAutoUpdateOnAppActive } from '@/lib/app-version';
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { hydrateClockFormat } from '@/lib/clock-format';
 import { installGlobalErrorHandler } from '@/lib/error-report';
 import { notificationsSupported } from '@/lib/notifications';
 import { queryClient } from '@/lib/query';
@@ -140,6 +141,10 @@ function ThemedRootNavigator() {
   const backgroundSyncReady = useDeferredReady(signedIn && !loading);
   const rootBlurTargetRef = useRef<ComponentRef<typeof View>>(null);
   useAutoUpdateOnAppActive();
+
+  useEffect(() => {
+    void hydrateClockFormat();
+  }, []);
 
   useEffect(() => {
     if (!loading) SplashScreen.hideAsync().catch(() => {});

@@ -4,6 +4,7 @@ import {
     Bell,
     Check,
     ChevronRight,
+    Clock,
     Download,
     FileText,
     Info,
@@ -73,9 +74,13 @@ import {
     startQueryPersistence,
 } from "@/lib/query";
 import { signInWith, type SocialProvider } from "@/lib/social-auth";
+import { clearRelayCoursesDeviceData } from "@/lib/study-relay";
 import { clearStudyPendingFor, stopStudy } from "@/lib/study-timer";
 import { supabase } from "@/lib/supabase";
+import { clearTimetableDeviceData } from "@/lib/timetable";
+import { useClockFormat } from "@/hooks/use-clock-format";
 import { useWidgetSettings } from "@/hooks/use-widget-settings";
+import type { ClockFormat } from "@/lib/clock-format";
 import { CUSTOMIZABLE_TABS, useTabPreferences } from "@/lib/tab-preferences";
 
 const GOOGLE_COLORS = { background: "#FFFFFF", text: "#1F1F1F" };
@@ -98,6 +103,14 @@ const DESIGN_OPTIONS: readonly {
 }[] = [
   { value: "default", label: "기본", icon: Layers },
   { value: "glass", label: "글래스모피즘", icon: Sparkles },
+];
+
+const CLOCK_FORMAT_OPTIONS: readonly {
+  value: ClockFormat;
+  label: string;
+}[] = [
+  { value: "12h", label: "12시간제" },
+  { value: "24h", label: "24시간제" },
 ];
 
 /** 로그인 방법 이름 (Supabase 가 알려주는 provider 값 → 화면 글자) */
@@ -128,6 +141,7 @@ export default function SettingsScreen() {
   const { session, isDevMode } = useAuth();
   const { hiddenTabs, toggleTabVisible, resetTabs } = useTabPreferences();
   const { settings: widgetSettings } = useWidgetSettings();
+  const { format: clockFormat, setFormat: setClockFormat } = useClockFormat();
   const {
     iconId: profileIconId,
     Icon: ProfileIcon,
@@ -244,6 +258,12 @@ export default function SettingsScreen() {
     if (!signOutError) {
       await Promise.allSettled([
         clearPersistedQueryCache(prevUserId),
+        prevUserId ? clearStudyPendingFor(prevUserId) : Promise.resolve(),
+        prevUserId ? clearTimetableDeviceData(prevUserId) : Promise.resolve(),
+        prevUserId ? clearRelayCoursesDeviceData(prevUserId) : Promise.resolve(),
+        prevUserId
+          ? AsyncStorage.removeItem(`meoreoseo:today-layout:${prevUserId}`)
+          : Promise.resolve(),
         cancelAllReminders(),
       ]);
     }
@@ -269,6 +289,8 @@ export default function SettingsScreen() {
         stopStudy(),
         clearStudyPendingFor(DEV_USER_ID),
         clearLocalDb(),
+        clearTimetableDeviceData(DEV_USER_ID),
+        clearRelayCoursesDeviceData(DEV_USER_ID),
         clearPersistedQueryCache(DEV_USER_ID),
         AsyncStorage.multiRemove([`meoreoseo:today-layout:${DEV_USER_ID}`]),
         cancelAllReminders(),
@@ -512,6 +534,34 @@ export default function SettingsScreen() {
                 options={THEME_OPTIONS}
                 value={mode}
                 onChange={setMode}
+                singleLine
+              />
+            </Card>
+
+            <Card>
+              <View style={styles.tabHeaderRow}>
+                <View
+                  style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+                >
+                  <Clock
+                    size={15}
+                    color={theme.textSecondary}
+                    strokeWidth={2}
+                  />
+                  <ThemedText type="default" style={styles.cardTitle}>
+                    시간 표시 형식
+                  </ThemedText>
+                </View>
+              </View>
+              <ThemedText type="small" themeColor="textSecondary">
+                {clockFormat === "12h"
+                  ? "12시간제(오전 9:00 · 오후 2:30)로 시간표, 일정, 루틴, 날씨, 위젯을 표시해요."
+                  : "24시간제(09:00 · 14:30)로 시간표, 일정, 루틴, 날씨, 위젯을 표시해요."}
+              </ThemedText>
+              <Segmented
+                options={CLOCK_FORMAT_OPTIONS}
+                value={clockFormat}
+                onChange={setClockFormat}
                 singleLine
               />
             </Card>

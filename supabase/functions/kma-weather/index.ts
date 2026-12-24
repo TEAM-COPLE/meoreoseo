@@ -90,8 +90,8 @@ function isFromOurApp(request: Request): boolean {
   }
   const legacy = Deno.env.get('SUPABASE_ANON_KEY');
   if (legacy) allowed.push(legacy);
-  // 비교할 키를 하나도 못 읽으면 막지 않는다(함수가 아예 안 되는 것보다 낫다).
-  if (allowed.length === 0) return true;
+  // 비교할 키를 하나도 못 읽으면 안전하게 거부한다(fail-closed).
+  if (allowed.length === 0) return false;
   return sent !== null && allowed.includes(sent);
 }
 
@@ -544,7 +544,7 @@ Deno.serve(async (request) => {
 
   let serviceKey = Deno.env.get('KMA_SERVICE_KEY')?.trim();
   if (!serviceKey) {
-    return json({ error: '기상청 API 키가 설정되지 않았습니다 (KMA_SERVICE_KEY)' }, 500);
+    return json({ error: '기상청 API 키가 설정되지 않았습니다' }, 500);
   }
   // 공공데이터포털의 "Encoding" 키를 넣었으면 원래 글자로 되돌린다(아래에서 다시 인코딩한다).
   if (serviceKey.includes('%')) {

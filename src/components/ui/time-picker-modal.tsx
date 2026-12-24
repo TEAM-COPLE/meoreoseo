@@ -10,7 +10,9 @@ import {
   getModalBackdropColor,
 } from '@/components/ui/glass-surface';
 import { Spacing } from '@/constants/theme';
+import { useClockFormat } from '@/hooks/use-clock-format';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
+import { formatClockTime } from '@/lib/clock-format';
 
 import { Button } from './button';
 import {
@@ -28,12 +30,14 @@ export type TimePickerResult =
   | { kind: 'cancel' };
 
 export type TimePickerOptions = {
-  /** 팝업 제목 (예: '시작 시간', '종료 시간') */
+  /** 팝업 제목 (예: '시작 시간', '종료 시간', '운동 시간') */
   title: string;
   /** 시작 시 (0 ~ 23) */
   initialHour: number;
   /** 시작 분 (0 ~ 59) */
   initialMinute: number;
+  /** 'clock'(시각, 기본값) | 'duration'(소요 시간: 시간 · 분) */
+  mode?: 'clock' | 'duration';
   /** true 면 시간 비우기 버튼을 함께 보여준다 */
   allowClear?: boolean;
   /** 비우기 버튼 글자 (기본: '비우기') */
@@ -45,6 +49,7 @@ type ActiveTimePicker = {
   title: string;
   initialHour: number;
   initialMinute: number;
+  mode: 'clock' | 'duration';
   allowClear: boolean;
   clearLabel: string;
   resolve: (result: TimePickerResult) => void;
@@ -68,12 +73,10 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-function formatKoreanAnd24(hour: number, minute: number): string {
-  const period = hour < 12 ? '오전' : '오후';
-  const h12 = hour === 0 ? 12 : hour > 12 ? hour - 12 : hour;
-  const mm = String(minute).padStart(2, '0');
-  const hh24 = String(hour).padStart(2, '0');
-  return `${period} ${h12}:${mm} (${hh24}:${mm})`;
+function formatDurationPreview(hour: number, minute: number): string {
+  if (hour === 0) return `${minute}분`;
+  if (minute === 0) return `${hour}시간`;
+  return `${hour}시간 ${minute}분`;
 }
 
 /**
@@ -94,6 +97,7 @@ export function openTimePicker(options: TimePickerOptions): Promise<TimePickerRe
       title: options.title,
       initialHour: options.initialHour,
       initialMinute: options.initialMinute,
+      mode: options.mode ?? 'clock',
       allowClear: options.allowClear ?? false,
       clearLabel: options.clearLabel ?? '비우기',
       resolve,
@@ -133,6 +137,7 @@ export function TimePickerRootHost() {
       transparent
       animationType="fade"
       statusBarTranslucent
+      supportedOrientations={['portrait', 'landscape', 'landscape-left', 'landscape-right']}
       onRequestClose={() => finishPicker({ kind: 'cancel' })}>
       <TimePickerBackdrop key={activePicker.id} picker={activePicker} />
     </Modal>
@@ -171,6 +176,7 @@ export function TimePickerOverlaySlot() {
 function TimePickerBackdrop({ picker }: { picker: ActiveTimePicker }) {
   const theme = useTheme();
   const { resolvedScheme, isGlass } = useThemeMode();
+  const { format: clockFormat } = useClockFormat();
   const insets = useSafeAreaInsets();
   const [hour, setHour] = useState(picker.initialHour);
   const [minute, setMinute] = useState(picker.initialMinute);
@@ -215,7 +221,9 @@ function TimePickerBackdrop({ picker }: { picker: ActiveTimePicker }) {
           title={picker.title}
           right={
             <ThemedText type="smallBold" themeColor="tint" style={styles.previewText}>
-              {formatKoreanAnd24(hour, minute)}
+              {picker.mode === 'duration'
+                ? formatDurationPreview(hour, minute)
+                : formatClockTime(hour, minute, clockFormat)}
             </ThemedText>
           }
           onClose={() => finishPicker({ kind: 'cancel' })}
@@ -224,6 +232,7 @@ function TimePickerBackdrop({ picker }: { picker: ActiveTimePicker }) {
         <TimeDialPicker
           hour={hour}
           minute={minute}
+          mode={picker.mode}
           onChange={(nextHour, nextMinute) => {
             setHour(nextHour);
             setMinute(nextMinute);
@@ -247,6 +256,7 @@ function TimePickerBackdrop({ picker }: { picker: ActiveTimePicker }) {
           />
           <Button
             label="적용"
+            disabled={picker.mode === 'duration' && hour === 0 && minute === 0}
             onPress={() => finishPicker({ kind: 'select', hour, minute })}
           />
         </View>

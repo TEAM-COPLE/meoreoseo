@@ -182,6 +182,26 @@ function withParam(url: string, key: string, value: string): string {
   }
 }
 
+function withParams(url: string, params: Record<string, string>): string {
+  try {
+    const parsed = new URL(url);
+    for (const [k, v] of Object.entries(params)) {
+      parsed.searchParams.set(k, v);
+    }
+    return parsed.toString();
+  } catch {
+    const qs = new URLSearchParams(params);
+    return `${FALLBACK_RETURN}?${qs}`;
+  }
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const digest = new Uint8Array(
+    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)),
+  );
+  return [...digest].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 /** 요청에 담긴 로그인 정보로 사용자 id 를 알아낸다. 아니면 null */
 async function userIdOf(request: Request): Promise<string | null> {
   const header = request.headers.get('authorization') ?? '';
@@ -1177,13 +1197,24 @@ async function markReauth(userId: string) {
 
 // ───────────────────────── 요청 처리 ─────────────────────────
 
-/** 구글 로그인을 마치고 돌아왔을 때 */
+/**
+ * 구글 로그인을 마치고 돌아왔을 때.
+ * CSRF 방어를 위해 비인증 GET 콜백에서는 토큰 교환·DB 저장을 하지 않고,
+ * state 를 원자적으로 소비한 뒤 암호화된 단기 티켓을 클라이언트(인증된 앱/브라우저)로 넘겨
+ * POST action:'finish' 에서 JWT + 클라이언트 nonce 를 검증한 뒤 연동을 마무리한다.
+ */
 async function handleCallback(url: URL): Promise<Response> {
   const state = url.searchParams.get('state') ?? '';
-  if (!/^[0-9a-f]{64}$/.test(state)) return redirect(withParam(FALLBACK_RETURN, 'google', 'error'));
+  if (!/^[0-9a-f]{64}\.[0-9a-f]{64}$/.test(state)) {
+    return redirect(withParam(FALLBACK_RETURN, 'google', 'error'));
+  }
 
-  const { data: saved } = await db.from('google_oauth_states').select('*').eq('state', state).maybeSingle();
-  await db.from('google_oauth_states').delete().eq('state', state);
+  const { data: saved } = await db
+    .from('google_oauth_states')
+    .delete()
+    .eq('state', state)
+    .select('*')
+    .maybeSingle();
   if (!saved) return redirect(withParam(FALLBACK_RETURN, 'google', 'error'));
   const returnTo = isAllowedReturn(saved.return_to) ? saved.return_to : FALLBACK_RETURN;
   if (Date.now() - new Date(saved.created_at).getTime() > 10 * 60_000) {
@@ -1193,38 +1224,80 @@ async function handleCallback(url: URL): Promise<Response> {
 
   const code = url.searchParams.get('code');
   if (!code) return redirect(withParam(returnTo, 'google', 'error'));
+
+  const [, nonceHash] = state.split('.');
+  const ticket = await encrypt(
+    JSON.stringify({
+      code,
+      userId: saved.user_id,
+      nonceHash,
+      exp: Date.now() + 5 * 60_000,
+    }),
+  );
+  return redirect(withParams(returnTo, { google: 'finish', google_ticket: ticket }));
+}
+
+async function finishOAuth(
+  userId: string,
+  ticket: string,
+  nonce: string,
+): Promise<{ result: 'connected' | 'scope' | 'expired' | 'error' }> {
+  const raw = await decrypt(ticket);
+  if (!raw) return { result: 'error' };
+  let parsed: { code?: unknown; userId?: unknown; nonceHash?: unknown; exp?: unknown };
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { result: 'error' };
+  }
+  if (
+    typeof parsed.code !== 'string' ||
+    typeof parsed.userId !== 'string' ||
+    typeof parsed.nonceHash !== 'string' ||
+    typeof parsed.exp !== 'number'
+  ) {
+    return { result: 'error' };
+  }
+  if (Date.now() > parsed.exp) return { result: 'expired' };
+  if (parsed.userId !== userId) return { result: 'error' };
+  const expectedHash = await sha256Hex(nonce);
+  if (!safeEqual(expectedHash, parsed.nonceHash)) return { result: 'error' };
+
   const { ok, data } = await tokenRequest({
     grant_type: 'authorization_code',
-    code,
+    code: parsed.code,
     redirect_uri: REDIRECT_URI,
   });
   if (!ok || typeof data.access_token !== 'string') {
     console.error('code exchange failed', String(data.error ?? ''));
-    return redirect(withParam(returnTo, 'google', 'error'));
+    return { result: 'error' };
   }
   const granted = String(data.scope ?? '').split(' ').filter(Boolean);
-  if (!granted.includes(CALENDAR_SCOPE)) return redirect(withParam(returnTo, 'google', 'scope'));
+  if (!granted.includes(CALENDAR_SCOPE)) return { result: 'scope' };
 
   let email: string | null = null;
   if (typeof data.id_token === 'string') {
     try {
       const payload = data.id_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-      const claims = JSON.parse(new TextDecoder().decode(fromBase64(payload.padEnd(Math.ceil(payload.length / 4) * 4, '='))));
+      const claims = JSON.parse(
+        new TextDecoder().decode(
+          fromBase64(payload.padEnd(Math.ceil(payload.length / 4) * 4, '=')),
+        ),
+      );
       if (typeof claims.email === 'string') email = claims.email;
     } catch {
       // 이메일은 보여주기용이라 없어도 된다.
     }
   }
 
-  const userId = saved.user_id as string;
   const previous = await loadConnection(userId);
-  const sameAccount = previous !== null && previous.google_email === email;
+  const sameAccount = previous !== null && email !== null && previous.google_email === email;
   if (previous && !sameAccount) await resetAll(userId, previous.calendar_id);
 
   let refreshSealed: string | null = null;
   if (typeof data.refresh_token === 'string') refreshSealed = await encrypt(data.refresh_token);
-  else if (previous) refreshSealed = previous.refresh_token;
-  if (!refreshSealed) return redirect(withParam(returnTo, 'google', 'error'));
+  else if (sameAccount && previous) refreshSealed = previous.refresh_token;
+  if (!refreshSealed) return { result: 'error' };
 
   const expiresIn = typeof data.expires_in === 'number' ? data.expires_in : 3600;
   const { error } = await db.from('google_calendar_connections').upsert({
@@ -1243,13 +1316,13 @@ async function handleCallback(url: URL): Promise<Response> {
   });
   if (error) {
     console.error('save connection failed', error.message);
-    return redirect(withParam(returnTo, 'google', 'error'));
+    return { result: 'error' };
   }
 
   // 첫 동기화는 화면을 기다리게 하지 않고 뒤에서 돌린다.
   const first = syncUser(userId);
   if (typeof EdgeRuntime !== 'undefined') EdgeRuntime.waitUntil(first);
-  return redirect(withParam(returnTo, 'google', 'connected'));
+  return { result: 'connected' };
 }
 
 async function handleAction(request: Request): Promise<Response> {
@@ -1309,7 +1382,10 @@ async function handleAction(request: Request): Promise<Response> {
 
   if (action === 'start') {
     if (!isAllowedReturn(body.returnTo)) return fail('bad_return', '돌아갈 주소가 올바르지 않습니다.');
-    const state = randomHex(32);
+    const stateId = randomHex(32);
+    const nonce = randomHex(32);
+    const nonceHash = await sha256Hex(nonce);
+    const state = `${stateId}.${nonceHash}`;
     await db
       .from('google_oauth_states')
       .delete()
@@ -1326,7 +1402,17 @@ async function handleAction(request: Request): Promise<Response> {
       include_granted_scopes: 'true',
       state,
     });
-    return json({ url: `https://accounts.google.com/o/oauth2/v2/auth?${params}` });
+    return json({ url: `https://accounts.google.com/o/oauth2/v2/auth?${params}`, nonce });
+  }
+
+  if (action === 'finish') {
+    const ticket = typeof body.ticket === 'string' ? body.ticket : '';
+    const nonce = typeof body.nonce === 'string' ? body.nonce : '';
+    if (!ticket || !/^[0-9a-f]{64}$/.test(nonce)) {
+      return json({ result: 'error' }, 400);
+    }
+    const outcome = await finishOAuth(userId, ticket, nonce);
+    return json(outcome);
   }
 
   if (action === 'sync') {

@@ -1,5 +1,6 @@
 import { requireOptionalNativeModule } from 'expo';
 import type * as NotificationsModule from 'expo-notifications';
+import { Platform } from 'react-native';
 
 import type { Reminder } from './reminders';
 
@@ -146,27 +147,41 @@ export function replaceReminders(reminders: Reminder[]): Promise<number> {
     await ensureReminderChannel();
     await mod.cancelAllScheduledNotificationsAsync();
 
-    for (let i = 0; i < reminders.length; i += SCHEDULE_CONCURRENCY) {
-      const batch = reminders.slice(i, i + SCHEDULE_CONCURRENCY);
+    // iOS 는 앱당 로컬 예약 알림 64개 제한이 있어 여유분(4개)을 남기고 가장 빠른 60개만 예약한다.
+    const maxAllowed = Platform.OS === 'ios' ? 60 : 240;
+    const minTriggerMs = Date.now() + 1000;
+    const eligible = reminders
+      .filter((r) => r.at.getTime() > minTriggerMs)
+      .slice(0, maxAllowed);
+
+    let scheduled = 0;
+    for (let i = 0; i < eligible.length; i += SCHEDULE_CONCURRENCY) {
+      const batch = eligible.slice(i, i + SCHEDULE_CONCURRENCY);
       await Promise.all(
-        batch.map((reminder) =>
-          mod.scheduleNotificationAsync({
-            content: {
-              title: reminder.title,
-              body: reminder.body,
-              // 누르면 열 화면. onReminderOpened 가 꺼내 쓴다.
-              data: reminder.url ? { url: reminder.url } : {},
-            },
-            trigger: {
-              type: mod.SchedulableTriggerInputTypes.DATE,
-              date: reminder.at,
-              channelId: CHANNEL_ID,
-            },
-          }),
-        ),
+        batch.map(async (reminder) => {
+          if (reminder.at.getTime() <= Date.now() + 500) return;
+          try {
+            await mod.scheduleNotificationAsync({
+              content: {
+                title: reminder.title,
+                body: reminder.body,
+                // 누르면 열 화면. onReminderOpened 가 꺼내 쓴다.
+                data: reminder.url ? { url: reminder.url } : {},
+              },
+              trigger: {
+                type: mod.SchedulableTriggerInputTypes.DATE,
+                date: reminder.at,
+                channelId: CHANNEL_ID,
+              },
+            });
+            scheduled += 1;
+          } catch {
+            // 개별 알림 1건 실패(예: 직전 과거 시각)가 나머지 배치 전체를 중단시키지 않게 격리한다.
+          }
+        }),
       );
     }
-    return reminders.length;
+    return scheduled;
   });
 }
 

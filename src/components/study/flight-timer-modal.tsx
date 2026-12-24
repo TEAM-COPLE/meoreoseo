@@ -82,6 +82,23 @@ type Props = {
  * - 실시간 ATC 항공 관제 교신 시뮬레이션 보이기/숨기기 토글
  * - 지도는 카드 블럭에 여백 없이 밀착되며 확대/축소/회전 가능
  */
+/** 모달을 닫았다 다시 열어도 진행 중인 비행의 노선·좌석·모드·도착 기록 중복 방지가 유지되도록 모듈 범위에서 보관한다. */
+const persistedFlightSession: {
+  startedAt: number | null;
+  routeId: string;
+  flightMode: 'with-taxi' | 'immediate';
+  selectedSeat: string;
+  recordedArrivalKey: string | null;
+  dismissedArrivalKey: string | null;
+} = {
+  startedAt: null,
+  routeId: 'cju',
+  flightMode: 'with-taxi',
+  selectedSeat: '7A',
+  recordedArrivalKey: null,
+  dismissedArrivalKey: null,
+};
+
 export function FlightTimerModal({
   visible,
   running,
@@ -99,7 +116,7 @@ export function FlightTimerModal({
   const { width, height } = useWindowDimensions();
   const globeRef = useRef<FlightGlobeHandle>(null);
 
-  const [routeId, setRouteId] = useState<string>('cju');
+  const [routeId, setRouteIdState] = useState<string>(() => persistedFlightSession.routeId);
   const [routePickerOpen, setRoutePickerOpen] = useState(false);
   const [mapInteracting, setMapInteracting] = useState(false);
   const [mapStyle, setMapStyle] = useFlightMapStyle();
@@ -109,15 +126,49 @@ export function FlightTimerModal({
   const lockNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { passport, recordFlight } = useFlightPassport();
   const [passportOpen, setPassportOpen] = useState(false);
-  const recordedArrivalKeyRef = useRef<string | null>(null);
+  const recordedArrivalKeyRef = useRef<string | null>(persistedFlightSession.recordedArrivalKey);
   const [showAtc, setShowAtc] = useState(true);
   const [audioPanelOpen, setAudioPanelOpen] = useState(false);
   const { settings: audioSettings, updateSettings: updateAudioSettings } = useFlightAudioSettings();
-  const [flightMode, setFlightMode] = useState<'with-taxi' | 'immediate'>('with-taxi');
-  const [selectedSeat, setSelectedSeat] = useState<string>('7A');
+  const [flightMode, setFlightModeState] = useState<'with-taxi' | 'immediate'>(
+    () => persistedFlightSession.flightMode,
+  );
+  const [selectedSeat, setSelectedSeatState] = useState<string>(
+    () => persistedFlightSession.selectedSeat,
+  );
   const [seatPickerOpen, setSeatPickerOpen] = useState(false);
   const [tearingMode, setTearingMode] = useState<'with-taxi' | 'immediate' | null>(null);
-  const [dismissedArrivalKey, setDismissedArrivalKey] = useState<string | null>(null);
+  const [dismissedArrivalKey, setDismissedArrivalKeyState] = useState<string | null>(
+    () => persistedFlightSession.dismissedArrivalKey,
+  );
+
+  const setRouteId = (next: string) => {
+    persistedFlightSession.routeId = next;
+    setRouteIdState(next);
+  };
+  const setFlightMode = (next: 'with-taxi' | 'immediate') => {
+    persistedFlightSession.flightMode = next;
+    setFlightModeState(next);
+  };
+  const setSelectedSeat = (next: string) => {
+    persistedFlightSession.selectedSeat = next;
+    setSelectedSeatState(next);
+  };
+  const setDismissedArrivalKey = (next: string | null) => {
+    persistedFlightSession.dismissedArrivalKey = next;
+    setDismissedArrivalKeyState(next);
+  };
+
+  useEffect(() => {
+    if (running && startedAt !== null) {
+      persistedFlightSession.startedAt = startedAt;
+    } else if (!running && persistedFlightSession.startedAt !== null) {
+      persistedFlightSession.startedAt = null;
+      persistedFlightSession.recordedArrivalKey = null;
+      persistedFlightSession.dismissedArrivalKey = null;
+      recordedArrivalKeyRef.current = null;
+    }
+  }, [running, startedAt]);
 
   const isLandscape = width >= 900 || width > height;
 
@@ -147,6 +198,7 @@ export function FlightTimerModal({
     if (!arrived) return;
     if (recordedArrivalKeyRef.current === arrivalKey) return;
     recordedArrivalKeyRef.current = arrivalKey;
+    persistedFlightSession.recordedArrivalKey = arrivalKey;
     vibrateTimer('complete');
     recordFlight(route, targetSeconds);
   }, [arrived, arrivalKey, recordFlight, route, targetSeconds]);

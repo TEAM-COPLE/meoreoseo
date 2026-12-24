@@ -1,6 +1,7 @@
 import { Platform, Share } from 'react-native';
 
 import { isDevMode, requireUserId } from '@/lib/auth';
+import { todayISO } from '@/lib/dates';
 import {
   localGetBodyProfile,
   localListGradeCourses,
@@ -77,6 +78,19 @@ async function fetchAllData() {
     supabase.from('body_profiles').select('*').eq('user_id', uid).maybeSingle(),
   ]);
 
+  const firstError =
+    gradesRes.error ??
+    todosRes.error ??
+    notesRes.error ??
+    habitsRes.error ??
+    routinesRes.error ??
+    studyRes.error ??
+    workoutsRes.error ??
+    bodyRes.error;
+  if (firstError) {
+    throw new Error(firstError.message || '백업 데이터를 불러오지 못했습니다.');
+  }
+
   return {
     grades: gradesRes.data ?? [],
     todos: todosRes.data ?? [],
@@ -92,7 +106,7 @@ async function fetchAllData() {
 /** 전체 데이터를 JSON 백업 파일로 내보낸다. */
 export async function exportAllDataAsJson() {
   const data = await fetchAllData();
-  const stamp = new Date().toISOString().slice(0, 10);
+  const stamp = todayISO();
   const payload = JSON.stringify(
     {
       exportedAt: new Date().toISOString(),

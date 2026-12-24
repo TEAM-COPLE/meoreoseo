@@ -7,6 +7,11 @@
     "development": {
       "developmentClient": true,
       "distribution": "internal",
+      "env": {
+        "APP_VARIANT": "debug",
+        "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a",
+        "ORG_GRADLE_PROJECT_org.gradle.caching": "true"
+      },
       "android": {
         "buildType": "apk"
       }
@@ -15,17 +20,29 @@
       "channel": "preview",
       "environment": "preview",
       "distribution": "internal",
+      "env": {
+        "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a",
+        "ORG_GRADLE_PROJECT_org.gradle.caching": "true"
+      },
       "android": {
         "buildType": "apk"
       }
     },
     "production": {
       "channel": "production",
-      "environment": "production"
+      "environment": "production",
+      "env": {
+        "ORG_GRADLE_PROJECT_reactNativeArchitectures": "armeabi-v7a,arm64-v8a",
+        "ORG_GRADLE_PROJECT_org.gradle.caching": "true"
+      }
     },
     "production-apk": {
       "channel": "production",
       "environment": "production",
+      "env": {
+        "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a",
+        "ORG_GRADLE_PROJECT_org.gradle.caching": "true"
+      },
       "android": {
         "buildType": "apk"
       }

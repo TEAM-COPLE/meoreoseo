@@ -43,6 +43,17 @@ function WeeklyTimetableWidgetLayout(
       ? props.themeLight
       : props.themeDark) ?? fallback;
 
+  const isLightPalette = c.text === '#09090B';
+  const ongoingBg = isLightPalette ? '#09090B' : '#FFFFFF';
+  const ongoingText = isLightPalette ? '#FFFFFF' : '#09090B';
+  const ongoingSubText = isLightPalette ? '#D4D4D8' : '#3F3F46';
+  const ongoingBadgeBg = isLightPalette ? '#FFFFFF' : '#09090B';
+  const ongoingBadgeText = isLightPalette ? '#09090B' : '#FFFFFF';
+
+  const nowDate = environment?.date ? new Date(environment.date) : new Date();
+  const liveDate = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
+  const liveMin = nowDate.getHours() * 60 + nowDate.getMinutes();
+
   const isLarge = environment.widgetFamily === 'systemLarge';
   const maxRows = isLarge ? 6 : 3;
 
@@ -56,12 +67,22 @@ function WeeklyTimetableWidgetLayout(
     timeLabel: string;
     room: string;
     color: string;
+    ongoing: boolean;
   }[] = [];
 
   for (let i = 0; i < activeDays.length; i += 1) {
     const dayEntry = activeDays[i];
     for (let j = 0; j < dayEntry.items.length; j += 1) {
       const item = dayEntry.items[j];
+      const hasRange = item.startMin >= 0 && item.endMin > item.startMin;
+      const ongoing =
+        dayEntry.isToday &&
+        (hasRange
+          ? Boolean(props.todayDate) &&
+            props.todayDate === liveDate &&
+            liveMin >= item.startMin &&
+            liveMin < item.endMin
+          : Boolean(item.isOngoing));
       flatRows.push({
         key: `${dayEntry.day}-${item.id}`,
         dayLabel: dayEntry.dayLabel,
@@ -70,6 +91,7 @@ function WeeklyTimetableWidgetLayout(
         timeLabel: item.timeLabel || `${item.startLabel} – ${item.endLabel}`,
         room: item.room,
         color: item.color,
+        ongoing,
       });
     }
   }
@@ -143,62 +165,94 @@ function WeeklyTimetableWidgetLayout(
         </VStack>
       ) : (
         <VStack alignment="leading" spacing={5}>
-          {visibleRows.map((row) => (
-            <HStack
-              key={row.key}
-              spacing={7}
-              modifiers={[
-                padding({ horizontal: 9, vertical: 6 }),
-                frame({ maxWidth: Infinity, alignment: 'leading' }),
-                background(c.surface),
-                cornerRadius(9),
-              ]}>
-              <Text
+          {visibleRows.map((row) => {
+            const cardBg = row.ongoing ? ongoingBg : c.surface;
+            const titleColor = row.ongoing ? ongoingText : c.text;
+            const subColor = row.ongoing ? ongoingSubText : c.textSecondary;
+            const timeColor = row.ongoing ? ongoingText : c.tint;
+            const dayBg = row.ongoing ? ongoingBadgeBg : row.isToday ? c.tint : c.tintSoft;
+            const dayColor = row.ongoing ? ongoingBadgeText : row.isToday ? c.onTint : c.tint;
+
+            return (
+              <HStack
+                key={row.key}
+                spacing={7}
                 modifiers={[
-                  font({ size: 10, weight: 'bold' }),
-                  foregroundStyle(row.isToday ? c.onTint : c.tint),
-                  padding({ horizontal: 6, vertical: 3 }),
-                  background(row.isToday ? c.tint : c.tintSoft),
-                  cornerRadius(6),
+                  padding({ horizontal: 9, vertical: 6 }),
+                  frame({ maxWidth: Infinity, alignment: 'leading' }),
+                  background(cardBg),
+                  cornerRadius(9),
                 ]}>
-                {row.dayLabel}
-              </Text>
-              <Text modifiers={[font({ size: 9, weight: 'bold' }), foregroundStyle(row.color)]}>
-                ●
-              </Text>
-              <VStack alignment="leading" spacing={1}>
-                <HStack spacing={6}>
-                  <Text
-                    modifiers={[
-                      font({ size: 12, weight: 'semibold' }),
-                      foregroundStyle(c.text),
-                      lineLimit(1),
-                    ]}>
-                    {row.name}
-                  </Text>
-                  <Spacer />
-                  {row.room ? (
-                    <Text
-                      modifiers={[
-                        font({ size: 10 }),
-                        foregroundStyle(c.textSecondary),
-                        lineLimit(1),
-                      ]}>
-                      {row.room}
-                    </Text>
-                  ) : null}
-                </HStack>
                 <Text
                   modifiers={[
-                    font({ size: 10, weight: 'semibold' }),
-                    foregroundStyle(c.tint),
-                    lineLimit(1),
+                    font({ size: 10, weight: 'bold' }),
+                    foregroundStyle(dayColor),
+                    padding({ horizontal: 6, vertical: 3 }),
+                    background(dayBg),
+                    cornerRadius(6),
                   ]}>
-                  {row.timeLabel}
+                  {row.dayLabel}
                 </Text>
-              </VStack>
-            </HStack>
-          ))}
+                <Text modifiers={[font({ size: 9, weight: 'bold' }), foregroundStyle(row.color)]}>
+                  ●
+                </Text>
+                <VStack alignment="leading" spacing={1}>
+                  <HStack spacing={6}>
+                    <Text
+                      modifiers={[
+                        font({ size: 12, weight: row.ongoing ? 'bold' : 'semibold' }),
+                        foregroundStyle(titleColor),
+                        lineLimit(1),
+                      ]}>
+                      {row.name}
+                    </Text>
+                    <Spacer />
+                    {row.ongoing ? (
+                      <Text
+                        modifiers={[
+                          font({ size: 9, weight: 'bold' }),
+                          foregroundStyle(ongoingBadgeText),
+                          padding({ horizontal: 6, vertical: 1 }),
+                          background(ongoingBadgeBg),
+                          cornerRadius(99),
+                        ]}>
+                        진행 중
+                      </Text>
+                    ) : row.room ? (
+                      <Text
+                        modifiers={[
+                          font({ size: 10 }),
+                          foregroundStyle(subColor),
+                          lineLimit(1),
+                        ]}>
+                        {row.room}
+                      </Text>
+                    ) : null}
+                  </HStack>
+                  <HStack spacing={5}>
+                    <Text
+                      modifiers={[
+                        font({ size: 10, weight: 'semibold' }),
+                        foregroundStyle(timeColor),
+                        lineLimit(1),
+                      ]}>
+                      {row.timeLabel}
+                    </Text>
+                    {row.ongoing && row.room ? (
+                      <Text
+                        modifiers={[
+                          font({ size: 10 }),
+                          foregroundStyle(subColor),
+                          lineLimit(1),
+                        ]}>
+                        {`· ${row.room}`}
+                      </Text>
+                    ) : null}
+                  </HStack>
+                </VStack>
+              </HStack>
+            );
+          })}
         </VStack>
       )}
     </VStack>

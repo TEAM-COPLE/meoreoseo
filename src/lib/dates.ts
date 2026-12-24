@@ -47,12 +47,6 @@ export function addDays(iso: string, amount: number): string {
   return toISODate(date);
 }
 
-/** 오늘을 마지막으로 하는 최근 n일. 오래된 날짜가 먼저 온다. */
-export function lastDays(count: number): string[] {
-  const today = todayISO();
-  return Array.from({ length: count }, (_, i) => addDays(today, i - (count - 1)));
-}
-
 /** 예: '11월 15일 (일)' */
 export function formatDate(iso: string): string {
   const date = parseISODate(iso);

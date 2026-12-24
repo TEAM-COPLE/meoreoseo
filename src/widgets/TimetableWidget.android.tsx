@@ -37,6 +37,18 @@ function TimetableWidgetLayout(props: TimetableWidgetProps, environment: WidgetE
       ? props.themeLight
       : props.themeDark) ?? fallback;
 
+  // 다크모드(글자가 밝은 색): 하얀색 배경 + 검정 텍스트 / 라이트모드(글자가 어두운 색): 검정 배경 + 하얀색 텍스트
+  const isLightPalette = c.text === '#09090B';
+  const ongoingBg = isLightPalette ? '#09090B' : '#FFFFFF';
+  const ongoingText = isLightPalette ? '#FFFFFF' : '#09090B';
+  const ongoingSubText = isLightPalette ? '#D4D4D8' : '#3F3F46';
+  const ongoingBadgeBg = isLightPalette ? '#FFFFFF' : '#09090B';
+  const ongoingBadgeText = isLightPalette ? '#09090B' : '#FFFFFF';
+
+  const nowDate = environment?.date ? new Date(environment.date) : new Date();
+  const liveDate = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
+  const liveMin = nowDate.getHours() * 60 + nowDate.getMinutes();
+
   return (
     <Column modifiers={[fillMaxSize(), background(c.bg), cornerRadius(20), paddingAll(12)]}>
       <Box modifiers={[fillMaxWidth()]}>
@@ -91,50 +103,99 @@ function TimetableWidgetLayout(props: TimetableWidgetProps, environment: WidgetE
         </Button>
       ) : (
         <LazyColumn modifiers={[fillMaxSize()]}>
-          {props.items.map((item, idx) => (
-            <Column key={item.id} modifiers={[fillMaxWidth(), padding(0, idx > 0 ? 5 : 0, 0, 0)]}>
-              <Button
-                {...({ target: 'open:/study?section=timetable' } as object)}
-                colors={{ containerColor: c.surface, contentColor: c.text }}
-                contentPadding={{ start: 10, top: 7, end: 10, bottom: 7 }}
-                modifiers={[fillMaxWidth(), cornerRadius(10)]}>
-                <Row verticalAlignment="center" modifiers={[fillMaxWidth()]}>
-                  <Box modifiers={[size(4, 30), background(item.color), cornerRadius(99)]} />
-                  <Spacer modifiers={[width(8)]} />
-                  <Column modifiers={[fillMaxWidth()]}>
-                    <Box modifiers={[fillMaxWidth()]}>
-                      <Box
-                        contentAlignment="centerStart"
-                        modifiers={[fillMaxWidth(), padding(0, 0, item.room ? 74 : 0, 0)]}>
-                        <Text
-                          color={c.text}
-                          maxLines={1}
-                          overflow="ellipsis"
-                          style={{ fontSize: 12, fontWeight: '700' }}>
-                          {item.name}
-                        </Text>
-                      </Box>
-                      {item.room ? (
-                        <Box contentAlignment="centerEnd" modifiers={[fillMaxWidth()]}>
+          {props.items.map((item, idx) => {
+            const hasRange = item.startMin >= 0 && item.endMin > item.startMin;
+            const ongoing = hasRange
+              ? Boolean(props.todayDate) &&
+                props.todayDate === liveDate &&
+                liveMin >= item.startMin &&
+                liveMin < item.endMin
+              : Boolean(item.isOngoing);
+            const cardBg = ongoing ? ongoingBg : c.surface;
+            const titleColor = ongoing ? ongoingText : c.text;
+            const subColor = ongoing ? ongoingSubText : c.textSecondary;
+            const timeColor = ongoing ? ongoingText : c.tint;
+
+            return (
+              <Column key={item.id} modifiers={[fillMaxWidth(), padding(0, idx > 0 ? 5 : 0, 0, 0)]}>
+                <Button
+                  {...({ target: 'open:/study?section=timetable' } as object)}
+                  colors={{ containerColor: cardBg, contentColor: titleColor }}
+                  contentPadding={{ start: 10, top: 7, end: 10, bottom: 7 }}
+                  modifiers={[fillMaxWidth(), cornerRadius(10)]}>
+                  <Row verticalAlignment="center" modifiers={[fillMaxWidth()]}>
+                    <Box modifiers={[size(4, 30), background(item.color), cornerRadius(99)]} />
+                    <Spacer modifiers={[width(8)]} />
+                    <Column modifiers={[fillMaxWidth()]}>
+                      <Box modifiers={[fillMaxWidth()]}>
+                        <Box
+                          contentAlignment="centerStart"
+                          modifiers={[
+                            fillMaxWidth(),
+                            padding(0, 0, ongoing ? 54 : item.room ? 74 : 0, 0),
+                          ]}>
                           <Text
-                            color={c.textSecondary}
+                            color={titleColor}
                             maxLines={1}
                             overflow="ellipsis"
-                            style={{ fontSize: 10, fontWeight: '500' }}>
-                            {item.room}
+                            style={{ fontSize: 12, fontWeight: '700' }}>
+                            {item.name}
                           </Text>
                         </Box>
-                      ) : null}
-                    </Box>
-                    <Spacer modifiers={[height(2)]} />
-                    <Text color={c.tint} maxLines={1} style={{ fontSize: 11, fontWeight: '600' }}>
-                      {item.timeLabel || `${item.startLabel} – ${item.endLabel}`}
-                    </Text>
-                  </Column>
-                </Row>
-              </Button>
-            </Column>
-          ))}
+                        {ongoing ? (
+                          <Box contentAlignment="centerEnd" modifiers={[fillMaxWidth()]}>
+                            <Box
+                              modifiers={[
+                                background(ongoingBadgeBg),
+                                cornerRadius(99),
+                                padding(6, 1, 6, 1),
+                              ]}>
+                              <Text
+                                color={ongoingBadgeText}
+                                style={{ fontSize: 9, fontWeight: '700' }}>
+                                진행 중
+                              </Text>
+                            </Box>
+                          </Box>
+                        ) : item.room ? (
+                          <Box contentAlignment="centerEnd" modifiers={[fillMaxWidth()]}>
+                            <Text
+                              color={subColor}
+                              maxLines={1}
+                              overflow="ellipsis"
+                              style={{ fontSize: 10, fontWeight: '500' }}>
+                              {item.room}
+                            </Text>
+                          </Box>
+                        ) : null}
+                      </Box>
+                      <Spacer modifiers={[height(2)]} />
+                      <Row verticalAlignment="center" modifiers={[fillMaxWidth()]}>
+                        <Text
+                          color={timeColor}
+                          maxLines={1}
+                          style={{ fontSize: 11, fontWeight: '600' }}>
+                          {item.timeLabel || `${item.startLabel} – ${item.endLabel}`}
+                        </Text>
+                        {ongoing && item.room ? (
+                          <Row verticalAlignment="center">
+                            <Spacer modifiers={[width(5)]} />
+                            <Text
+                              color={subColor}
+                              maxLines={1}
+                              overflow="ellipsis"
+                              style={{ fontSize: 10, fontWeight: '500' }}>
+                              {`· ${item.room}`}
+                            </Text>
+                          </Row>
+                        ) : null}
+                      </Row>
+                    </Column>
+                  </Row>
+                </Button>
+              </Column>
+            );
+          })}
         </LazyColumn>
       )}
     </Column>

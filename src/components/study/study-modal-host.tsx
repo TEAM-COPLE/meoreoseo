@@ -85,8 +85,12 @@ function StudyModalHostContent({
   const activeSubject = useMemo(() => {
     const subjectList = subjects.data ?? [];
     const id = isOwnModeRunning ? running.subjectId : preferredSubjectId;
-    if (!id) return null;
-    return subjectList.find((s) => s.id === id) ?? null;
+    if (id) {
+      const matched = subjectList.find((s) => s.id === id);
+      if (matched) return matched;
+    }
+    // 위젯 빠른 실행(?launch=flight|space)처럼 과목이 미지정일 때는 첫 번째 과목을 자동 선택한다.
+    return !isOwnModeRunning ? (subjectList[0] ?? null) : null;
   }, [isOwnModeRunning, running, preferredSubjectId, subjects.data]);
 
   const subjectColor = activeSubject ? tagColorValue(activeSubject.color, scheme) : theme.tint;
@@ -146,7 +150,7 @@ function StudyModalHostContent({
       elapsedSeconds={elapsedSeconds}
       subjectName={isOwnModeRunning ? running.subjectName : (activeSubject?.name ?? null)}
       subjectColor={subjectColor}
-      busy={busy || isOtherModeRunning}
+      busy={busy || isOtherModeRunning || needsSubject}
       onStart={handleStart}
       onStop={handleStop}
       onClose={onClose}

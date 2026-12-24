@@ -29,6 +29,7 @@ import {
 import { WeatherCityPicker } from '@/components/weather-city-picker';
 import { WeatherIcon } from '@/components/weather-icon';
 import { Radius, Spacing } from '@/constants/theme';
+import { useClockFormat } from '@/hooks/use-clock-format';
 import { useEvents } from '@/hooks/use-events';
 import { useResponsive } from '@/hooks/use-responsive';
 import { useRoutineLogs, useRoutines } from '@/hooks/use-routines';
@@ -41,6 +42,7 @@ import {
   useWeather,
   useWeatherCity,
 } from '@/hooks/use-weather';
+import { formatClockHour } from '@/lib/clock-format';
 import { formatDate, parseISODate, yearMonthOf } from '@/lib/dates';
 import { todoStartOf } from '@/lib/repeat';
 import { routinesForDate } from '@/lib/routines';
@@ -371,6 +373,7 @@ function WeatherDetailModal({
 }) {
   const theme = useTheme();
   const { resolvedScheme } = useThemeMode();
+  const { format: clockFormat } = useClockFormat();
   const city = useWeatherCity();
   const weather = useWeather(city.data);
   const saveCity = useSaveWeatherCity();
@@ -709,9 +712,8 @@ function WeatherDetailModal({
                             idx > 0 ? now.hourly[idx - 1].date : now.days[0]?.date;
                           const isNextDayStart =
                             slot.hour === 0 || (prevDate && slot.date !== prevDate);
-                          const timeText = isNextDayStart
-                            ? `내일 ${slot.hour}시`
-                            : `${slot.hour}시`;
+                          const hourText = formatClockHour(slot.hour, clockFormat);
+                          const timeText = isNextDayStart ? `내일 ${hourText}` : hourText;
                           const rainVal = slot.rainChance ?? 0;
                           const highRain = rainVal >= 30;
                           return (
@@ -1105,7 +1107,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   hourCol: {
-    minWidth: 50,
+    minWidth: 58,
     alignItems: 'center',
     gap: 4,
   },

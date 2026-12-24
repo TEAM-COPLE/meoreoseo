@@ -5,33 +5,47 @@ node_modules/
 
 # Expo
 .expo/
+.expo-shared/
 dist/
 web-build/
 expo-env.d.ts
 
-# Native
+# Native & signing
 .kotlin/
 *.orig.*
 *.jks
 *.p8
 *.p12
 *.key
+*.keystore
 *.mobileprovision
+credentials.json
+local.properties
+google-services.json
+GoogleService-Info.plist
 
-# Metro
+# Metro / ESLint / TypeScript caches
 .metro-health-check*
+.eslintcache
+*.tsbuildinfo
 
-# debug
+# debug & logs
 npm-debug.*
 yarn-debug.*
 yarn-error.*
 pnpm-debug.*
 *.log
+*.hprof
 
-# OS
+# OS & editors
 .DS_Store
 Thumbs.db
+ehthumbs.db
 desktop.ini
+.idea/
+*.swp
+*.swo
+*~
 
 # certs & keys
 *.pem
@@ -41,11 +55,10 @@ desktop.ini
 .env.*
 !.env.example
 
-# Android / iOS build artifacts & signing
+# Android / iOS build artifacts
 *.apk
 *.aab
 *.ipa
-*.keystore
 build-*.tar.gz
 eas-build.json
 
@@ -56,23 +69,25 @@ supabase/.branches/
 # Vercel
 .vercel
 
-# Claude Code local settings
+# AI / IDE local overrides (shared settings remain tracked)
 .claude/settings.local.json
+.vscode/*.local.json
 
 # testing
 coverage/
 
-# typescript
-*.tsbuildinfo
-
-# generated native folders
+# generated native folders (CNG)
 /ios
 /android
 
-# Local Expo / CMake / Gradle build artifacts
+# Local Expo / CMake / Gradle / ccache artifacts
 .gradle/
 .cxx/
+.ccache/
 modules/*/android/build/
+modules/*/android/.gradle/
+modules/*/android/.cxx/
+modules/*/ios/build/
 *.tmp
 
 # Local build scripts & one-off tools

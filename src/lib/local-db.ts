@@ -7,7 +7,7 @@ export const DEV_USER_ID = 'dev-local-user';
 
 const DB_PREFIX = 'meoreoseo:local-db:';
 
-type TableName =
+export type LocalTableName =
   | 'todos'
   | 'events'
   | 'habits'
@@ -24,6 +24,8 @@ type TableName =
   | 'study_sessions'
   | 'workouts'
   | 'body_profiles';
+
+type TableName = LocalTableName;
 
 const ALL_TABLES: readonly TableName[] = [
   'todos',
@@ -106,16 +108,23 @@ function generateId(): string {
   });
 }
 
-export async function clearLocalDb(): Promise<void> {
-  weatherCityCache = null;
+export async function clearLocalTables(tables: readonly LocalTableName[]): Promise<void> {
+  if (tables.length === 0) return;
+  if (tables.includes('weather_city')) {
+    weatherCityCache = null;
+  }
   await Promise.all(
-    ALL_TABLES.map((table) =>
+    tables.map((table) =>
       withTableLock(table, async () => {
         tableCache.delete(table);
         await AsyncStorage.removeItem(`${DB_PREFIX}${table}`);
       }),
     ),
   );
+}
+
+export async function clearLocalDb(): Promise<void> {
+  await clearLocalTables(ALL_TABLES);
 }
 
 export type LocalDbSnapshot = {

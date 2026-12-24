@@ -24,9 +24,9 @@ export const supabase = createClient<Database>(
       flowType: 'pkce',
       autoRefreshToken: hasSupabaseConfig,
       persistSession: hasSupabaseConfig,
-      // 웹에서는 구글·카카오 로그인 후 돌아온 주소에 담긴 토큰을 자동으로 읽는다.
-      // 휴대폰에서는 src/lib/social-auth.ts 가 직접 처리한다.
-      detectSessionInUrl: Platform.OS === 'web' && hasSupabaseConfig,
+      // 웹·휴대폰 모두 /auth-callback → src/lib/social-auth.ts 에서만 로그인 결과를 검증·처리한다.
+      // (detectSessionInUrl: true 는 임의 경로에서 #access_token 을 자동 수락해 Login CSRF·PKCE 이중 교환 위험이 있다.)
+      detectSessionInUrl: false,
     },
   },
 );

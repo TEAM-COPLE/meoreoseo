@@ -43,7 +43,3 @@ export function setSwipeLocked(locked: boolean) {
 export function useIsSwipeLocked() {
   return useSyncExternalStore(subscribeLock, getLockSnapshot, () => false);
 }
-
-export function indexOfSwipeRoute(pathname: string): number {
-  return SWIPE_ROUTES.findIndex((route) => route.path === pathname);
-}

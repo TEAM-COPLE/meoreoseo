@@ -2,6 +2,7 @@ import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 
+import { authStorage } from './auth-storage';
 import { hasSupabaseConfig, isProviderEnabled, supabase } from './supabase';
 
 /**
@@ -96,16 +97,27 @@ function markSignInRedirectStarted(): void {
     } catch {
       // 무시
     }
+  } else {
+    void authStorage.setItem(REDIRECT_DEADLINE_STORAGE, String(deadlineMs)).catch(() => {});
   }
 }
 
-function consumeSignInRedirectStarted(): boolean {
+async function consumeSignInRedirectStarted(): Promise<boolean> {
   let deadlineMs = pendingRedirectDeadline;
   pendingRedirectDeadline = 0;
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
     try {
       const saved = Number(window.sessionStorage.getItem(REDIRECT_DEADLINE_STORAGE) ?? '0');
       window.sessionStorage.removeItem(REDIRECT_DEADLINE_STORAGE);
+      if (Number.isFinite(saved) && saved > deadlineMs) deadlineMs = saved;
+    } catch {
+      // 무시
+    }
+  } else {
+    try {
+      const raw = await authStorage.getItem(REDIRECT_DEADLINE_STORAGE);
+      await authStorage.removeItem(REDIRECT_DEADLINE_STORAGE);
+      const saved = Number(raw ?? '0');
       if (Number.isFinite(saved) && saved > deadlineMs) deadlineMs = saved;
     } catch {
       // 무시
@@ -172,25 +184,59 @@ function describeError(message: string): string {
 const GOOGLE_NONCE_KEY = 'meoreoseo.google-login-nonce';
 let googleNonce: string | null = null;
 
-function saveGoogleNonce(nonce: string): void {
+async function saveGoogleNonce(nonce: string): Promise<void> {
   googleNonce = nonce;
+  const payload = JSON.stringify({ nonce, expiresAt: Date.now() + REDIRECT_FLOW_WINDOW_MS });
   if (Platform.OS === 'web') {
     try {
-      window.sessionStorage.setItem(GOOGLE_NONCE_KEY, nonce);
+      window.sessionStorage.setItem(GOOGLE_NONCE_KEY, payload);
     } catch {
       // 저장소를 못 쓰는 브라우저면 메모리 값만 쓴다.
+    }
+  } else {
+    try {
+      // 안드로이드/iOS 에서 외부 브라우저 로그인 도중 앱 프로세스가 재시작돼도 nonce 를 유지한다.
+      await authStorage.setItem(GOOGLE_NONCE_KEY, payload);
+    } catch {
+      // 무시
     }
   }
 }
 
+function parseStoredNonce(raw: string | null): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as { nonce?: unknown; expiresAt?: unknown };
+    if (
+      typeof parsed?.nonce === 'string' &&
+      typeof parsed?.expiresAt === 'number' &&
+      parsed.expiresAt > Date.now()
+    ) {
+      return parsed.nonce;
+    }
+    return null;
+  } catch {
+    return raw;
+  }
+}
+
 /** 로그인을 시작할 때 받은 일회용 글자(nonce)를 꺼내고 지운다. */
-function takeGoogleNonce(): string | null {
+async function takeGoogleNonce(): Promise<string | null> {
   let nonce = googleNonce;
   googleNonce = null;
   if (Platform.OS === 'web') {
     try {
-      nonce = nonce ?? window.sessionStorage.getItem(GOOGLE_NONCE_KEY);
+      const stored = parseStoredNonce(window.sessionStorage.getItem(GOOGLE_NONCE_KEY));
       window.sessionStorage.removeItem(GOOGLE_NONCE_KEY);
+      nonce = nonce ?? stored;
+    } catch {
+      // 무시
+    }
+  } else {
+    try {
+      const stored = parseStoredNonce(await authStorage.getItem(GOOGLE_NONCE_KEY));
+      await authStorage.removeItem(GOOGLE_NONCE_KEY);
+      nonce = nonce ?? stored;
     } catch {
       // 무시
     }
@@ -211,7 +257,7 @@ async function startGoogleLogin(returnTo: string): Promise<{ url: string } | { e
   ) {
     return { error: '구글 로그인 주소를 받지 못했습니다. 잠시 후 다시 시도해 주세요.' };
   }
-  saveGoogleNonce(data.nonce);
+  await saveGoogleNonce(data.nonce);
   return { url: data.url };
 }
 
@@ -249,8 +295,8 @@ export async function completeSignInFromUrl(url: string): Promise<string | null>
       // 구글: 우리 서버 함수(google-login)가 돌려준 구글 신분증 + 로컬 일회용 nonce 검증
       const googleIdToken = params.get('google_id_token');
       if (googleIdToken) {
-        consumeSignInRedirectStarted();
-        const nonce = takeGoogleNonce();
+        await consumeSignInRedirectStarted();
+        const nonce = await takeGoogleNonce();
         if (!nonce) return '로그인을 시작한 창에서 다시 시도해 주세요.';
         const { error } = await supabase.auth.signInWithIdToken({
           provider: 'google',
@@ -263,24 +309,13 @@ export async function completeSignInFromUrl(url: string): Promise<string | null>
       // PKCE 코드 교환 (로컬 저장소의 code_verifier 와 일치해야만 성공)
       const code = params.get('code');
       if (code) {
-        consumeSignInRedirectStarted();
+        await consumeSignInRedirectStarted();
         const { error } = await supabase.auth.exchangeCodeForSession(code);
         return error ? describeError(error.message) : null;
       }
 
-      // 암시적 토큰 폴백: 반드시 이 기기/탭에서 직접 로그인을 시작한 직후에만 허용해 Login CSRF 를 차단한다.
-      const accessToken = params.get('access_token');
-      const refreshToken = params.get('refresh_token');
-      if (!accessToken || !refreshToken) return null;
-      if (!consumeSignInRedirectStarted()) {
-        return '로그인을 시작한 창에서 다시 시도해 주세요.';
-      }
-
-      const { error } = await supabase.auth.setSession({
-        access_token: accessToken,
-        refresh_token: refreshToken,
-      });
-      return error ? describeError(error.message) : null;
+      // 암시적 토큰(#access_token / #refresh_token)은 Login CSRF 위험으로 허용하지 않는다.
+      return null;
     } catch {
       return '로그인 처리 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.';
     }

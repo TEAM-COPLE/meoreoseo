@@ -37,6 +37,17 @@ function TimetableWidgetLayout(props: TimetableWidgetProps, environment: WidgetE
       ? props.themeLight
       : props.themeDark) ?? fallback;
 
+  const isLightPalette = c.text === '#09090B';
+  const ongoingBg = isLightPalette ? '#09090B' : '#FFFFFF';
+  const ongoingText = isLightPalette ? '#FFFFFF' : '#09090B';
+  const ongoingSubText = isLightPalette ? '#D4D4D8' : '#3F3F46';
+  const ongoingBadgeBg = isLightPalette ? '#FFFFFF' : '#09090B';
+  const ongoingBadgeText = isLightPalette ? '#09090B' : '#FFFFFF';
+
+  const nowDate = environment?.date ? new Date(environment.date) : new Date();
+  const liveDate = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
+  const liveMin = nowDate.getHours() * 60 + nowDate.getMinutes();
+
   const isSmall = environment.widgetFamily === 'systemSmall';
   const maxItems =
     environment.widgetFamily === 'systemLarge' ? 6 : isSmall ? 2 : 3;
@@ -99,64 +110,89 @@ function TimetableWidgetLayout(props: TimetableWidgetProps, environment: WidgetE
         </VStack>
       ) : (
         <VStack alignment="leading" spacing={6}>
-          {props.items.slice(0, maxItems).map((item) => (
-            <HStack
-              key={item.id}
-              spacing={8}
-              modifiers={[
-                padding({ horizontal: 10, vertical: 7 }),
-                frame({ maxWidth: Infinity, alignment: 'leading' }),
-                background(c.surface),
-                cornerRadius(10),
-              ]}>
-              <Text modifiers={[font({ size: 10, weight: 'bold' }), foregroundStyle(item.color)]}>
-                ●
-              </Text>
-              <VStack alignment="leading" spacing={2}>
-                <HStack spacing={6}>
-                  <Text
-                    modifiers={[
-                      font({ size: 12, weight: 'semibold' }),
-                      foregroundStyle(c.text),
-                      lineLimit(1),
-                    ]}>
-                    {item.name}
-                  </Text>
-                  <Spacer />
-                  {!isSmall && item.room ? (
+          {props.items.slice(0, maxItems).map((item) => {
+            const hasRange = item.startMin >= 0 && item.endMin > item.startMin;
+            const ongoing = hasRange
+              ? Boolean(props.todayDate) &&
+                props.todayDate === liveDate &&
+                liveMin >= item.startMin &&
+                liveMin < item.endMin
+              : Boolean(item.isOngoing);
+            const cardBg = ongoing ? ongoingBg : c.surface;
+            const titleColor = ongoing ? ongoingText : c.text;
+            const subColor = ongoing ? ongoingSubText : c.textSecondary;
+            const timeColor = ongoing ? ongoingText : c.tint;
+
+            return (
+              <HStack
+                key={item.id}
+                spacing={8}
+                modifiers={[
+                  padding({ horizontal: 10, vertical: 7 }),
+                  frame({ maxWidth: Infinity, alignment: 'leading' }),
+                  background(cardBg),
+                  cornerRadius(10),
+                ]}>
+                <Text modifiers={[font({ size: 10, weight: 'bold' }), foregroundStyle(item.color)]}>
+                  ●
+                </Text>
+                <VStack alignment="leading" spacing={2}>
+                  <HStack spacing={6}>
                     <Text
                       modifiers={[
-                        font({ size: 10 }),
-                        foregroundStyle(c.textSecondary),
+                        font({ size: 12, weight: ongoing ? 'bold' : 'semibold' }),
+                        foregroundStyle(titleColor),
                         lineLimit(1),
                       ]}>
-                      {item.room}
+                      {item.name}
                     </Text>
-                  ) : null}
-                </HStack>
-                <HStack spacing={5}>
-                  <Text
-                    modifiers={[
-                      font({ size: 11, weight: 'semibold' }),
-                      foregroundStyle(c.tint),
-                      lineLimit(1),
-                    ]}>
-                    {item.timeLabel || `${item.startLabel} – ${item.endLabel}`}
-                  </Text>
-                  {isSmall && item.room ? (
+                    <Spacer />
+                    {ongoing ? (
+                      <Text
+                        modifiers={[
+                          font({ size: 9, weight: 'bold' }),
+                          foregroundStyle(ongoingBadgeText),
+                          padding({ horizontal: 6, vertical: 1 }),
+                          background(ongoingBadgeBg),
+                          cornerRadius(99),
+                        ]}>
+                        진행 중
+                      </Text>
+                    ) : !isSmall && item.room ? (
+                      <Text
+                        modifiers={[
+                          font({ size: 10 }),
+                          foregroundStyle(subColor),
+                          lineLimit(1),
+                        ]}>
+                        {item.room}
+                      </Text>
+                    ) : null}
+                  </HStack>
+                  <HStack spacing={5}>
                     <Text
                       modifiers={[
-                        font({ size: 10 }),
-                        foregroundStyle(c.textSecondary),
+                        font({ size: 11, weight: 'semibold' }),
+                        foregroundStyle(timeColor),
                         lineLimit(1),
                       ]}>
-                      {`· ${item.room}`}
+                      {item.timeLabel || `${item.startLabel} – ${item.endLabel}`}
                     </Text>
-                  ) : null}
-                </HStack>
-              </VStack>
-            </HStack>
-          ))}
+                    {(isSmall || ongoing) && item.room ? (
+                      <Text
+                        modifiers={[
+                          font({ size: 10 }),
+                          foregroundStyle(subColor),
+                          lineLimit(1),
+                        ]}>
+                        {`· ${item.room}`}
+                      </Text>
+                    ) : null}
+                  </HStack>
+                </VStack>
+              </HStack>
+            );
+          })}
         </VStack>
       )}
     </VStack>

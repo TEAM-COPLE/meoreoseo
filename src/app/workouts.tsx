@@ -187,6 +187,7 @@ export function WorkoutsView({
 
       {activeEditing ? (
         <WorkoutForm
+          key={activeEditing === 'new' ? 'new' : activeEditing.id}
           workout={activeEditing === 'new' ? null : activeEditing}
           date={selected}
           bodyWeight={bodyWeight}

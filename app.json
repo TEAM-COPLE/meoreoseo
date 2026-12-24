@@ -2,7 +2,7 @@
   "expo": {
     "name": "멀어서",
     "slug": "meoreoseo",
-    "version": "1.1.2",
+    "version": "1.1.3",
     "runtimeVersion": {
       "policy": "fingerprint"
     },
@@ -266,6 +266,27 @@
                 "targetCellHeight": 2,
                 "resizeMode": "both",
                 "initialLayout": "./src/widgets/NotesWidget.android.tsx"
+              }
+            },
+            {
+              "name": "WorkoutsWidget",
+              "displayName": "운동",
+              "description": "오늘 한 운동, 소모 칼로리, 이번 주 운동 기록을 홈 화면에서 바로 확인하세요.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge"
+                ],
+                "initialLayout": "./src/widgets/WorkoutsWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 220,
+                "minHeight": 100,
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "resizeMode": "both",
+                "initialLayout": "./src/widgets/WorkoutsWidget.android.tsx"
               }
             }
           ]

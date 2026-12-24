@@ -3,14 +3,15 @@ import { router, type Href } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
+import { useClockFormat } from '@/hooks/use-clock-format';
 import { useUpcomingEvents } from '@/hooks/use-events';
 import { useHabitLogs, useHabits } from '@/hooks/use-habits';
 import { useNotificationSettings } from '@/hooks/use-notification-settings';
 import { useRoutineLogs, useRoutines } from '@/hooks/use-routines';
+import { useTodayISO } from '@/hooks/use-today';
 import { useTodos } from '@/hooks/use-todos';
 import { useWeather, useWeatherCity } from '@/hooks/use-weather';
 import { useAuth } from '@/lib/auth';
-import { todayISO } from '@/lib/dates';
 import {
   cancelAllReminders,
   hasNotificationPermission,
@@ -28,6 +29,8 @@ import { loadTimetableStore } from '@/lib/timetable';
  */
 export function NotificationSync() {
   const { userId } = useAuth();
+  const { format: clockFormat } = useClockFormat();
+  const today = useTodayISO();
 
   // 알림을 눌러 앱을 열면, 알림에 담긴 화면(예: 아침 뉴스 → 뉴스 화면)으로 간다.
   useEffect(() => onReminderOpened((url) => router.push(url as Href)), []);
@@ -73,6 +76,7 @@ export function NotificationSync() {
   // 날씨가 30분마다 새로 와도, 예보 내용이 같으면 알림을 다시 예약하지 않도록 글자로 비교한다.
   const forecastKey = JSON.stringify(forecast);
   const lastScheduledKeyRef = useRef<string>('');
+  const syncGenRef = useRef(0);
 
   // 앱이 다시 화면에 나타날 때마다 숫자를 올려, 아래의 예약 작업을 한 번 더 돌린다.
   // (날짜가 바뀌었거나 휴대폰 설정에서 알림 권한을 바꿨을 수 있다.)
@@ -87,6 +91,7 @@ export function NotificationSync() {
   useEffect(() => {
     if (!settings) return;
     if (!settings.enabled) {
+      syncGenRef.current += 1;
       if (lastScheduledKeyRef.current !== 'off') {
         lastScheduledKeyRef.current = 'off';
         cancelAllReminders().catch(() => {});
@@ -96,7 +101,7 @@ export function NotificationSync() {
     // 데이터를 받는 중에는 건드리지 않는다. 덜 받은 상태로 예약하면 알림이 빠진다.
     if (!allSettled) return;
 
-    const today = todayISO();
+    const gen = ++syncGenRef.current;
     const habitList = habits ?? [];
     const routineList = routines ?? [];
     const reminders = buildReminders(settings, {
@@ -112,7 +117,7 @@ export function NotificationSync() {
           .map((routine) => routine.id),
       ),
       timetableCourses: timetableCourses ?? [],
-    });
+    }, new Date(), clockFormat);
     const remindersKey = JSON.stringify(
       reminders.map((r) => [r.at.getTime(), r.title, r.body]),
     );
@@ -120,15 +125,20 @@ export function NotificationSync() {
     // 연달아 여러 번 바뀔 때(예: 체크를 빠르게 여러 개) 마지막 한 번만 예약한다.
     const timer = setTimeout(async () => {
       try {
+        if (gen !== syncGenRef.current) return;
         if (await hasNotificationPermission()) {
-          if (lastScheduledKeyRef.current === remindersKey) return;
+          if (gen !== syncGenRef.current || lastScheduledKeyRef.current === remindersKey) return;
           await replaceReminders(reminders);
-          lastScheduledKeyRef.current = remindersKey;
+          if (gen === syncGenRef.current) {
+            lastScheduledKeyRef.current = remindersKey;
+          }
         } else {
           // 휴대폰 설정에서 알림 권한을 껐다면 예약해 둔 것도 지운다.
-          if (lastScheduledKeyRef.current !== 'off') {
+          if (gen === syncGenRef.current && lastScheduledKeyRef.current !== 'off') {
             await cancelAllReminders();
-            lastScheduledKeyRef.current = 'off';
+            if (gen === syncGenRef.current) {
+              lastScheduledKeyRef.current = 'off';
+            }
           }
         }
       } catch {
@@ -148,6 +158,8 @@ export function NotificationSync() {
     timetableCourses,
     forecastKey,
     wakeCount,
+    clockFormat,
+    today,
   ]);
 
   // 로그아웃하면 이 부품이 화면에서 빠진다. 그때 예약해 둔 알림도 지운다.

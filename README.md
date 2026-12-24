@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-v1.1.2%20Nuevo-111318?style=for-the-badge" alt="v1.1.2 Nuevo" />
+  <img src="https://img.shields.io/badge/version-v1.1.3%20Nuevo-111318?style=for-the-badge" alt="v1.1.3 Nuevo" />
   <img src="https://img.shields.io/badge/Android-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android" />
   <a href="https://meoreoseo.vercel.app">
     <img src="https://img.shields.io/badge/Web%20(PWA)-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Web (PWA)" />

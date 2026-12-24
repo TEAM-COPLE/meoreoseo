@@ -164,16 +164,23 @@ jobs:
           ccache -z
           cat << 'EOF' > /tmp/enable-ccache.gradle
           allprojects { proj ->
-            ["com.android.library", "com.android.application"].each { pluginId ->
-              proj.plugins.withId(pluginId) {
-                def ac = proj.extensions.findByName("androidComponents")
-                if (ac) {
-                  ac.finalizeDsl { ext ->
-                    if (ext.externalNativeBuild?.cmake?.path) {
-                      ext.defaultConfig.externalNativeBuild.cmake.arguments.add("-DCMAKE_C_COMPILER_LAUNCHER=ccache")
-                      ext.defaultConfig.externalNativeBuild.cmake.arguments.add("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache")
-                    }
+            proj.plugins.withId("com.android.library") {
+              def ac = proj.extensions.findByName("androidComponents")
+              if (ac) {
+                ac.finalizeDsl { ext ->
+                  if (ext.externalNativeBuild?.cmake?.path) {
+                    ext.defaultConfig.externalNativeBuild.cmake.arguments.add("-DCMAKE_C_COMPILER_LAUNCHER=ccache")
+                    ext.defaultConfig.externalNativeBuild.cmake.arguments.add("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache")
                   }
+                }
+              }
+            }
+            proj.plugins.withId("com.android.application") {
+              def ac = proj.extensions.findByName("androidComponents")
+              if (ac) {
+                ac.finalizeDsl { ext ->
+                  ext.defaultConfig.externalNativeBuild.cmake.arguments.add("-DCMAKE_C_COMPILER_LAUNCHER=ccache")
+                  ext.defaultConfig.externalNativeBuild.cmake.arguments.add("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache")
                 }
               }
             }

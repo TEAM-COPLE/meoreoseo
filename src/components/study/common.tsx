@@ -1,24 +1,46 @@
 import { useEffect, useState, type PropsWithChildren } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, View } from 'react-native';
+import { Animated, AppState, Easing, Platform, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing } from '@/constants/theme';
 import { useColorScheme, useTheme, useThemeMode } from '@/hooks/use-theme';
-import {
-  TAG_COLOR_KEYS,
-  TAG_COLORS,
-  dotBorderColor,
-  tagColorValue,
-  type TagColor,
-} from '@/lib/tags';
+import { dotBorderColor, tagColorValue } from '@/lib/tags';
 
-/** 1초마다 바뀌는 "지금 시각"(밀리초). enabled 가 false 면 멈춘다. */
+/** 1초마다 바뀌는 "지금 시각"(밀리초). enabled 가 false 이거나 백그라운드면 멈춰 배터리를 절약한다. */
 export function useNow(enabled = true, intervalMs = 1000): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!enabled) return;
-    const timer = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setInterval> | null = null;
+
+    const start = () => {
+      setNow(Date.now());
+      if (!timer) {
+        timer = setInterval(() => setNow(Date.now()), intervalMs);
+      }
+    };
+    const stop = () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+
+    if (Platform.OS === 'web' || AppState.currentState === 'active') {
+      start();
+    }
+    const sub =
+      Platform.OS !== 'web'
+        ? AppState.addEventListener('change', (state) => {
+            if (state === 'active') start();
+            else stop();
+          })
+        : null;
+
+    return () => {
+      stop();
+      sub?.remove();
+    };
   }, [enabled, intervalMs]);
   return now;
 }
@@ -38,35 +60,6 @@ export function SubjectDot({ color, size = 10 }: { color: string | null; size?: 
         borderColor: dotBorderColor(scheme),
       }}
     />
-  );
-}
-
-/** 색 고르기 (태그와 같은 10가지 색) */
-export function ColorPicker({ value, onChange }: { value: TagColor; onChange: (color: TagColor) => void }) {
-  const scheme = useColorScheme();
-  const theme = useTheme();
-  return (
-    <View style={styles.colorRow} accessibilityRole="radiogroup">
-      {TAG_COLOR_KEYS.map((key) => {
-        const selected = key === value;
-        return (
-          <Pressable
-            key={key}
-            accessibilityRole="radio"
-            accessibilityLabel={TAG_COLORS[key].label}
-            accessibilityState={{ selected }}
-            onPress={() => onChange(key)}
-            style={[
-              styles.colorSwatch,
-              {
-                backgroundColor: tagColorValue(key, scheme),
-                borderColor: selected ? theme.text : 'transparent',
-              },
-            ]}
-          />
-        );
-      })}
-    </View>
   );
 }
 
@@ -134,17 +127,6 @@ export function FadeSlideIn({ children }: PropsWithChildren) {
 }
 
 const styles = StyleSheet.create({
-  colorRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.two,
-  },
-  colorSwatch: {
-    width: 30,
-    height: 30,
-    borderRadius: Radius.full,
-    borderWidth: 3,
-  },
   track: {
     height: 8,
     borderRadius: Radius.full,

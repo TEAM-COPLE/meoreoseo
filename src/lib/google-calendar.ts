@@ -4,8 +4,63 @@ import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 
 import { isDevMode } from './auth';
+import { authStorage } from './auth-storage';
 import { queryClient } from './query';
 import { hasSupabaseConfig, supabase } from './supabase';
+
+const GOOGLE_CAL_NONCE_KEY = 'meoreoseo.google-calendar-nonce';
+const GOOGLE_CAL_NONCE_TTL_MS = 10 * 60_000;
+let calendarOAuthNonce: string | null = null;
+
+async function saveCalendarNonce(nonce: string): Promise<void> {
+  calendarOAuthNonce = nonce;
+  const payload = JSON.stringify({ nonce, expiresAt: Date.now() + GOOGLE_CAL_NONCE_TTL_MS });
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    try {
+      window.sessionStorage.setItem(GOOGLE_CAL_NONCE_KEY, payload);
+    } catch {
+      // 무시
+    }
+  } else {
+    await authStorage.setItem(GOOGLE_CAL_NONCE_KEY, payload).catch(() => {});
+  }
+}
+
+async function takeCalendarNonce(): Promise<string | null> {
+  let nonce = calendarOAuthNonce;
+  calendarOAuthNonce = null;
+  let raw: string | null = null;
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    try {
+      raw = window.sessionStorage.getItem(GOOGLE_CAL_NONCE_KEY);
+      window.sessionStorage.removeItem(GOOGLE_CAL_NONCE_KEY);
+    } catch {
+      // 무시
+    }
+  } else {
+    try {
+      raw = await authStorage.getItem(GOOGLE_CAL_NONCE_KEY);
+      await authStorage.removeItem(GOOGLE_CAL_NONCE_KEY);
+    } catch {
+      // 무시
+    }
+  }
+  if (!nonce && raw) {
+    try {
+      const parsed = JSON.parse(raw) as { nonce?: unknown; expiresAt?: unknown };
+      if (
+        typeof parsed.nonce === 'string' &&
+        typeof parsed.expiresAt === 'number' &&
+        parsed.expiresAt > Date.now()
+      ) {
+        nonce = parsed.nonce;
+      }
+    } catch {
+      // 무시
+    }
+  }
+  return nonce;
+}
 
 /**
  * 구글 캘린더 연동.
@@ -79,14 +134,22 @@ function returnUrl(): string {
 
 /**
  * 구글 캘린더 연결을 시작한다.
- * 웹: 페이지가 구글 로그인으로 이동했다가 /account?google=connected 로 돌아온다.
- * 휴대폰: 앱 위에 브라우저 창을 띄우고, 끝나면 결과를 돌려준다.
+ * 웹: 페이지가 구글 로그인으로 이동했다가 /settings?google=finish&google_ticket=… 로 돌아와 finishGoogleCalendar 로 마무리한다.
+ * 휴대폰: 앱 위에 브라우저 창을 띄우고, 끝나면 nonce+티켓을 서버로 검증해 연결을 마무리한다.
  * @returns 휴대폰에서 연결이 끝났으면 'connected' 같은 결과, 창을 닫았으면 null
  */
 export async function connectGoogleCalendar(): Promise<string | null> {
   const target = returnUrl();
-  const { url } = await call<{ url: string }>({ action: 'start', returnTo: target });
-  if (!url.startsWith('https://accounts.google.com/')) throw new Error('구글 로그인 주소가 올바르지 않습니다.');
+  const { url, nonce } = await call<{ url: string; nonce?: string }>({
+    action: 'start',
+    returnTo: target,
+  });
+  if (!url.startsWith('https://accounts.google.com/')) {
+    throw new Error('구글 로그인 주소가 올바르지 않습니다.');
+  }
+  if (typeof nonce === 'string' && nonce.length > 0) {
+    await saveCalendarNonce(nonce);
+  }
 
   if (Platform.OS === 'web') {
     window.location.assign(url);
@@ -94,8 +157,34 @@ export async function connectGoogleCalendar(): Promise<string | null> {
   }
   const result = await WebBrowser.openAuthSessionAsync(url, target);
   if (result.type !== 'success') return null;
-  const match = /[?&]google=([a-z]+)/.exec(result.url);
-  return match?.[1] ?? null;
+  try {
+    const parsed = new URL(result.url);
+    const status = parsed.searchParams.get('google');
+    const ticket = parsed.searchParams.get('google_ticket');
+    if (status === 'finish' && ticket) {
+      return await finishGoogleCalendar(ticket);
+    }
+    return status;
+  } catch {
+    const match = /[?&]google=([a-z]+)/.exec(result.url);
+    return match?.[1] ?? null;
+  }
+}
+
+/** OAuth 콜백 티켓과 로컬 nonce 로 구글 캘린더 연동을 안전하게 마무리한다. */
+export async function finishGoogleCalendar(ticket: string): Promise<string> {
+  const nonce = await takeCalendarNonce();
+  if (!nonce || !ticket) return 'error';
+  try {
+    const { result } = await call<{ result: string }>({
+      action: 'finish',
+      ticket,
+      nonce,
+    });
+    return result || 'error';
+  } catch {
+    return 'error';
+  }
 }
 
 export async function disconnectGoogleCalendar(): Promise<void> {

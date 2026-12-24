@@ -1,7 +1,5 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router } from "expo-router";
 import {
-    Bell,
     BookOpen,
     Check,
     CheckSquare,
@@ -31,6 +29,7 @@ import {
     View,
 } from "react-native";
 
+import { GradeSemesterForm } from "@/components/study/grade-semester-form";
 import { SyncNotice } from "@/components/study/sync-notice";
 import { ThemedText } from "@/components/themed-text";
 import { Button } from "@/components/ui/button";
@@ -43,6 +42,7 @@ import {
   TimePickerOverlaySlot,
 } from "@/components/ui/time-picker-modal";
 import { Radius, Spacing } from "@/constants/theme";
+import { useClockFormat } from "@/hooks/use-clock-format";
 import {
     useGradeCourses,
     useGradeSettings,
@@ -52,7 +52,14 @@ import { useNotes } from "@/hooks/use-notes";
 import { useResponsive } from "@/hooks/use-responsive";
 import { useAddStudySubjects, useStudySubjects } from "@/hooks/use-study";
 import { useTheme } from "@/hooks/use-theme";
+import { useAddTimetableSemester } from "@/hooks/use-timetable";
 import { useAuth } from "@/lib/auth";
+import {
+    formatMinutesClock,
+    formatMinutesRange,
+    formatTimetableAxisHour,
+    type ClockFormat,
+} from "@/lib/clock-format";
 import { DEVICE_SAVE_FAILED, syncErrorMessage } from "@/lib/device-sync";
 import { reportError } from "@/lib/error-report";
 import { confirm, errorMessage } from "@/lib/format";
@@ -65,7 +72,6 @@ import {
     DAY_LABELS,
     findOverlappingCourse,
     formatMinutes,
-    formatTimeInput,
     parseTimetableImportCode,
     parseTimeToMinutes,
     saveTimetableStore,
@@ -75,27 +81,17 @@ import {
     totalSemesterCredits,
     type ImportedTimetableCourse,
     type TimetableCourse,
-    type TimetableSemester,
     type TimetableSlot,
     type TimetableStore,
 } from "@/lib/timetable";
 
-const CLOCK_FORMAT_KEY = "meoreoseo:timetable_clock_format_v1";
-
-function formatAxisHour(hour24: number, use12Hour: boolean): string {
-  if (!use12Hour) return String(hour24);
-  const h = hour24 % 12;
-  return String(h === 0 ? 12 : h);
-}
-
-function formatSlotTime(min: number, use12Hour: boolean): string {
-  if (!use12Hour) return formatMinutes(min);
-  const safe = Math.max(0, Math.min(24 * 60, Math.round(min)));
-  const h24 = Math.floor(safe / 60);
-  const m = safe % 60;
-  const period = h24 < 12 ? "오전" : "오후";
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return `${period} ${h12}:${String(m).padStart(2, "0")}`;
+function formatDurationLabel(startMin: number, endMin: number): string {
+  const diff = Math.max(0, endMin - startMin);
+  const h = Math.floor(diff / 60);
+  const m = diff % 60;
+  if (h > 0 && m > 0) return `${h}시간 ${m}분`;
+  if (h > 0) return `${h}시간`;
+  return `${m}분`;
 }
 
 function normalizeTimerSubjectName(name: string): string {
@@ -122,7 +118,9 @@ export function TimetablePanel({
   const { userId } = useAuth();
   const studySubjects = useStudySubjects();
   const addStudySubjects = useAddStudySubjects();
+  const addSemester = useAddTimetableSemester();
   const notes = useNotes();
+  const { format: clockFormat } = useClockFormat();
 
   const [store, setStore] = useState<TimetableStore | null>(null);
   const [selectedCourse, setSelectedCourse] = useState<TimetableCourse | null>(
@@ -132,24 +130,6 @@ export function TimetablePanel({
     TimetableCourse | "new" | null
   >(null);
   const [semesterModalOpen, setSemesterModalOpen] = useState(false);
-  const [newSemesterName, setNewSemesterName] = useState("");
-  const [use12Hour, setUse12Hour] = useState(true);
-
-  useEffect(() => {
-    AsyncStorage.getItem(CLOCK_FORMAT_KEY)
-      .then((val) => {
-        if (val === "24") setUse12Hour(false);
-        else if (val === "12") setUse12Hour(true);
-      })
-      .catch(() => {});
-  }, []);
-
-  function setClockMode(next12Hour: boolean) {
-    setUse12Hour(next12Hour);
-    AsyncStorage.setItem(CLOCK_FORMAT_KEY, next12Hour ? "12" : "24").catch(
-      () => {},
-    );
-  }
 
   // 시간표 과목을 공부 타이머 과목 목록에 추가할지 묻는 팝업 상태
   const [subjectSyncPrompt, setSubjectSyncPrompt] = useState<
@@ -288,29 +268,10 @@ export function TimetablePanel({
     await persist({ ...store, semesters: nextSemesters });
   }
 
-  async function createSemester() {
-    if (!store) return;
-    const trimmed = newSemesterName.trim();
-    if (!trimmed) return;
-    const created: TimetableSemester = {
-      id: createTimetableId(),
-      name: trimmed.slice(0, 40),
-      isActive: true,
-      startHour: 9,
-      endHour: 18,
-      showWeekend: false,
-      updatedAt: new Date().toISOString(),
-    };
-    const nextSemesters = [
-      created,
-      ...store.semesters.map((s) => ({
-        ...s,
-        isActive: false,
-        updatedAt: created.updatedAt,
-      })),
-    ];
-    await persist({ ...store, semesters: nextSemesters });
-    setNewSemesterName("");
+  async function createSemester(name: string) {
+    editCount.current += 1;
+    const result = await addSemester.mutateAsync({ name, activate: true });
+    setStore(result.store);
     setSemesterModalOpen(false);
   }
 
@@ -626,21 +587,23 @@ export function TimetablePanel({
             <ThemedText
               type="small"
               themeColor="textSecondary"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
               style={{ fontSize: 11 }}
             >
               {semesterCourses.length}과목 ·{" "}
               {totalSemesterCredits(semesterCourses)}학점
               {activeSemesterGpa !== null
                 ? ` · 평점 ${formatAverage(activeSemesterGpa)}`
-                : ""}{" "}
-              · {use12Hour ? "12시간" : "24시간"}
+                : ""}
             </ThemedText>
           </Pressable>
 
           <View style={styles.headerIconGroup}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="이 학기 성적 정리"
+              accessibilityLabel="이 학기 성적 보기"
               onPress={() => onOpenGrades(activeSemester.name)}
               style={({ pressed }) => [
                 styles.gpaPillBtn,
@@ -656,9 +619,7 @@ export function TimetablePanel({
                 type="smallBold"
                 style={{ fontSize: 11, color: theme.text }}
               >
-                {activeSemesterGpa !== null
-                  ? formatAverage(activeSemesterGpa)
-                  : "평점"}
+                성적
               </ThemedText>
             </Pressable>
             <Pressable
@@ -788,7 +749,7 @@ export function TimetablePanel({
                     themeColor="textSecondary"
                     style={{ fontSize: 10 }}
                   >
-                    {formatAxisHour(h, use12Hour)}
+                    {formatTimetableAxisHour(h, clockFormat)}
                   </ThemedText>
                 </View>
               ))}
@@ -898,7 +859,7 @@ export function TimetablePanel({
             icon={
               <View
                 style={[
-                  styles.detailDot,
+                  styles.detailColorBadge,
                   { backgroundColor: selectedCourse.color },
                 ]}
               />
@@ -906,38 +867,162 @@ export function TimetablePanel({
             onClose={() => setSelectedCourse(null)}
           />
 
-          <View style={styles.detailMeta}>
-            {selectedCourse.professor ? (
-              <View style={styles.metaRow}>
-                <User size={14} color={theme.textSecondary} />
-                <ThemedText type="small">
-                  {selectedCourse.professor} 교수님
+          {/* 한눈에 보는 핵심 정보 카드 (학점 · 교수 · 강의실) */}
+          <View style={styles.detailSummaryGrid}>
+            <View
+              style={[
+                styles.detailInfoTile,
+                {
+                  backgroundColor: theme.backgroundSelected,
+                  borderColor: theme.border,
+                },
+              ]}
+            >
+              <View style={styles.detailTileLabelRow}>
+                <BookOpen size={12} color={theme.textSecondary} strokeWidth={2} />
+                <ThemedText
+                  type="small"
+                  themeColor="textSecondary"
+                  style={styles.detailTileLabel}
+                >
+                  학점
                 </ThemedText>
               </View>
-            ) : null}
-            {selectedCourse.room ? (
-              <View style={styles.metaRow}>
-                <MapPin size={14} color={theme.textSecondary} />
-                <ThemedText type="small">{selectedCourse.room}</ThemedText>
-              </View>
-            ) : null}
-            <View style={styles.metaRow}>
-              <BookOpen size={14} color={theme.textSecondary} />
-              <ThemedText type="small">
-                {selectedCourse.credits}학점 ·{" "}
-                {selectedCourse.slots
-                  .map(
-                    (s) =>
-                      `${DAY_LABELS[s.day]} ${formatSlotTime(s.startMin, use12Hour)}~${formatSlotTime(s.endMin, use12Hour)}`,
-                  )
-                  .join(", ")}
+              <ThemedText type="smallBold" numberOfLines={1} style={styles.detailTileValue}>
+                {selectedCourse.credits}학점
               </ThemedText>
+            </View>
+
+            <View
+              style={[
+                styles.detailInfoTile,
+                {
+                  backgroundColor: theme.backgroundSelected,
+                  borderColor: theme.border,
+                },
+              ]}
+            >
+              <View style={styles.detailTileLabelRow}>
+                <User size={12} color={theme.textSecondary} strokeWidth={2} />
+                <ThemedText
+                  type="small"
+                  themeColor="textSecondary"
+                  style={styles.detailTileLabel}
+                >
+                  교수
+                </ThemedText>
+              </View>
+              <ThemedText
+                type="smallBold"
+                numberOfLines={1}
+                style={[
+                  styles.detailTileValue,
+                  !selectedCourse.professor && { color: theme.textSecondary, fontWeight: "500" },
+                ]}
+              >
+                {selectedCourse.professor || "미입력"}
+              </ThemedText>
+            </View>
+
+            <View
+              style={[
+                styles.detailInfoTile,
+                {
+                  backgroundColor: theme.backgroundSelected,
+                  borderColor: theme.border,
+                },
+              ]}
+            >
+              <View style={styles.detailTileLabelRow}>
+                <MapPin size={12} color={theme.textSecondary} strokeWidth={2} />
+                <ThemedText
+                  type="small"
+                  themeColor="textSecondary"
+                  style={styles.detailTileLabel}
+                >
+                  강의실
+                </ThemedText>
+              </View>
+              <ThemedText
+                type="smallBold"
+                numberOfLines={1}
+                style={[
+                  styles.detailTileValue,
+                  !selectedCourse.room && { color: theme.textSecondary, fontWeight: "500" },
+                ]}
+              >
+                {selectedCourse.room || "미입력"}
+              </ThemedText>
+            </View>
+          </View>
+
+          {/* 요일별 수업 시간 목록 */}
+          <View
+            style={[
+              styles.detailScheduleBox,
+              {
+                backgroundColor: theme.backgroundSelected,
+                borderColor: theme.border,
+              },
+            ]}
+          >
+            <View style={styles.detailScheduleHeader}>
+              <Clock size={13} color={theme.textSecondary} strokeWidth={2} />
+              <ThemedText
+                type="smallBold"
+                themeColor="textSecondary"
+                style={{ fontSize: 11 }}
+              >
+                수업 시간
+              </ThemedText>
+            </View>
+            <View style={styles.detailScheduleList}>
+              {[...selectedCourse.slots]
+                .sort((a, b) => a.day - b.day || a.startMin - b.startMin)
+                .map((slot, idx) => (
+                  <View
+                    key={`${slot.day}-${slot.startMin}-${idx}`}
+                    style={[
+                      styles.detailScheduleRow,
+                      idx > 0 && {
+                        borderTopWidth: StyleSheet.hairlineWidth,
+                        borderTopColor: theme.border,
+                        paddingTop: 8,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.detailDayPill,
+                        { backgroundColor: selectedCourse.color },
+                      ]}
+                    >
+                      <ThemedText type="smallBold" style={styles.detailDayPillText}>
+                        {DAY_LABELS[slot.day]}
+                      </ThemedText>
+                    </View>
+                    <ThemedText
+                      type="smallBold"
+                      style={styles.detailTimeText}
+                      numberOfLines={1}
+                    >
+                      {formatMinutesRange(slot.startMin, slot.endMin, clockFormat)}
+                    </ThemedText>
+                    <ThemedText
+                      type="small"
+                      themeColor="textSecondary"
+                      style={styles.detailDurationText}
+                    >
+                      {formatDurationLabel(slot.startMin, slot.endMin)}
+                    </ThemedText>
+                  </View>
+                ))}
             </View>
           </View>
 
           <View style={styles.detailActions}>
             <Button
-              label="이 과목을 공부할까요? (타이머 시작)"
+              label="공부 타이머 시작"
               icon={(c) => <Play size={14} color={c} />}
               onPress={() => startTimerForCourse(selectedCourse)}
             />
@@ -1033,6 +1118,7 @@ export function TimetablePanel({
           initial={editingCourse === "new" ? null : editingCourse}
           semesterId={activeSemester.id}
           existingCourses={semesterCourses}
+          clockFormat={clockFormat}
           onClose={() => setEditingCourse(null)}
           onSave={saveCourse}
         />
@@ -1283,7 +1369,7 @@ export function TimetablePanel({
                             {item.slots
                               .map(
                                 (s) =>
-                                  `${DAY_LABELS[s.day]} ${formatMinutes(s.startMin)}~${formatMinutes(s.endMin)}`,
+                                  `${DAY_LABELS[s.day]} ${formatMinutesRange(s.startMin, s.endMin, clockFormat, "~")}`,
                               )
                               .join(" / ")}
                           </ThemedText>
@@ -1406,74 +1492,6 @@ export function TimetablePanel({
                 </ThemedText>
               </Pressable>
 
-              <View
-                style={[styles.menuItem, { borderBottomColor: theme.border }]}
-              >
-                <Clock size={16} color={theme.textSecondary} />
-                <ThemedText type="default" style={{ fontSize: 14, flex: 1 }}>
-                  시간 표시 형식
-                </ThemedText>
-                <View
-                  style={[
-                    styles.clockToggle,
-                    {
-                      backgroundColor: theme.backgroundSelected,
-                      borderColor: theme.border,
-                    },
-                  ]}
-                >
-                  <Pressable
-                    onPress={() => setClockMode(true)}
-                    style={[
-                      styles.clockToggleBtn,
-                      use12Hour && { backgroundColor: theme.tint },
-                    ]}
-                  >
-                    <ThemedText
-                      type="smallBold"
-                      style={{
-                        fontSize: 11,
-                        color: use12Hour ? theme.onTint : theme.textSecondary,
-                      }}
-                    >
-                      12시간
-                    </ThemedText>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => setClockMode(false)}
-                    style={[
-                      styles.clockToggleBtn,
-                      !use12Hour && { backgroundColor: theme.tint },
-                    ]}
-                  >
-                    <ThemedText
-                      type="smallBold"
-                      style={{
-                        fontSize: 11,
-                        color: !use12Hour ? theme.onTint : theme.textSecondary,
-                      }}
-                    >
-                      24시간
-                    </ThemedText>
-                  </Pressable>
-                </View>
-              </View>
-
-              {Platform.OS !== "web" ? (
-                <Pressable
-                  onPress={() => {
-                    setMenuOpen(false);
-                    router.push("/settings");
-                  }}
-                  style={[styles.menuItem, { borderBottomColor: theme.border }]}
-                >
-                  <Bell size={16} color={theme.textSecondary} />
-                  <ThemedText type="default" style={{ fontSize: 14, flex: 1 }}>
-                    강의 알림 설정
-                  </ThemedText>
-                </Pressable>
-              ) : null}
-
               <Pressable
                 onPress={() => {
                   setMenuOpen(false);
@@ -1586,42 +1604,14 @@ export function TimetablePanel({
         </ThemedModal>
       ) : null}
 
-      {/* 새 학기 추가 모달 */}
+      {/* 통합 새 학기 추가 모달 */}
       {semesterModalOpen ? (
-        <ThemedModal
-          visible
+        <GradeSemesterForm
+          existingSemesters={store.semesters.map((s) => s.name)}
+          submitting={addSemester.isPending}
+          onAdd={createSemester}
           onClose={() => setSemesterModalOpen(false)}
-          maxWidth={420}
-        >
-          <ModalHeader
-            title="새 학기 추가"
-            onClose={() => setSemesterModalOpen(false)}
-          />
-          <TextInput
-            value={newSemesterName}
-            onChangeText={setNewSemesterName}
-            placeholder="예: 2027년 1학기"
-            placeholderTextColor={theme.textSecondary}
-            maxLength={40}
-            style={[
-              styles.input,
-              {
-                color: theme.text,
-                borderColor: theme.border,
-                backgroundColor: theme.backgroundSelected,
-              },
-            ]}
-          />
-          <View style={styles.detailFooter}>
-            <Button
-              label="취소"
-              size="small"
-              variant="secondary"
-              onPress={() => setSemesterModalOpen(false)}
-            />
-            <Button label="추가" size="small" onPress={createSemester} />
-          </View>
-        </ThemedModal>
+        />
       ) : null}
     </>
   );
@@ -1631,12 +1621,14 @@ function CourseEditorModal({
   initial,
   semesterId,
   existingCourses,
+  clockFormat,
   onClose,
   onSave,
 }: {
   initial: TimetableCourse | null;
   semesterId: string;
   existingCourses: readonly TimetableCourse[];
+  clockFormat: ClockFormat;
   onClose: () => void;
   onSave: (draft: Omit<TimetableCourse, "updatedAt">) => void;
 }) {
@@ -1720,8 +1712,18 @@ function CourseEditorModal({
     );
     if (overlap) {
       setErr(
-        `'${overlap.course.name}' (${DAY_LABELS[overlap.slot.day]} ${formatMinutes(overlap.slot.startMin)}~${formatMinutes(overlap.slot.endMin)}) 수업과 시간이 겹쳐요.`,
+        `'${overlap.course.name}' (${DAY_LABELS[overlap.slot.day]} ${formatMinutesRange(overlap.slot.startMin, overlap.slot.endMin, clockFormat, "~")}) 수업과 시간이 겹쳐요.`,
       );
+      return;
+    }
+    const trimmedCredits = credits.trim();
+    const parsedCredits = trimmedCredits === "" ? 0 : Number(trimmedCredits);
+    if (
+      !Number.isFinite(parsedCredits) ||
+      parsedCredits < 0 ||
+      parsedCredits > 12
+    ) {
+      setErr("학점은 0부터 12 사이의 숫자로 입력해 주세요.");
       return;
     }
     onSave({
@@ -1731,7 +1733,7 @@ function CourseEditorModal({
       name: trimmedName.slice(0, 60),
       professor: professor.trim().slice(0, 40),
       room: room.trim().slice(0, 60),
-      credits: Math.max(0, Math.min(12, Number(credits) || 3)),
+      credits: Math.round(parsedCredits * 10) / 10,
       color,
       slots: parsedSlots,
       memo: "",
@@ -1945,9 +1947,9 @@ function CourseEditorModal({
                           numberOfLines={1}
                           style={{ fontSize: 12, fontVariant: ["tabular-nums"] }}
                         >
-                          {formatSlotTime(
+                          {formatMinutesClock(
                             parseTimeToMinutes(slot.start) ?? 9 * 60,
-                            true,
+                            clockFormat,
                           )}
                         </ThemedText>
                       </View>
@@ -1984,9 +1986,9 @@ function CourseEditorModal({
                           numberOfLines={1}
                           style={{ fontSize: 12, fontVariant: ["tabular-nums"] }}
                         >
-                          {formatSlotTime(
+                          {formatMinutesClock(
                             parseTimeToMinutes(slot.end) ?? 10 * 60 + 30,
-                            true,
+                            clockFormat,
                           )}
                         </ThemedText>
                       </View>
@@ -2035,6 +2037,7 @@ const styles = StyleSheet.create({
   },
   semesterTitleBtn: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   semesterTitleLine: {
@@ -2048,7 +2051,7 @@ const styles = StyleSheet.create({
   headerIconGroup: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 6,
   },
   headerActionBtn: {
     width: 34,
@@ -2095,19 +2098,6 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     borderRadius: Radius.medium,
     borderWidth: 1,
-  },
-  clockToggle: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderRadius: Radius.medium,
-    borderWidth: 1,
-    padding: 3,
-    gap: 2,
-  },
-  clockToggleBtn: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: Radius.small + 2,
   },
   multiBar: {
     flexDirection: "row",
@@ -2213,18 +2203,72 @@ const styles = StyleSheet.create({
     gap: 8,
     flex: 1,
   },
-  detailDot: {
-    width: 12,
-    height: 12,
+  detailColorBadge: {
+    width: 10,
+    height: 22,
     borderRadius: Radius.full,
   },
-  detailMeta: {
-    gap: 6,
+  detailSummaryGrid: {
+    flexDirection: "row",
+    gap: 8,
   },
-  metaRow: {
+  detailInfoTile: {
+    flex: 1,
+    minWidth: 0,
+    borderWidth: 1,
+    borderRadius: Radius.medium,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    gap: 4,
+  },
+  detailTileLabelRow: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 4,
+  },
+  detailTileLabel: {
+    fontSize: 11,
+  },
+  detailTileValue: {
+    fontSize: 13,
+  },
+  detailScheduleBox: {
+    borderWidth: 1,
+    borderRadius: Radius.medium,
+    padding: 12,
     gap: 8,
+  },
+  detailScheduleHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  detailScheduleList: {
+    gap: 8,
+  },
+  detailScheduleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  detailDayPill: {
+    width: 26,
+    height: 24,
+    borderRadius: Radius.small,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  detailDayPillText: {
+    color: "#FFFFFF",
+    fontSize: 11,
+  },
+  detailTimeText: {
+    flex: 1,
+    fontSize: 13,
+    fontVariant: ["tabular-nums"],
+  },
+  detailDurationText: {
+    fontSize: 11,
   },
   detailActions: {
     gap: 8,

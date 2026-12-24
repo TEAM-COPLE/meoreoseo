@@ -45,7 +45,9 @@ export function useNote(id: string | null) {
     queryKey: ['note', userId, id],
     enabled: id !== null && userId !== null,
     gcTime: 0,
-    staleTime: Infinity,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     queryFn: async () => {
       if (id === null) return null;
       if (isDevMode()) return localGetNote(id);

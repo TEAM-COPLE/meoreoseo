@@ -209,9 +209,11 @@ export async function toggleRoutineLogDirect({ routineId, date, done }: ToggleVa
   }
 }
 
+const routineToggleChains = new Map<string, Promise<void>>();
+
 /**
  * 어떤 날의 루틴 완료 표시를 켜거나 끈다. `done` 은 "지금 완료 상태인지"다(누르면 반대로 바뀐다).
- * 누르자마자 화면에 먼저 반영하고, 저장에 실패하면 원래대로 되돌린다.
+ * 같은 항목 연타 시 DB 요청이 역순으로 도착하지 않도록 직렬화하고, 진행 중인 refetch 를 취소한다.
  */
 export function useToggleRoutineLog() {
   const client = useQueryClient();
@@ -232,32 +234,53 @@ export function useToggleRoutineLog() {
 
   return useMutation({
     mutationKey: LOGS_KEY,
-    mutationFn: async ({ routineId, date, done }: ToggleVars) => {
-      const uid = requireUserId();
-      const target = !done;
-      if (isDevMode()) {
-        await localSetRoutineLogDone(routineId, date, target);
-        return;
-      }
-      if (target) {
-        const { error } = await supabase
-          .from('routine_logs')
-          .upsert(
-            { routine_id: routineId, log_date: date },
-            { onConflict: 'routine_id,log_date', ignoreDuplicates: true },
-          );
-        check(error);
-      } else {
-        const { error } = await supabase
-          .from('routine_logs')
-          .delete()
-          .eq('routine_id', routineId)
-          .eq('log_date', date)
-          .eq('user_id', uid);
-        check(error);
+    mutationFn: ({ routineId, date, done }: ToggleVars) => {
+      const key = `${userId ?? 'guest'}:${routineId}:${date}`;
+      const prev = routineToggleChains.get(key) ?? Promise.resolve();
+      const next = prev
+        .catch(() => {})
+        .then(async () => {
+          const uid = requireUserId();
+          const target = !done;
+          if (isDevMode()) {
+            await localSetRoutineLogDone(routineId, date, target);
+            return;
+          }
+          if (target) {
+            const { error } = await supabase
+              .from('routine_logs')
+              .upsert(
+                { routine_id: routineId, log_date: date },
+                { onConflict: 'routine_id,log_date', ignoreDuplicates: true },
+              );
+            check(error);
+          } else {
+            const { error } = await supabase
+              .from('routine_logs')
+              .delete()
+              .eq('routine_id', routineId)
+              .eq('log_date', date)
+              .eq('user_id', uid);
+            check(error);
+          }
+        })
+        .finally(() => {
+          if (routineToggleChains.get(key) === next) {
+            routineToggleChains.delete(key);
+          }
+        });
+      routineToggleChains.set(key, next);
+      return next;
+    },
+    onMutate: async ({ routineId, date, done }: ToggleVars) => {
+      await client.cancelQueries({ queryKey: cacheKey });
+      setCached(routineId, date, !done);
+    },
+    onError: (_error, { routineId, date, done }) => {
+      const key = `${userId ?? 'guest'}:${routineId}:${date}`;
+      if (!routineToggleChains.has(key)) {
+        setCached(routineId, date, done);
       }
     },
-    onMutate: ({ routineId, date, done }: ToggleVars) => setCached(routineId, date, !done),
-    onError: (_error, { routineId, date, done }) => setCached(routineId, date, done),
   });
 }

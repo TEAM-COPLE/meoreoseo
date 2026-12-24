@@ -1,26 +1,49 @@
-import { ChevronDown, ChevronUp, Eye, EyeOff, GripVertical } from 'lucide-react-native';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  Calendar,
+  CalendarDays,
+  Check,
+  CheckSquare,
+  ChevronDown,
+  ChevronUp,
+  CloudSun,
+  Dumbbell,
+  Eye,
+  EyeOff,
+  Flame,
+  GripVertical,
+  LayoutGrid,
+  Newspaper,
+  Repeat,
+  RotateCcw,
+  Timer,
+  type LucideIcon,
+} from 'lucide-react-native';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Animated,
   Dimensions,
   Easing,
-  Platform,
   Pressable,
   StyleSheet,
+  Switch,
   View,
   type AccessibilityActionEvent,
   type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
-  type StyleProp,
-  type ViewStyle,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
 import { ThemedText } from '@/components/themed-text';
+import { Button } from '@/components/ui/button';
+import { getGlassSurfaceStyle } from '@/components/ui/glass-surface';
 import { Radius, Spacing } from '@/constants/theme';
-import { useColorScheme, useTheme, useThemeMode } from '@/hooks/use-theme';
-import { TODAY_SECTION_LABELS, type TodaySectionId } from '@/hooks/use-today-layout';
+import { useTheme, useThemeMode } from '@/hooks/use-theme';
+import {
+  TODAY_SECTION_LABELS,
+  type TodaySectionId,
+  type WebWeatherMode,
+} from '@/hooks/use-today-layout';
 
 /** 상자의 부모 컨테이너 기준 순수 레이아웃 좌표. */
 type Rect = { x: number; y: number; w: number; h: number };
@@ -53,7 +76,22 @@ const EDGE_BOTTOM = 130;
 const AUTO_SCROLL_STEP = 12;
 const SHIFT_DURATION_MS = 120;
 
-function moveItem(order: TodaySectionId[], from: number, to: number) {
+const SECTION_META: Record<
+  TodaySectionId,
+  { icon: LucideIcon; description: string }
+> = {
+  weather: { icon: CloudSun, description: '현재 날씨와 시간별 예보' },
+  timetable: { icon: CalendarDays, description: '오늘 수업과 주간 시간표' },
+  routines: { icon: Repeat, description: '시간대별 하루 루틴 체크' },
+  todos: { icon: CheckSquare, description: '오늘 해야 할 일 목록' },
+  events: { icon: Calendar, description: '오늘 예정된 캘린더 일정' },
+  study: { icon: Timer, description: '공부 타이머와 오늘 누적 시간' },
+  habits: { icon: Flame, description: '매일 습관 체크와 연속 기록' },
+  workouts: { icon: Dumbbell, description: '운동 기록과 주간 요약' },
+  news: { icon: Newspaper, description: '오늘의 주요 이슈 뉴스' },
+};
+
+function moveItem(order: readonly TodaySectionId[], from: number, to: number) {
   const next = [...order];
   const [item] = next.splice(from, 1);
   next.splice(to, 0, item);
@@ -134,7 +172,7 @@ export class BoardDragController {
         return Math.max(0, b.y - (a.y + a.h));
       }
     }
-    return Spacing.three;
+    return Spacing.two;
   }
 
   // ── 끌기 ──
@@ -145,7 +183,6 @@ export class BoardDragController {
     const startIndex = callbacks.order.indexOf(id);
     if (!startRect || startIndex < 0) return;
 
-    // 혹시 남아 있던 이동 애니메이션을 모두 정리한다.
     for (const itemId of callbacks.order) {
       const val = this.translateY(itemId);
       val.stopAnimation();
@@ -188,7 +225,6 @@ export class BoardDragController {
     this.drag = null;
     if (!drag) return;
 
-    // 모든 transform 을 0으로 되돌린 뒤 최종 순서를 한 번에 커밋한다.
     for (const itemId of drag.startOrder) {
       const val = this.translateY(itemId);
       val.stopAnimation();
@@ -270,46 +306,219 @@ export class BoardDragController {
 }
 
 /**
- * 편집 중인 상자 하나. 원래 상자를 그대로 보여 주고,
- * "↑↓", "옮기기" 손잡이, "숨기기" 버튼을 얹는다. 상자 안 버튼은 편집 중에는 눌리지 않는다.
+ * 모바일(앱) 오늘 화면 전용 편집 보드.
+ * - 긴 실시간 카드 위에 버튼을 겹치지 않고, 한 화면에서 전체 구성을 직관적으로 정렬·표시/숨김 제어한다.
  */
-export function EditableBox({
+export function MobileTodayEditBoard({
+  order,
+  hidden,
+  webWeatherMode,
+  webShowSummary,
+  draggingId,
+  controller,
+  onSetWebWeatherMode,
+  onSetWebShowSummary,
+  onReorder,
+  onToggleHidden,
+  onReset,
+  onDone,
+}: {
+  order: readonly TodaySectionId[];
+  hidden: readonly TodaySectionId[];
+  webWeatherMode: WebWeatherMode;
+  webShowSummary: boolean;
+  draggingId: TodaySectionId | null;
+  controller: BoardDragController;
+  onSetWebWeatherMode: (mode: WebWeatherMode) => void;
+  onSetWebShowSummary: (show: boolean) => void;
+  onReorder: (next: TodaySectionId[]) => void;
+  onToggleHidden: (id: TodaySectionId) => void;
+  onReset: () => void;
+  onDone: () => void;
+}) {
+  const theme = useTheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
+  const glassCard = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'card') : null;
+  const surfaceStyle = glassCard ?? {
+    backgroundColor: theme.backgroundElement,
+    borderColor: theme.border,
+  };
+
+  const visibleCount = order.filter((id) => !hidden.includes(id)).length;
+
+  function stepItem(index: number, direction: -1 | 1) {
+    const target = index + direction;
+    if (target < 0 || target >= order.length) return;
+    onReorder(moveItem(order, index, target));
+  }
+
+  return (
+    <View style={styles.boardRoot}>
+      {/* 상단 영역 옵션 카드 */}
+      <View style={[styles.panelCard, surfaceStyle]}>
+        <View style={styles.panelHeader}>
+          <ThemedText type="smallBold" style={styles.panelTitle}>
+            상단 영역 설정
+          </ThemedText>
+        </View>
+
+        <View style={styles.settingRow}>
+          <View style={styles.settingCopy}>
+            <ThemedText type="smallBold">날씨 위치</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary" style={styles.settingDesc}>
+              {webWeatherMode === 'header'
+                ? '상단 바에 간단한 날씨 알약으로 표시'
+                : '오늘 화면 카드 목록에 날씨 블럭 표시'}
+            </ThemedText>
+          </View>
+          <View
+            style={[
+              styles.segTrack,
+              {
+                backgroundColor: theme.backgroundSelected,
+                borderColor: theme.border,
+              },
+            ]}>
+            {(
+              [
+                { mode: 'header' as const, label: '상단', Icon: CloudSun },
+                { mode: 'block' as const, label: '카드', Icon: LayoutGrid },
+              ] as const
+            ).map(({ mode, label, Icon }) => {
+              const active = webWeatherMode === mode;
+              return (
+                <Pressable
+                  key={mode}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => onSetWebWeatherMode(mode)}
+                  style={[styles.segBtn, active && { backgroundColor: theme.tint }]}>
+                  <Icon
+                    size={13}
+                    color={active ? theme.onTint : theme.textSecondary}
+                    strokeWidth={2}
+                  />
+                  <ThemedText
+                    type="smallBold"
+                    style={{
+                      fontSize: 12,
+                      color: active ? theme.onTint : theme.textSecondary,
+                    }}>
+                    {label}
+                  </ThemedText>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
+        <View style={styles.settingRow}>
+          <View style={styles.settingCopy}>
+            <ThemedText type="smallBold">상단 한 줄 요약</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary" style={styles.settingDesc}>
+              오늘의 할 일·일정·루틴 개수를 상단에 요약
+            </ThemedText>
+          </View>
+          <Switch
+            value={webShowSummary}
+            onValueChange={onSetWebShowSummary}
+            trackColor={{ false: theme.border, true: theme.tint }}
+            thumbColor={resolvedScheme === 'dark' ? '#FFFFFF' : '#FFFFFF'}
+          />
+        </View>
+      </View>
+
+      {/* 카드 순서 및 표시 편집 카드 */}
+      <View style={[styles.panelCard, surfaceStyle]}>
+        <View style={styles.panelHeaderRow}>
+          <View style={styles.panelTitleGroup}>
+            <ThemedText type="smallBold" style={styles.panelTitle}>
+              카드 순서 및 표시
+            </ThemedText>
+            <View style={[styles.countBadge, { backgroundColor: theme.tintSoft }]}>
+              <ThemedText type="smallBold" style={{ fontSize: 11, color: theme.tint }}>
+                {visibleCount}/{order.length}
+              </ThemedText>
+            </View>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="기본값으로 초기화"
+            onPress={onReset}
+            style={({ pressed }) => [
+              styles.resetChip,
+              {
+                backgroundColor: theme.backgroundSelected,
+                borderColor: theme.border,
+                opacity: pressed ? 0.72 : 1,
+              },
+            ]}>
+            <RotateCcw size={12} color={theme.textSecondary} strokeWidth={2.2} />
+            <ThemedText type="smallBold" themeColor="textSecondary" style={{ fontSize: 11 }}>
+              초기화
+            </ThemedText>
+          </Pressable>
+        </View>
+
+        <ThemedText type="small" themeColor="textSecondary" style={styles.helperText}>
+          손잡이를 끌어 순서를 바꾸거나 표시 버튼을 눌러 카드를 숨길 수 있어요.
+        </ThemedText>
+
+        <View style={styles.compactList}>
+          {order.map((id, idx) => (
+            <EditableCompactRow
+              key={id}
+              id={id}
+              index={idx}
+              total={order.length}
+              controller={controller}
+              isHidden={hidden.includes(id)}
+              isDragging={draggingId === id}
+              onToggleHidden={() => onToggleHidden(id)}
+              onStep={(dir) => stepItem(idx, dir)}
+            />
+          ))}
+        </View>
+      </View>
+
+      {/* 하단 완료 버튼 */}
+      <View style={styles.doneBar}>
+        <Button
+          label="편집 완료"
+          icon={(c) => <Check size={15} color={c} strokeWidth={2.4} />}
+          onPress={onDone}
+        />
+      </View>
+    </View>
+  );
+}
+
+function EditableCompactRow({
   id,
+  index,
+  total,
   controller,
   isHidden,
   isDragging,
-  canMoveUp = true,
-  canMoveDown = true,
   onToggleHidden,
-  onMove,
-  style,
-  children,
+  onStep,
 }: {
   id: TodaySectionId;
+  index: number;
+  total: number;
   controller: BoardDragController;
   isHidden: boolean;
   isDragging: boolean;
-  canMoveUp?: boolean;
-  canMoveDown?: boolean;
   onToggleHidden: () => void;
-  onMove: (direction: -1 | 1) => void;
-  style?: StyleProp<ViewStyle>;
-  children: ReactNode;
+  onStep: (direction: -1 | 1) => void;
 }) {
   const theme = useTheme();
-  const scheme = useColorScheme();
-  const { isGlass } = useThemeMode();
-  const controlBg = isGlass
-    ? scheme === 'dark'
-      ? 'rgba(22, 22, 28, 0.94)'
-      : 'rgba(255, 255, 255, 0.95)'
-    : theme.backgroundElement;
-  const controlBorder = isGlass
-    ? scheme === 'dark'
-      ? 'rgba(255, 255, 255, 0.22)'
-      : 'rgba(15, 23, 42, 0.16)'
-    : theme.border;
   const label = TODAY_SECTION_LABELS[id];
+  const { icon: Icon, description } = SECTION_META[id];
+  const canMoveUp = index > 0;
+  const canMoveDown = index < total - 1;
   const [dragAnim] = useState(() => new Animated.Value(isDragging ? 1 : 0));
 
   useEffect(() => {
@@ -340,17 +549,13 @@ export function EditableBox({
   );
 
   function handleAccessibilityAction(event: AccessibilityActionEvent) {
-    if (event.nativeEvent.actionName === 'moveUp') onMove(-1);
-    if (event.nativeEvent.actionName === 'moveDown') onMove(1);
+    if (event.nativeEvent.actionName === 'moveUp') onStep(-1);
+    if (event.nativeEvent.actionName === 'moveDown') onStep(1);
   }
 
   const dragScale = dragAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [1, 1.015],
-  });
-  const contentOpacity = dragAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [isHidden ? 0.35 : 1, isHidden ? 0.25 : 0.62],
+    outputRange: [1, 1.02],
   });
 
   return (
@@ -358,9 +563,14 @@ export function EditableBox({
       collapsable={false}
       onLayout={(e) => controller.recordLayout(id, e)}
       style={[
-        style,
+        styles.rowCard,
         {
-          zIndex: isDragging ? 10 : 1,
+          backgroundColor: isDragging
+            ? theme.backgroundElement
+            : theme.backgroundSelected,
+          borderColor: isDragging ? theme.tint : theme.border,
+          borderStyle: isHidden && !isDragging ? 'dashed' : 'solid',
+          zIndex: isDragging ? 20 : 1,
           transform: [
             { translateY: controller.translateY(id) },
             { scale: dragScale },
@@ -368,164 +578,286 @@ export function EditableBox({
         },
         isDragging && styles.dragging,
       ]}>
-      <Animated.View style={[styles.content, { opacity: contentOpacity }]}>{children}</Animated.View>
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          styles.dragBlurOverlay,
-          {
-            opacity: dragAnim,
-            backgroundColor:
-              scheme === 'dark' ? 'rgba(15, 15, 22, 0.34)' : 'rgba(255, 255, 255, 0.42)',
-          },
-          Platform.OS === 'web'
-            ? ({ backdropFilter: 'blur(6px)' } as unknown as ViewStyle)
-            : null,
-        ]}
-      />
-      <View style={styles.controls}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${label} 위로 옮기기`}
-          disabled={!canMoveUp}
-          hitSlop={4}
-          onPress={() => onMove(-1)}
-          style={({ pressed }) => [
-            styles.iconBtn,
+      {/* 왼쪽 드래그 핸들 */}
+      <GestureDetector gesture={dragGesture}>
+        <View
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel={`${label} 순서 이동`}
+          accessibilityHint="위아래로 끌어 순서를 바꿀 수 있습니다"
+          accessibilityActions={[
+            { name: 'moveUp', label: '위로 옮기기' },
+            { name: 'moveDown', label: '아래로 옮기기' },
+          ]}
+          onAccessibilityAction={handleAccessibilityAction}
+          style={styles.dragHandleArea}>
+          <GripVertical
+            size={17}
+            color={isDragging ? theme.tint : theme.textSecondary}
+            strokeWidth={2}
+          />
+        </View>
+      </GestureDetector>
+
+      {/* 아이콘 + 카드 정보 */}
+      <View style={[styles.rowIdentity, { opacity: isHidden ? 0.45 : 1 }]}>
+        <View
+          style={[
+            styles.iconBadge,
             {
-              backgroundColor: controlBg,
-              borderColor: controlBorder,
-              opacity: !canMoveUp ? 0.35 : pressed ? 0.7 : 1,
+              backgroundColor: isHidden ? theme.backgroundElement : theme.tintSoft,
             },
           ]}>
-          <ChevronUp size={15} color={theme.text} strokeWidth={2.2} />
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${label} 아래로 옮기기`}
-          disabled={!canMoveDown}
-          hitSlop={4}
-          onPress={() => onMove(1)}
-          style={({ pressed }) => [
-            styles.iconBtn,
+          <Icon
+            size={16}
+            color={isHidden ? theme.textSecondary : theme.tint}
+            strokeWidth={2}
+          />
+        </View>
+        <View style={styles.rowTextCol}>
+          <ThemedText type="smallBold" numberOfLines={1} style={styles.rowTitle}>
+            {label}
+          </ThemedText>
+          <ThemedText
+            type="small"
+            themeColor="textSecondary"
+            numberOfLines={1}
+            style={styles.rowSubtitle}>
+            {isHidden ? '숨겨짐 · 오늘 화면에 표시 안 됨' : description}
+          </ThemedText>
+        </View>
+      </View>
+
+      {/* 오른쪽 순서 버튼 + 표시/숨김 버튼 */}
+      <View style={styles.rowActions}>
+        <View
+          style={[
+            styles.stepGroup,
             {
-              backgroundColor: controlBg,
-              borderColor: controlBorder,
-              opacity: !canMoveDown ? 0.35 : pressed ? 0.7 : 1,
+              backgroundColor: theme.backgroundElement,
+              borderColor: theme.border,
             },
           ]}>
-          <ChevronDown size={15} color={theme.text} strokeWidth={2.2} />
-        </Pressable>
-        <GestureDetector gesture={dragGesture}>
-          <View
-            accessible
-            accessibilityRole="adjustable"
-            accessibilityLabel={`${label} 상자 옮기기`}
-            accessibilityHint="끌어서 위치를 바꿀 수 있습니다"
-            accessibilityActions={[
-              { name: 'moveUp', label: '앞으로 옮기기' },
-              { name: 'moveDown', label: '뒤로 옮기기' },
-            ]}
-            onAccessibilityAction={handleAccessibilityAction}
-            style={[styles.handle, { backgroundColor: theme.tint }]}>
-            <GripVertical size={14} color={theme.onTint} strokeWidth={2.2} />
-            <ThemedText type="smallBold" selectable={false} style={{ color: theme.onTint }}>
-              옮기기
-            </ThemedText>
-          </View>
-        </GestureDetector>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${label} 위로 옮기기`}
+            disabled={!canMoveUp}
+            hitSlop={4}
+            onPress={() => onStep(-1)}
+            style={({ pressed }) => [
+              styles.stepBtn,
+              { opacity: !canMoveUp ? 0.25 : pressed ? 0.6 : 1 },
+            ]}>
+            <ChevronUp size={14} color={theme.text} strokeWidth={2.2} />
+          </Pressable>
+          <View style={[styles.stepDivider, { backgroundColor: theme.border }]} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${label} 아래로 옮기기`}
+            disabled={!canMoveDown}
+            hitSlop={4}
+            onPress={() => onStep(1)}
+            style={({ pressed }) => [
+              styles.stepBtn,
+              { opacity: !canMoveDown ? 0.25 : pressed ? 0.6 : 1 },
+            ]}>
+            <ChevronDown size={14} color={theme.text} strokeWidth={2.2} />
+          </Pressable>
+        </View>
+
         <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${label} ${isHidden ? '보이기' : '숨기기'}`}
-          hitSlop={6}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: !isHidden }}
+          accessibilityLabel={`${label} ${isHidden ? '표시하기' : '숨기기'}`}
+          hitSlop={4}
           onPress={onToggleHidden}
           style={({ pressed }) => [
-            styles.pill,
+            styles.visBtn,
             {
-              backgroundColor: controlBg,
-              borderColor: controlBorder,
-              opacity: pressed ? 0.7 : 1,
+              backgroundColor: isHidden ? theme.backgroundElement : theme.tintSoft,
+              borderColor: isHidden ? theme.border : theme.tint,
+              opacity: pressed ? 0.72 : 1,
             },
           ]}>
           {isHidden ? (
-            <Eye size={14} color={theme.tint} strokeWidth={1.9} />
+            <EyeOff size={14} color={theme.textSecondary} strokeWidth={2} />
           ) : (
-            <EyeOff size={14} color={theme.textSecondary} strokeWidth={1.9} />
+            <Eye size={14} color={theme.tint} strokeWidth={2} />
           )}
-          <ThemedText type="smallBold" selectable={false} themeColor={isHidden ? 'tint' : 'text'}>
-            {isHidden ? '보이기' : '숨기기'}
-          </ThemedText>
         </Pressable>
       </View>
-      {isHidden ? (
-        <View style={styles.hiddenBadge}>
-          <ThemedText type="smallBold" themeColor="textSecondary" selectable={false}>
-            숨긴 상자 · 오늘 화면에 안 보여요
-          </ThemedText>
-        </View>
-      ) : null}
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  content: {
-    pointerEvents: 'none',
+  boardRoot: {
+    gap: Spacing.three,
   },
-  dragBlurOverlay: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
+  panelCard: {
     borderRadius: Radius.large,
+    borderWidth: 1,
+    padding: Spacing.three + 2,
+    gap: Spacing.two + 2,
+  },
+  panelHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  panelHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  panelTitleGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  panelTitle: {
+    fontSize: 15,
+  },
+  countBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: Radius.full,
+  },
+  resetChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+  },
+  helperText: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: -2,
+  },
+  settingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.three,
+  },
+  settingCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  settingDesc: {
+    fontSize: 11,
+    lineHeight: 15,
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    width: '100%',
+  },
+  segTrack: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 3,
+    borderRadius: Radius.medium,
+    borderWidth: 1,
+    gap: 2,
+  },
+  segBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    minHeight: 30,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radius.small + 2,
+  },
+  compactList: {
+    gap: Spacing.two,
+  },
+  rowCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: Radius.medium,
+    borderWidth: 1,
+    paddingVertical: 8,
+    paddingRight: 10,
+    paddingLeft: 2,
+    gap: 6,
   },
   dragging: {
     shadowColor: '#000',
-    shadowOpacity: 0.25,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 8,
+    shadowOpacity: 0.24,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 10,
   },
-  controls: {
-    position: 'absolute',
-    top: Spacing.two,
-    right: Spacing.two,
+  dragHandleArea: {
+    width: 34,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowIdentity: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  iconBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: Radius.small + 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  rowTextCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
+  },
+  rowTitle: {
+    fontSize: 14,
+  },
+  rowSubtitle: {
+    fontSize: 11,
+  },
+  rowActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    flexShrink: 0,
   },
-  iconBtn: {
+  stepGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: Radius.small + 2,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  stepBtn: {
+    width: 28,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 16,
+  },
+  visBtn: {
     width: 32,
-    height: 32,
+    height: 30,
     borderRadius: Radius.small + 2,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  handle: {
-    minHeight: 32,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    paddingHorizontal: Spacing.two + 2,
-    borderRadius: Radius.small + 2,
-  },
-  pill: {
-    minHeight: 32,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    paddingHorizontal: Spacing.two + 2,
-    borderRadius: Radius.small + 2,
-    borderWidth: 1,
-  },
-  hiddenBadge: {
-    position: 'absolute',
-    left: Spacing.three,
-    bottom: Spacing.two,
-    pointerEvents: 'none',
+  doneBar: {
+    paddingTop: Spacing.one,
   },
 });
