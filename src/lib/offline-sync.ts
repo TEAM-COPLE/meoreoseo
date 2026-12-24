@@ -35,7 +35,9 @@ function snapshotHasData(s: LocalDbSnapshot): boolean {
     s.weatherCity !== null ||
     s.studyProfile !== null ||
     s.studySubjects.length > 0 ||
-    s.studySessions.length > 0
+    s.studySessions.length > 0 ||
+    s.workouts.length > 0 ||
+    s.bodyProfile !== null
   );
 }
 
@@ -346,7 +348,37 @@ export async function migrateOfflineDataToCloud(
     }
   }
 
-  // 10. 오늘 화면 카드 배치 복사 (클라우드 계정에 아직 배치가 없을 때만)
+  // 10. 운동 기록 + 신체 정보 (신체 정보는 더 최근에 고친 쪽을 남긴다)
+  if (snapshot.workouts.length > 0) {
+    const rows: Database['public']['Tables']['workouts']['Insert'][] = snapshot.workouts.map(
+      (w) => ({ ...w, user_id: userId }),
+    );
+    for (const batch of chunked(rows)) {
+      const { error } = await supabase.from('workouts').upsert(batch, { onConflict: 'id' });
+      if (error) {
+        failedTables.push('workouts');
+        break;
+      }
+    }
+  }
+  if (snapshot.bodyProfile) {
+    const local = snapshot.bodyProfile;
+    const { data: cloud, error: readError } = await supabase
+      .from('body_profiles')
+      .select('updated_at')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (readError) {
+      failedTables.push('body_profiles');
+    } else if (!cloud || Date.parse(cloud.updated_at) < Date.parse(local.updated_at)) {
+      const { error } = await supabase
+        .from('body_profiles')
+        .upsert({ ...local, user_id: userId }, { onConflict: 'user_id' });
+      if (error) failedTables.push('body_profiles');
+    }
+  }
+
+  // 11. 오늘 화면 카드 배치 복사 (클라우드 계정에 아직 배치가 없을 때만)
   try {
     const [localLayout, cloudLayout] = await Promise.all([
       AsyncStorage.getItem(`${TODAY_LAYOUT_PREFIX}${DEV_USER_ID}`),
@@ -386,6 +418,8 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
     profileRes,
     subjectsRes,
     sessionsRes,
+    workoutsRes,
+    bodyProfileRes,
   ] = await Promise.all([
     supabase.from('tags').select('*').eq('user_id', userId),
     supabase.from('todos').select('*').eq('user_id', userId),
@@ -399,6 +433,8 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
     supabase.from('study_profiles').select('*').eq('user_id', userId).maybeSingle(),
     supabase.from('study_subjects').select('*').eq('user_id', userId),
     supabase.from('study_sessions').select('*').eq('user_id', userId),
+    supabase.from('workouts').select('*').eq('user_id', userId),
+    supabase.from('body_profiles').select('*').eq('user_id', userId).maybeSingle(),
   ]);
 
   const errors = [
@@ -414,6 +450,8 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
     profileRes.error,
     subjectsRes.error,
     sessionsRes.error,
+    workoutsRes.error,
+    bodyProfileRes.error,
   ].filter(Boolean);
 
   if (errors.length > 0) {
@@ -457,6 +495,10 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
     studyProfile: profileRes.data ? { ...profileRes.data, user_id: DEV_USER_ID } : null,
     studySubjects: (subjectsRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
     studySessions: (sessionsRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
+    workouts: (workoutsRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
+    bodyProfile: bodyProfileRes.data
+      ? { ...bodyProfileRes.data, user_id: DEV_USER_ID }
+      : null,
   };
 
   await replaceLocalSnapshot(snapshot);

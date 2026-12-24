@@ -6,7 +6,7 @@ import { Card, Screen } from '@/components/ui/screen';
 import {
   COPYRIGHT_TEXT,
   LEGAL_CONTACT_EMAIL,
-  LEGAL_EFFECTIVE_DATE,
+  TERMS_EFFECTIVE_DATE,
   TERMS_SECTIONS,
 } from '@/constants/legal';
 import { Spacing } from '@/constants/theme';
@@ -24,7 +24,7 @@ export default function TermsScreen() {
     <Screen title="서비스 이용약관" onBack={leave} hideSettings>
       <Card>
         <ThemedText type="small" themeColor="textSecondary">
-          시행일: {LEGAL_EFFECTIVE_DATE}
+          시행일: {TERMS_EFFECTIVE_DATE}
         </ThemedText>
         <ThemedText type="small" selectable style={styles.body}>
           멀어서 앱 및 웹 서비스를 이용하실 때 적용되는 기본 약속과 안내 사항입니다.
