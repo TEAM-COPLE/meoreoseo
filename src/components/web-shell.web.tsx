@@ -1,13 +1,19 @@
 import { Image } from 'expo-image';
 import { Link, router, usePathname } from 'expo-router';
 import {
+  ArrowUpDown,
   BarChart3,
   Calendar,
+  Check,
   CheckSquare,
+  ChevronDown,
+  ChevronUp,
   Dumbbell,
+  GripVertical,
   ListChecks,
   PanelLeftClose,
   PanelLeftOpen,
+  RotateCcw,
   Search,
   Settings,
   StickyNote,
@@ -15,7 +21,7 @@ import {
   Timer,
   type LucideIcon,
 } from 'lucide-react-native';
-import { useEffect, useRef, useState, type ComponentRef, type PropsWithChildren } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef, type PropsWithChildren } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -34,6 +40,7 @@ import {
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useResponsive } from '@/hooks/use-responsive';
 import { useColorScheme, useTheme, useThemeMode } from '@/hooks/use-theme';
+import { isSameNavOrder, moveNavItem, readNavOrder, saveNavOrder } from '@/lib/nav-order';
 import { useTabPreferences } from '@/lib/tab-preferences';
 
 const DESKTOP_BREAKPOINT = 960;
@@ -85,6 +92,8 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/report', label: '리포트', Icon: BarChart3, match: (p) => p === '/report' },
 ];
 
+const DEFAULT_NAV_ORDER: readonly NavHref[] = NAV_ITEMS.map((item) => item.href);
+
 const HIDEABLE_TABS = new Set(['/todos', '/calendar', '/study', '/notes']);
 
 const SHELL_EXCLUDED_PATHS = new Set(['/sign-in', '/auth-callback']);
@@ -118,11 +127,58 @@ export function WebShell({
   const responsive = useResponsive();
   const [collapsed, setCollapsed] = useState(readInitialCollapsed);
   const [tooltip, setTooltip] = useState<{ label: string; top: number } | null>(null);
+  const [navOrder, setNavOrder] = useState(() => readNavOrder(DEFAULT_NAV_ORDER));
+  const [editingOrder, setEditingOrder] = useState(false);
+  const [draggingHref, setDraggingHref] = useState<NavHref | null>(null);
+  const navListRef = useRef<ComponentRef<typeof View>>(null);
   const contentRef = useRef<ComponentRef<typeof View>>(null);
   const prevPathRef = useRef(pathname);
 
   const showShell = enabled && !SHELL_EXCLUDED_PATHS.has(pathname);
   const isDesktop = width >= DESKTOP_BREAKPOINT;
+
+  const visibleNavItems = useMemo(
+    () =>
+      navOrder
+        .map((href) => NAV_ITEMS.find((item) => item.href === href))
+        .filter((item): item is NavItem => item !== undefined)
+        .filter(
+          (item) =>
+            !HIDEABLE_TABS.has(item.href) ||
+            !hiddenTabs.has(item.href as '/todos' | '/calendar' | '/study' | '/notes'),
+        ),
+    [navOrder, hiddenTabs],
+  );
+
+  // 바꾼 메뉴 순서를 이 브라우저에 저장한다.
+  useEffect(() => {
+    saveNavOrder(navOrder, DEFAULT_NAV_ORDER);
+  }, [navOrder]);
+
+  // 순서 편집 중 메뉴를 끌면, 포인터가 있는 줄로 바로 옮긴다.
+  useEffect(() => {
+    if (!draggingHref) return;
+    const visible = visibleNavItems.map((item) => item.href);
+
+    const handleMove = (event: PointerEvent) => {
+      const list = navListRef.current as unknown as HTMLElement | null;
+      if (!list) return;
+      const rect = list.getBoundingClientRect();
+      if (rect.height <= 0) return;
+      const index = Math.floor(((event.clientY - rect.top) / rect.height) * visible.length);
+      setNavOrder((prev) => moveNavItem(prev, visible, draggingHref, index));
+    };
+    const handleEnd = () => setDraggingHref(null);
+
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleEnd);
+    window.addEventListener('pointercancel', handleEnd);
+    return () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleEnd);
+      window.removeEventListener('pointercancel', handleEnd);
+    };
+  }, [draggingHref, visibleNavItems]);
 
   // 웹 전역 스크롤바 숨김 (스크롤 기능은 유지)
   useEffect(() => {
@@ -162,6 +218,7 @@ export function WebShell({
 
   function toggleCollapsed() {
     setTooltip(null);
+    setEditingOrder(false);
     setCollapsed((prev) => {
       const next = !prev;
       try {
@@ -173,6 +230,18 @@ export function WebShell({
       }
       return next;
     });
+  }
+
+  function toggleOrderEditing() {
+    // 접힌 사이드바에는 편집 버튼을 놓을 자리가 없어서 먼저 펼친다.
+    if (!editingOrder && collapsed) toggleCollapsed();
+    setTooltip(null);
+    setEditingOrder(!editingOrder);
+  }
+
+  function stepNavItem(href: NavHref, index: number, direction: -1 | 1) {
+    const visible = visibleNavItems.map((item) => item.href);
+    setNavOrder((prev) => moveNavItem(prev, visible, href, index + direction));
   }
 
   function showTooltip(label: string, event: unknown) {
@@ -193,11 +262,6 @@ export function WebShell({
     router.navigate(href);
   }
 
-  const visibleNavItems = NAV_ITEMS.filter(
-    (item) =>
-      !HIDEABLE_TABS.has(item.href) ||
-      !hiddenTabs.has(item.href as '/todos' | '/calendar' | '/study' | '/notes'),
-  );
   const visibleTopBarTabs = visibleNavItems.filter(
     (item) => item.href === '/' || HIDEABLE_TABS.has(item.href),
   );
@@ -270,6 +334,97 @@ export function WebShell({
             numberOfLines={1}
             style={styles.noWrapText}>
             {item.label}
+          </ThemedText>
+        </View>
+      </Pressable>
+    );
+  }
+
+  /** 순서 편집 중에 보이는 줄. 끌거나 위·아래 버튼으로 옮긴다. */
+  function renderOrderRow(item: NavItem, index: number) {
+    const Icon = item.Icon;
+    const dragging = draggingHref === item.href;
+    const isFirst = index === 0;
+    const isLast = index === visibleNavItems.length - 1;
+    return (
+      <View
+        key={item.href}
+        style={[
+          styles.sidebarItem,
+          {
+            backgroundColor: dragging ? theme.backgroundSelected : 'transparent',
+            borderColor: dragging ? theme.tint : theme.border,
+            borderWidth: 1,
+          },
+        ]}>
+        <View
+          onPointerDown={(event) => {
+            if (event.nativeEvent.button === 0) setDraggingHref(item.href);
+          }}
+          style={[styles.dragArea, dragging ? styles.dragAreaActive : null]}>
+          <GripVertical size={14} color={theme.textSecondary} strokeWidth={2} />
+          <Icon size={16} color={theme.text} strokeWidth={1.8} />
+          <ThemedText type="small" numberOfLines={1} style={[styles.noWrapText, styles.dragLabel]}>
+            {item.label}
+          </ThemedText>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${item.label} 위로 옮기기`}
+          disabled={isFirst}
+          onPress={() => stepNavItem(item.href, index, -1)}
+          style={({ pressed }) => [
+            styles.orderBtn,
+            { opacity: isFirst ? 0.25 : pressed ? 0.6 : 1 },
+          ]}>
+          <ChevronUp size={15} color={theme.text} strokeWidth={2.2} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${item.label} 아래로 옮기기`}
+          disabled={isLast}
+          onPress={() => stepNavItem(item.href, index, 1)}
+          style={({ pressed }) => [
+            styles.orderBtn,
+            { opacity: isLast ? 0.25 : pressed ? 0.6 : 1 },
+          ]}>
+          <ChevronDown size={15} color={theme.text} strokeWidth={2.2} />
+        </Pressable>
+      </View>
+    );
+  }
+
+  /** 사이드바 아래쪽의 작은 동작 버튼(순서 편집, 기본 순서 등) */
+  function renderSidebarAction(label: string, Icon: LucideIcon, onPress: () => void) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        onPress={onPress}
+        onHoverIn={(e) => showTooltip(label, e)}
+        onHoverOut={hideTooltip}
+        style={({ pressed, hovered }) => [
+          styles.sidebarItem,
+          styles.smoothItem,
+          {
+            backgroundColor: hovered || pressed ? theme.backgroundSelected : 'transparent',
+            borderColor: 'transparent',
+            borderWidth: 1,
+          },
+          pressed && styles.pressed,
+        ]}>
+        <View style={styles.iconSlot}>
+          <Icon size={16} color={theme.textSecondary} strokeWidth={1.85} />
+        </View>
+        <View
+          pointerEvents={collapsed ? 'none' : 'auto'}
+          style={[styles.labelWrap, collapsed ? styles.labelHidden : styles.labelVisible]}>
+          <ThemedText
+            type="small"
+            themeColor="textSecondary"
+            numberOfLines={1}
+            style={styles.noWrapText}>
+            {label}
           </ThemedText>
         </View>
       </Pressable>
@@ -355,13 +510,21 @@ export function WebShell({
             </View>
           </Pressable>
 
-          <View style={styles.sidebarNavList}>
-            {visibleNavItems.map(renderSidebarButton)}
+          <View ref={navListRef} style={styles.sidebarNavList}>
+            {visibleNavItems.map(editingOrder ? renderOrderRow : renderSidebarButton)}
           </View>
 
           <View style={styles.sidebarSpacer} />
 
           <View style={[styles.sidebarFooter, { borderTopColor: theme.border }]}>
+            {editingOrder && !isSameNavOrder(navOrder, DEFAULT_NAV_ORDER)
+              ? renderSidebarAction('기본 순서로', RotateCcw, () =>
+                  setNavOrder([...DEFAULT_NAV_ORDER]),
+                )
+              : null}
+            {editingOrder
+              ? renderSidebarAction('편집 완료', Check, toggleOrderEditing)
+              : renderSidebarAction('메뉴 순서 편집', ArrowUpDown, toggleOrderEditing)}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={collapsed ? '사이드바 펼치기' : '사이드바 접기'}
@@ -705,6 +868,30 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     overflow: 'hidden',
+  },
+  dragArea: {
+    flex: 1,
+    minWidth: 0,
+    height: 36,
+    paddingLeft: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    cursor: 'grab',
+    userSelect: 'none',
+    touchAction: 'none',
+  } as unknown as ViewStyle,
+  dragAreaActive: {
+    cursor: 'grabbing',
+  } as unknown as ViewStyle,
+  dragLabel: {
+    flexShrink: 1,
+  },
+  orderBtn: {
+    width: 26,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   sidebarSpacer: {
     flex: 1,
