@@ -33,6 +33,8 @@ const SOURCE_LABELS: Record<string, string> = {
   note: "메모",
   weather: "날씨",
   "weather-city": "날씨 지역",
+  timetable: "시간표",
+  "study-relay": "과목 릴레이",
   "weather-search": "지역 검색",
   "notification-settings": "알림 설정",
   app: "앱",

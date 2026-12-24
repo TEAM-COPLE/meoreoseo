@@ -19,7 +19,7 @@ import {
     Trash2,
     User,
 } from "lucide-react-native";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     Keyboard,
     Platform,
@@ -31,6 +31,7 @@ import {
     View,
 } from "react-native";
 
+import { SyncNotice } from "@/components/study/sync-notice";
 import { ThemedText } from "@/components/themed-text";
 import { Button } from "@/components/ui/button";
 import { TimetableSkeleton } from "@/components/ui/loading-animation";
@@ -47,6 +48,8 @@ import { useResponsive } from "@/hooks/use-responsive";
 import { useAddStudySubjects, useStudySubjects } from "@/hooks/use-study";
 import { useTheme } from "@/hooks/use-theme";
 import { useAuth } from "@/lib/auth";
+import { DEVICE_SAVE_FAILED, syncErrorMessage } from "@/lib/device-sync";
+import { reportError } from "@/lib/error-report";
 import { confirm, errorMessage } from "@/lib/format";
 import { formatAverage, mainAverage } from "@/lib/grades";
 import { queryClient } from "@/lib/query";
@@ -55,20 +58,16 @@ import { vibrateTimer } from "@/lib/timer-haptics";
 import {
     createTimetableId,
     DAY_LABELS,
-    deleteCourseRemote,
-    deleteSemesterRemote,
     findOverlappingCourse,
     formatMinutes,
     formatTimeInput,
-    loadTimetableStore,
     parseTimetableImportCode,
     parseTimeToMinutes,
     saveTimetableStore,
+    syncTimetable,
     TIMETABLE_AI_PROMPT,
     TIMETABLE_PALETTE,
     totalSemesterCredits,
-    upsertCourseRemote,
-    upsertSemesterRemote,
     type ImportedTimetableCourse,
     type TimetableCourse,
     type TimetableSemester,
@@ -176,15 +175,23 @@ export function TimetablePanel({
   const gradeCourses = useGradeCourses();
   const gradeSettings = useGradeSettings();
 
-  useEffect(() => {
-    let alive = true;
-    loadTimetableStore(userId).then((loaded) => {
-      if (alive) setStore(loaded);
-    });
-    return () => {
-      alive = false;
-    };
+  // 서버에 저장하지 못했을 때 보여줄 안내
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  // 화면에서 고친 횟수. 서버와 맞추는 사이에 또 고쳤으면 그 결과로 화면을 덮어쓰지 않는다.
+  const editCount = useRef(0);
+
+  const syncWithServer = useCallback(async () => {
+    const startedAt = editCount.current;
+    const { store: synced, error } = await syncTimetable(userId);
+    if (startedAt !== editCount.current) return;
+    setStore(synced);
+    setSyncMessage(syncErrorMessage(error));
   }, [userId]);
+
+  useEffect(() => {
+    editCount.current += 1;
+    syncWithServer().catch((e) => reportError("timetable", e));
+  }, [syncWithServer]);
 
   const activeSemester = useMemo(
     () =>
@@ -249,9 +256,19 @@ export function TimetablePanel({
     return arr;
   }, [startHour, endHour]);
 
-  async function persist(next: TimetableStore) {
+  /** 바뀐 시간표를 기기에 저장하고 서버에도 올린다. 지운 학기·과목은 deletedIds 로 알려준다. */
+  async function persist(next: TimetableStore, deletedIds: string[] = []) {
+    editCount.current += 1;
     setStore(next);
-    await saveTimetableStore(userId, next);
+    try {
+      await saveTimetableStore(userId, next, deletedIds);
+    } catch (e) {
+      setSyncMessage(DEVICE_SAVE_FAILED);
+      reportError("timetable", e);
+      return;
+    }
+    // 서버 응답을 기다리느라 화면이 멈추지 않게 뒤에서 올린다.
+    syncWithServer().catch((e) => reportError("timetable", e));
     queryClient.invalidateQueries({ queryKey: ["timetable-notifications"] });
     queryClient.invalidateQueries({ queryKey: ["timetable"] });
   }
@@ -264,8 +281,6 @@ export function TimetablePanel({
       updatedAt: new Date().toISOString(),
     }));
     await persist({ ...store, semesters: nextSemesters });
-    const target = nextSemesters.find((s) => s.id === semesterId);
-    if (target) await upsertSemesterRemote(userId, target);
   }
 
   async function createSemester() {
@@ -283,10 +298,13 @@ export function TimetablePanel({
     };
     const nextSemesters = [
       created,
-      ...store.semesters.map((s) => ({ ...s, isActive: false })),
+      ...store.semesters.map((s) => ({
+        ...s,
+        isActive: false,
+        updatedAt: created.updatedAt,
+      })),
     ];
     await persist({ ...store, semesters: nextSemesters });
-    await upsertSemesterRemote(userId, created);
     setNewSemesterName("");
     setSemesterModalOpen(false);
   }
@@ -348,8 +366,6 @@ export function TimetablePanel({
       ? store.courses.map((c) => (c.id === updated.id ? updated : c))
       : [...store.courses, updated];
     await persist({ ...store, courses: nextCourses });
-    await upsertSemesterRemote(userId, activeSemester);
-    await upsertCourseRemote(userId, updated);
     setEditingCourse(null);
     setSelectedCourse(null);
     if (!exists) {
@@ -366,8 +382,7 @@ export function TimetablePanel({
     });
     if (!ok) return;
     const nextCourses = store.courses.filter((c) => c.id !== course.id);
-    await persist({ ...store, courses: nextCourses });
-    await deleteCourseRemote(userId, course.id);
+    await persist({ ...store, courses: nextCourses }, [course.id]);
     setSelectedCourse(null);
   }
 
@@ -389,10 +404,7 @@ export function TimetablePanel({
     if (!ok) return;
     const idSet = new Set(selectedIds);
     const nextCourses = store.courses.filter((c) => !idSet.has(c.id));
-    await persist({ ...store, courses: nextCourses });
-    for (const id of selectedIds) {
-      await deleteCourseRemote(userId, id);
-    }
+    await persist({ ...store, courses: nextCourses }, selectedIds);
     setSelectedIds([]);
     setSelectMode(false);
   }
@@ -409,30 +421,27 @@ export function TimetablePanel({
     });
     if (!ok) return;
 
-    const toDeleteCourses = semesterCourses;
+    const deletedCourseIds = semesterCourses.map((c) => c.id);
     if (hasMultipleSemesters) {
       const remainingSemesters = store.semesters
         .filter((s) => s.id !== activeSemester.id)
-        .map((s, idx) => ({ ...s, isActive: idx === 0 }));
+        .map((s, idx) => ({
+          ...s,
+          isActive: idx === 0,
+          updatedAt: new Date().toISOString(),
+        }));
       const remainingCourses = store.courses.filter(
         (c) => c.semesterId !== activeSemester.id,
       );
-      await persist({
-        semesters: remainingSemesters,
-        courses: remainingCourses,
-      });
-      await deleteSemesterRemote(userId, activeSemester.id);
-      if (remainingSemesters[0]) {
-        await upsertSemesterRemote(userId, remainingSemesters[0]);
-      }
+      await persist(
+        { semesters: remainingSemesters, courses: remainingCourses },
+        [activeSemester.id, ...deletedCourseIds],
+      );
     } else {
       const remainingCourses = store.courses.filter(
         (c) => c.semesterId !== activeSemester.id,
       );
-      await persist({ ...store, courses: remainingCourses });
-      for (const c of toDeleteCourses) {
-        await deleteCourseRemote(userId, c.id);
-      }
+      await persist({ ...store, courses: remainingCourses }, deletedCourseIds);
     }
     setSelectedIds([]);
     setSelectMode(false);
@@ -564,17 +573,10 @@ export function TimetablePanel({
       ? [...otherSemesterCourses, ...accepted]
       : [...store.courses, ...accepted];
 
-    await persist({ ...store, courses: nextCourses });
-    await upsertSemesterRemote(userId, activeSemester);
-
-    if (shouldReplace) {
-      for (const old of semesterCourses) {
-        await deleteCourseRemote(userId, old.id);
-      }
-    }
-    for (const c of accepted) {
-      await upsertCourseRemote(userId, c);
-    }
+    await persist(
+      { ...store, courses: nextCourses },
+      shouldReplace ? semesterCourses.map((c) => c.id) : [],
+    );
 
     setAiImportOpen(false);
     setImportCode("");
@@ -596,6 +598,7 @@ export function TimetablePanel({
   return (
     <>
       <Card>
+        <SyncNotice message={syncMessage} onRetry={() => persist(store)} />
         {/* 깔끔한 단일 헤더: 학기명·학점(좌) + 과목 추가 / 더보기 메뉴(우) */}
         <View style={styles.cleanHeader}>
           <Pressable

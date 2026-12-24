@@ -414,11 +414,11 @@ export type Database = {
       study_live: Table<StudyLiveRow, 'user_id' | 'subject_name' | 'updated_at'>;
       study_groups: Table<StudyGroupRow, 'id' | 'description' | 'created_at'>;
       study_group_members: Table<StudyGroupMemberRow, 'joined_at'>;
-      study_relay_courses: Table<
+      study_relay_courses_v2: Table<
         StudyRelayCourseRow,
         'id' | 'user_id' | 'steps' | 'auto_advance' | 'created_at' | 'updated_at'
       >;
-      timetable_semesters: Table<
+      timetable_semesters_v2: Table<
         TimetableSemesterRow,
         | 'id'
         | 'user_id'
@@ -429,7 +429,7 @@ export type Database = {
         | 'created_at'
         | 'updated_at'
       >;
-      timetable_courses: Table<
+      timetable_courses_v2: Table<
         TimetableCourseRow,
         | 'id'
         | 'user_id'

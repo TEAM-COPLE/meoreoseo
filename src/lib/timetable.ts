@@ -1,10 +1,31 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { isDevMode } from './auth';
+import {
+  assertSignedInAs,
+  createSyncRunner,
+  emptySyncMeta,
+  mergeLocalRows,
+  mergeRemoteRows,
+  needsUpload,
+  readSyncMeta,
+  removeWithMeta,
+  timeOf,
+  toSyncError,
+  uploadRows,
+  withStoreLock,
+  writeWithMeta,
+  type SyncError,
+  type SyncMeta,
+} from './device-sync';
+import { DEV_USER_ID } from './local-db';
 import { supabase } from './supabase';
 
 /**
  * 대학교 시간표 데이터 모델 · 로컬/클라우드 저장.
+ *
+ * 기기에 먼저 저장하고 서버(timetable_semesters_v2, timetable_courses_v2)와 맞춘다.
+ * 합치는 규칙은 device-sync.ts 맨 위에 적혀 있다.
  */
 
 export const DAY_LABELS = ['월', '화', '수', '목', '금', '토', '일'] as const;
@@ -473,165 +494,310 @@ function normalizeSlots(raw: unknown): TimetableSlot[] {
   return out;
 }
 
-export async function loadTimetableStore(userId: string | null): Promise<TimetableStore> {
-  let local: TimetableStore | null = null;
+/** 기기에 저장된 시간표를 읽는다. 저장된 것이 없으면 학기·과목이 빈 목록이다. */
+async function readDevice(
+  userId: string | null,
+): Promise<{ store: TimetableStore; meta: SyncMeta }> {
+  const key = storageKey(userId);
+  const [raw, meta] = await Promise.all([AsyncStorage.getItem(key), readSyncMeta(key)]);
+  let parsed: Partial<TimetableStore> = {};
   try {
-    const raw = await AsyncStorage.getItem(storageKey(userId));
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<TimetableStore>;
-      if (Array.isArray(parsed.semesters) && parsed.semesters.length > 0) {
-        local = {
-          semesters: parsed.semesters,
-          courses: Array.isArray(parsed.courses) ? parsed.courses : [],
-        };
-      }
-    }
+    parsed = raw ? (JSON.parse(raw) as Partial<TimetableStore>) : {};
   } catch {
-    local = null;
+    // 저장된 글자가 깨졌으면 읽을 수 있는 것이 없다.
   }
-
-  if (userId && !isDevMode()) {
-    try {
-      const [semRes, courseRes] = await Promise.all([
-        supabase
-          .from('timetable_semesters')
-          .select('*')
-          .eq('user_id', userId)
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('timetable_courses')
-          .select('*')
-          .eq('user_id', userId)
-          .order('created_at', { ascending: true }),
-      ]);
-      if (!semRes.error && semRes.data && semRes.data.length > 0) {
-        const semesters: TimetableSemester[] = semRes.data.map((r) => ({
-          id: r.id,
-          name: r.name,
-          isActive: r.is_active,
-          startHour: r.start_hour,
-          endHour: r.end_hour,
-          showWeekend: r.show_weekend,
-          updatedAt: r.updated_at,
-        }));
-        const courses: TimetableCourse[] = (courseRes.data ?? []).map((r) => ({
-          id: r.id,
-          semesterId: r.semester_id,
-          subjectId: r.subject_id,
-          name: r.name,
-          professor: r.professor,
-          room: r.room,
-          credits: Number(r.credits) || 3,
-          color: r.color,
-          slots: normalizeSlots(r.slots),
-          memo: r.memo,
-          updatedAt: r.updated_at,
-        }));
-        const remote = { semesters, courses };
-        await AsyncStorage.setItem(storageKey(userId), JSON.stringify(remote)).catch(() => {});
-        return remote;
-      }
-    } catch {
-      // 오프라인 또는 마이그레이션 전이면 로컬 유지
-    }
-  }
-
-  if (local) return local;
-  const fresh: TimetableStore = {
-    semesters: [createDefaultSemester()],
-    courses: [],
+  const store = {
+    semesters: Array.isArray(parsed.semesters) ? parsed.semesters : [],
+    courses: Array.isArray(parsed.courses) ? parsed.courses : [],
   };
-  await AsyncStorage.setItem(storageKey(userId), JSON.stringify(fresh)).catch(() => {});
-  return fresh;
+  return { store, meta };
 }
 
+/**
+ * 선택된 학기가 하나가 아니면 하나만 남긴다. 여러 기기의 시간표를 합치면 둘 이상이 될 수 있다.
+ * 과목이 있는 학기를 먼저, 그다음 더 최근에 고친 학기를 고른다.
+ */
+function keepOneActive(store: TimetableStore): TimetableStore {
+  const active = store.semesters.filter((s) => s.isActive);
+  if (active.length === 1 || store.semesters.length === 0) return store;
+  const hasCourse = new Set(store.courses.map((c) => c.semesterId));
+  const [chosen] = [...(active.length > 0 ? active : store.semesters)].sort(
+    (a, b) =>
+      Number(hasCourse.has(b.id)) - Number(hasCourse.has(a.id)) || timeOf(b) - timeOf(a),
+  );
+  return {
+    ...store,
+    semesters: store.semesters.map((s) => ({ ...s, isActive: s.id === chosen.id })),
+  };
+}
+
+/** 기기에 있던 시간표에 next 를 더한다. deleted 에 적힌 학기·과목은 뺀다. */
+function mergeIntoStore(
+  stored: TimetableStore,
+  next: TimetableStore,
+  deleted: ReadonlySet<string>,
+): TimetableStore {
+  return keepOneActive({
+    semesters: mergeLocalRows(stored.semesters, next.semesters, deleted),
+    // 학기를 지웠으면 그 학기의 과목도 함께 뺀다.
+    courses: mergeLocalRows(stored.courses, next.courses, deleted).filter(
+      (c) => !deleted.has(c.semesterId),
+    ),
+  });
+}
+
+/**
+ * 시간표를 기기에 저장한다. 지운 학기·과목의 id 는 deletedIds 로 꼭 알려준다.
+ * (알려주지 않고 목록에서 빼기만 하면, 화면이 아직 모르는 줄로 보고 지우지 않는다.)
+ * 저장하지 못하면 예외를 던진다.
+ */
 export async function saveTimetableStore(
   userId: string | null,
   store: TimetableStore,
+  deletedIds: readonly string[] = [],
 ): Promise<void> {
-  await AsyncStorage.setItem(storageKey(userId), JSON.stringify(store)).catch(() => {});
+  const key = storageKey(userId);
+  await withStoreLock(key, async () => {
+    const { store: stored, meta } = await readDevice(userId);
+    const deleted = new Set([...meta.deleted, ...deletedIds]);
+    await writeWithMeta(key, mergeIntoStore(stored, store, deleted), {
+      ...meta,
+      deleted: [...deleted],
+    });
+  });
 }
+
+// ───────────────────────── 서버와 맞추기 ─────────────────────────
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function upsertSemesterRemote(
-  userId: string | null,
-  semester: TimetableSemester,
-): Promise<void> {
-  if (!userId || isDevMode() || !UUID_RE.test(semester.id)) return;
-  try {
-    await supabase.from('timetable_semesters').upsert({
-      id: semester.id,
-      user_id: userId,
-      name: semester.name,
-      is_active: semester.isActive,
-      start_hour: semester.startHour,
-      end_hour: semester.endHour,
-      show_weekend: semester.showWeekend,
-      updated_at: semester.updatedAt,
+function uploadSemesters(userId: string, semesters: TimetableSemester[]) {
+  return uploadRows(semesters, (batch) =>
+    supabase.from('timetable_semesters_v2').upsert(
+      batch.map((s) => ({
+        id: s.id,
+        user_id: userId,
+        name: s.name,
+        is_active: s.isActive,
+        start_hour: s.startHour,
+        end_hour: s.endHour,
+        show_weekend: s.showWeekend,
+        updated_at: new Date(timeOf(s)).toISOString(),
+      })),
+      { onConflict: 'user_id,id' },
+    ),
+  );
+}
+
+function uploadCourses(userId: string, courses: TimetableCourse[]) {
+  const upsert = (batch: TimetableCourse[], keepSubject: boolean) =>
+    supabase.from('timetable_courses_v2').upsert(
+      batch.map((c) => ({
+        id: c.id,
+        user_id: userId,
+        semester_id: c.semesterId,
+        subject_id: keepSubject && c.subjectId && UUID_RE.test(c.subjectId) ? c.subjectId : null,
+        name: c.name,
+        professor: c.professor,
+        room: c.room,
+        credits: c.credits,
+        color: c.color,
+        slots: c.slots,
+        memo: c.memo,
+        updated_at: new Date(timeOf(c)).toISOString(),
+      })),
+      { onConflict: 'user_id,id' },
+    );
+  return uploadRows(courses, async (batch) => {
+    const result = await upsert(batch, true);
+    // 연결해 둔 공부 과목이 서버에 없으면(23503) 연결만 비우고 올린다.
+    return result.error?.code === '23503' ? upsert(batch, false) : result;
+  });
+}
+
+async function syncWithServer(userId: string): Promise<void> {
+  await assertSignedInAs(userId);
+  const [semRes, courseRes] = await Promise.all([
+    supabase
+      .from('timetable_semesters_v2')
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('timetable_courses_v2')
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: true }),
+  ]);
+  const readError = semRes.error ?? courseRes.error;
+  if (readError) throw toSyncError(readError);
+
+  const serverSemesters: TimetableSemester[] = (semRes.data ?? []).map((r) => ({
+    id: r.id,
+    name: r.name,
+    isActive: r.is_active,
+    startHour: r.start_hour,
+    endHour: r.end_hour,
+    showWeekend: r.show_weekend,
+    updatedAt: r.updated_at,
+  }));
+  const serverCourses: TimetableCourse[] = (courseRes.data ?? []).map((r) => ({
+    id: r.id,
+    semesterId: r.semester_id,
+    subjectId: r.subject_id,
+    name: r.name,
+    professor: r.professor,
+    room: r.room,
+    credits: Number(r.credits),
+    color: r.color,
+    slots: normalizeSlots(r.slots),
+    memo: r.memo,
+    updatedAt: r.updated_at,
+  }));
+
+  // 1) 서버에서 받은 내용을 기기 내용과 합쳐 기기에 저장한다.
+  const key = storageKey(userId);
+  const { store, meta } = await withStoreLock(key, async () => {
+    const device = await readDevice(userId);
+    // 앱에서는 마지막 학기를 지울 수 없다. 그런데도 서버가 비어 있으면 처음 올리는 것이거나
+    // 서버 내용이 없어진 것이므로, 기기 내용을 지우지 않고 전부 다시 올린다.
+    const synced = serverSemesters.length > 0 ? { ...device.meta.synced } : {};
+    const before: SyncMeta = { synced, deleted: device.meta.deleted };
+    const deleted = new Set(before.deleted);
+
+    let semesters = mergeRemoteRows(device.store.semesters, serverSemesters, before);
+    const courses = mergeRemoteRows(device.store.courses, serverCourses, before).filter(
+      (c) => !deleted.has(c.semesterId),
+    );
+    // 다른 기기에서 지운 학기라도, 이 기기에서 새로 고친 과목이 남아 있으면 학기를 되살린다.
+    const inUse = new Set(courses.map((c) => c.semesterId));
+    const revived = device.store.semesters.filter(
+      (s) => inUse.has(s.id) && !semesters.some((kept) => kept.id === s.id),
+    );
+    for (const s of revived) delete synced[s.id];
+    semesters = [...semesters, ...revived];
+
+    for (const row of [...serverSemesters, ...serverCourses]) synced[row.id] = timeOf(row);
+    const merged = keepOneActive({ semesters, courses });
+    // 합친 결과가 비어 있으면(새 사용자) 기본 학기는 loadTimetableStore 쪽에서 만든다.
+    await writeWithMeta(key, merged, before);
+    return { store: merged, meta: before };
+  });
+
+  // 2) 이 기기에서 지운 것을 서버에서도 지운다.
+  const onServer = new Set([...serverSemesters, ...serverCourses].map((row) => row.id));
+  const toDelete = meta.deleted.filter((id) => onServer.has(id));
+  let failed: SyncError | null = null;
+  if (toDelete.length > 0) {
+    for (const table of ['timetable_courses_v2', 'timetable_semesters_v2'] as const) {
+      const { error } = await supabase
+        .from(table)
+        .delete()
+        .eq('user_id', userId)
+        .in('id', toDelete);
+      if (error) failed ??= toSyncError(error);
+    }
+  }
+  const deletedDone = new Set(failed ? [] : meta.deleted);
+
+  // 3) 서버에 없거나 기기 쪽이 더 최근인 것을 올린다.
+  const hasCourse = new Set(store.courses.map((c) => c.semesterId));
+  const semesterResult = await uploadSemesters(
+    userId,
+    store.semesters.filter(
+      (s) =>
+        needsUpload(s, meta) &&
+        // 앱을 처음 열 때 기기마다 자동으로 생기는 빈 학기는, 같은 이름이 서버에 있으면 올리지 않는다.
+        (hasCourse.has(s.id) ||
+          onServer.has(s.id) ||
+          !serverSemesters.some((server) => server.name === s.name)),
+    ),
+  );
+  const semesterIds = new Set(store.semesters.map((s) => s.id));
+  const courseResult = await uploadCourses(
+    userId,
+    // 학기가 없는 과목은 화면에도 나오지 않고 서버도 받지 않는다.
+    store.courses.filter((c) => needsUpload(c, meta) && semesterIds.has(c.semesterId)),
+  );
+  failed ??= semesterResult.error ?? courseResult.error;
+
+  // 4) 성공한 것만 "서버에 있음"으로 적는다. 실패한 것은 다음번에 다시 시도한다.
+  await withStoreLock(key, async () => {
+    const latest = await readDevice(userId);
+    const synced = { ...latest.meta.synced };
+    for (const row of [...semesterResult.uploaded, ...courseResult.uploaded]) {
+      synced[row.id] = timeOf(row);
+    }
+    await writeWithMeta(key, latest.store, {
+      synced,
+      deleted: latest.meta.deleted.filter((id) => !deletedDone.has(id)),
     });
-  } catch {
-    // ignore
-  }
+  });
+
+  if (failed) throw failed;
 }
 
-export async function upsertCourseRemote(
+const runTimetableSync = createSyncRunner('timetable', syncWithServer);
+
+/**
+ * 기기와 서버의 시간표를 맞춘 뒤 결과를 돌려준다.
+ * 서버와 맞추지 못해도 기기 내용은 그대로이며, 그 이유를 error 로 알려준다.
+ */
+export async function syncTimetable(
   userId: string | null,
-  course: TimetableCourse,
-): Promise<void> {
-  if (!userId || isDevMode() || !UUID_RE.test(course.id) || !UUID_RE.test(course.semesterId)) {
-    return;
-  }
-  try {
-    await supabase.from('timetable_courses').upsert({
-      id: course.id,
-      user_id: userId,
-      semester_id: course.semesterId,
-      subject_id: course.subjectId && UUID_RE.test(course.subjectId) ? course.subjectId : null,
-      name: course.name,
-      professor: course.professor,
-      room: course.room,
-      credits: course.credits,
-      color: course.color,
-      slots: course.slots,
-      memo: course.memo,
-      updated_at: course.updatedAt,
-    });
-  } catch {
-    // ignore
-  }
+): Promise<{ store: TimetableStore; error: SyncError | null }> {
+  const error = userId && !isDevMode() ? await runTimetableSync(userId) : null;
+  const key = storageKey(userId);
+  const store = await withStoreLock(key, async () => {
+    const device = await readDevice(userId);
+    if (device.store.semesters.length > 0) return device.store;
+    const fresh = { ...device.store, semesters: [createDefaultSemester()] };
+    await writeWithMeta(key, fresh, device.meta);
+    return fresh;
+  });
+  return { store, error };
 }
 
-export async function deleteCourseRemote(
-  userId: string | null,
-  courseId: string,
-): Promise<void> {
-  if (!userId || isDevMode() || !UUID_RE.test(courseId)) return;
-  try {
-    await supabase
-      .from('timetable_courses')
-      .delete()
-      .eq('id', courseId)
-      .eq('user_id', userId);
-  } catch {
-    // ignore
-  }
+export async function loadTimetableStore(userId: string | null): Promise<TimetableStore> {
+  return (await syncTimetable(userId)).store;
 }
 
-export async function deleteSemesterRemote(
-  userId: string | null,
-  semesterId: string,
-): Promise<void> {
-  if (!userId || isDevMode() || !UUID_RE.test(semesterId)) return;
-  try {
-    await supabase
-      .from('timetable_semesters')
-      .delete()
-      .eq('id', semesterId)
-      .eq('user_id', userId);
-  } catch {
-    // ignore
-  }
+// ───────────────────────── 오프라인 모드 ↔ 로그인 ─────────────────────────
+
+/** 오프라인 모드에서 만든 시간표가 있는지. 자동으로 생긴 빈 학기 하나뿐이면 없는 것으로 본다. */
+export async function hasOfflineTimetable(): Promise<boolean> {
+  const { store, meta } = await readDevice(DEV_USER_ID);
+  return store.courses.length > 0 || store.semesters.length > 1 || meta.deleted.length > 0;
+}
+
+/**
+ * 오프라인 모드의 시간표를 로그인한 계정의 기기 저장소로 옮긴다. 옮겼으면 true.
+ * 서버에는 다음번에 시간표를 읽을 때 올라간다. 올리지 못해도 기기에 남아 있어 사라지지 않는다.
+ */
+export async function moveOfflineTimetableTo(userId: string): Promise<boolean> {
+  if (!(await hasOfflineTimetable())) return false;
+  const offlineKey = storageKey(DEV_USER_ID);
+  await withStoreLock(offlineKey, async () => {
+    const { store, meta } = await readDevice(DEV_USER_ID);
+    await saveTimetableStore(userId, store, meta.deleted);
+    await removeWithMeta(offlineKey);
+  });
+  return true;
+}
+
+/** 로그인한 계정의 시간표를 오프라인 모드 저장소로 복사한다. */
+export async function copyTimetableToOffline(userId: string): Promise<void> {
+  const { store } = await syncTimetable(userId);
+  const offlineKey = storageKey(DEV_USER_ID);
+  const keepOffline = await hasOfflineTimetable();
+  await withStoreLock(offlineKey, async () => {
+    const offline = await readDevice(DEV_USER_ID);
+    await writeWithMeta(
+      offlineKey,
+      keepOffline ? mergeIntoStore(offline.store, store, new Set()) : store,
+      emptySyncMeta(),
+    );
+  });
 }
 
 export function slotsOverlap(a: TimetableSlot, b: TimetableSlot): boolean {
