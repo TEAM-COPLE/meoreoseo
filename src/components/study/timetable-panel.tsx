@@ -59,6 +59,7 @@ import {
     deleteSemesterRemote,
     findOverlappingCourse,
     formatMinutes,
+    formatTimeInput,
     loadTimetableStore,
     parseTimetableImportCode,
     parseTimeToMinutes,
@@ -1662,7 +1663,7 @@ function CourseEditorModal({
       const endMin = parseTimeToMinutes(s.end);
       if (startMin === null || endMin === null || endMin <= startMin) {
         setErr(
-          "수업 시작·종료 시간은 HH:MM 형식으로 올바르게 입력해 주세요 (예: 09:00 ~ 10:30).",
+          "수업 시작·종료 시간을 올바르게 입력해 주세요 (예: 0900 또는 09:00). 종료는 시작보다 늦어야 해요.",
         );
         return;
       }
@@ -1872,7 +1873,9 @@ function CourseEditorModal({
                       onChangeText={(txt) =>
                         setSlots((prev) =>
                           prev.map((item, i) =>
-                            i === idx ? { ...item, start: txt } : item,
+                            i === idx
+                              ? { ...item, start: formatTimeInput(txt, item.start) }
+                              : item,
                           ),
                         )
                       }
@@ -1891,7 +1894,9 @@ function CourseEditorModal({
                       onChangeText={(txt) =>
                         setSlots((prev) =>
                           prev.map((item, i) =>
-                            i === idx ? { ...item, end: txt } : item,
+                            i === idx
+                              ? { ...item, end: formatTimeInput(txt, item.end) }
+                              : item,
                           ),
                         )
                       }
