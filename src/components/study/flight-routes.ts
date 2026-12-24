@@ -237,7 +237,7 @@ export const FLIGHT_ROUTES: readonly FlightRoute[] = RAW_AIRPORTS.map(
   ([code, cityKo, cityEn, country, region, lat, lng], idx) => {
     const distanceKm = haversineKm(ICN_LAT, ICN_LNG, lat, lng);
     const minutes = code === 'CJU' ? 60 : estimateFlightMinutes(distanceKm);
-    const flightNum = code === 'CJU' ? 'KE 1201' : `KE ${String(101 + idx * 7).padStart(3, '0')}`;
+    const flightNum = code === 'CJU' ? 'MR 1201' : `MR ${String(101 + idx * 7).padStart(3, '0')}`;
     return {
       id: code.toLowerCase(),
       region,

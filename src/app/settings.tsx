@@ -24,6 +24,7 @@ import {
 } from "lucide-react-native";
 import { useState, type ReactNode } from "react";
 import {
+    Linking,
     Platform,
     Pressable,
     StyleSheet,
@@ -862,6 +863,40 @@ export default function SettingsScreen() {
                   strokeWidth={2}
                 />
               </Pressable>
+            </Card>
+            <Card>
+              <ThemedText type="smallBold" themeColor="textSecondary">
+                3D 모델 라이선스 (CC BY 4.0)
+              </ThemedText>
+              <ThemedText
+                type="small"
+                themeColor="textSecondary"
+                style={{ fontSize: 12, lineHeight: 18 }}
+              >
+                &quot;Boeing 777-300ER Model&quot; (
+                <ThemedText
+                  type="small"
+                  themeColor="tint"
+                  style={{ fontSize: 12, textDecorationLine: "underline" }}
+                  onPress={() => Linking.openURL("https://skfb.ly/oSUMt")}
+                >
+                  https://skfb.ly/oSUMt
+                </ThemedText>
+                ) by hakai315 is licensed under Creative Commons Attribution (
+                <ThemedText
+                  type="small"
+                  themeColor="tint"
+                  style={{ fontSize: 12, textDecorationLine: "underline" }}
+                  onPress={() =>
+                    Linking.openURL(
+                      "http://creativecommons.org/licenses/by/4.0/",
+                    )
+                  }
+                >
+                  http://creativecommons.org/licenses/by/4.0/
+                </ThemedText>
+                ).
+              </ThemedText>
             </Card>
           </Section>
         </View>

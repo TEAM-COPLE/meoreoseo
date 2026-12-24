@@ -70,10 +70,10 @@ export const SOLAR_BODIES: readonly SolarBody[] = [
     name: '지구',
     nameEn: 'Earth',
     missionCode: 'HOME-RETURN',
-    landingSite: '케네디 우주센터 LC-39A',
+    landingSite: '지구 저궤도 (LEO 400km)',
     sunDistanceKm: 149_600_000,
     distanceLabel: '태양에서 1억 4,960만 km',
-    description: '푸른 행성 · 지구 본부 기지',
+    description: '푸른 행성 · 지구 저궤도 우주정거장',
     accentColor: '#3B82F6',
     arrivalBg: '#1E3A8A',
   },
@@ -309,19 +309,18 @@ export function computeSpacecraftVelocityKmS(
     (route.origin === 'moon' && route.destination === 'earth');
 
   if (isEarthMoon) {
-    if (p < 0.02) return 0.8 + (p / 0.02) * 7.0;
-    if (p < 0.06) return 7.8 + ((p - 0.02) / 0.04) * 3.0;
-    if (p < 0.2) return 10.8 - ((p - 0.06) / 0.14) * 8.6;
-    if (p < 0.85) return 2.2 - ((p - 0.2) / 0.65) * 1.25;
-    return Math.max(0.3, 1.6 - ((p - 0.85) / 0.15) * 1.3);
+    // 지구 저궤도(LEO) 출발 기준: 초기 궤도속도 7.66 km/s -> TLI 가속 10.9 km/s -> 달 전이 감속 -> 달 궤도 포획 1.6 km/s
+    if (p < 0.03) return 7.66 + (p / 0.03) * 3.24;
+    if (p < 0.18) return 10.9 - ((p - 0.03) / 0.15) * 8.5;
+    if (p < 0.86) return 2.4 - ((p - 0.18) / 0.68) * 1.3;
+    return Math.max(1.1, 1.65 - ((p - 0.86) / 0.14) * 0.55);
   }
   const avgSpeed = route.distanceKm / route.targetSeconds;
-  const peakCruise = Math.max(12, Math.min(68, avgSpeed * 1.12));
-  const lateCruise = Math.max(8, peakCruise * 0.84);
-  if (p < 0.02) return 1.2 + (p / 0.02) * 6.6;
-  if (p < 0.08) return 7.8 + ((p - 0.02) / 0.06) * (peakCruise - 7.8);
-  if (p < 0.88) return peakCruise - ((p - 0.08) / 0.8) * (peakCruise - lateCruise);
-  return Math.max(0.5, lateCruise - ((p - 0.88) / 0.12) * (lateCruise - 0.5));
+  const peakCruise = Math.max(12.2, Math.min(68, avgSpeed * 1.12));
+  const lateCruise = Math.max(8.4, peakCruise * 0.84);
+  if (p < 0.04) return 7.66 + (p / 0.04) * (peakCruise - 7.66);
+  if (p < 0.88) return peakCruise - ((p - 0.04) / 0.84) * (peakCruise - lateCruise);
+  return Math.max(2.4, lateCruise - ((p - 0.88) / 0.12) * (lateCruise - 2.4));
 }
 
 export function currentMilestoneFor(
@@ -496,6 +495,20 @@ export function useSpaceMissionStore() {
     broadcast({ ...cachedStore, selectedDestination: dest });
   }, []);
 
+  /**
+   * 진행 중인 미완료 항해 데이터를 초기화하고 출발 궤도(0%)에서 새 목적지 경로로 전환한다.
+   * (행성 방문 기록과 공부 기록은 그대로 유지된다.)
+   */
+  const switchDestinationAndReset = useCallback((dest: PlanetId) => {
+    if (dest === cachedStore.currentBody) return;
+    broadcast({
+      ...cachedStore,
+      selectedDestination: dest,
+      routes: {},
+      activeSession: null,
+    });
+  }, []);
+
   const setActiveSession = useCallback((session: ActiveSpaceSession | null) => {
     const prev = cachedStore.activeSession ?? null;
     if (
@@ -590,12 +603,15 @@ export function useSpaceMissionStore() {
       ...cachedStore,
       currentBody: 'earth',
       selectedDestination: 'moon',
+      routes: {},
+      activeSession: null,
     });
   }, []);
 
   return {
     store,
     setSelectedDestination,
+    switchDestinationAndReset,
     setActiveSession,
     saveProgress,
     resetCurrentRoute,

@@ -1,5 +1,6 @@
 import {
   CheckCircle2,
+  ChevronRight,
   Compass,
   Globe2,
   LocateFixed,
@@ -9,13 +10,13 @@ import {
   Rocket,
   RotateCcw,
   Save,
-  Sparkles,
   Volume2,
   VolumeX,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BackHandler,
+  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -44,21 +45,53 @@ import {
   ALL_PLANET_IDS,
   buildInterplanetaryRoute,
   computeSpacecraftVelocityKmS,
-  currentMilestoneFor,
   routeKeyOf,
   SOLAR_BODIES,
   useSpaceMissionStore,
   type PlanetId,
 } from '@/lib/space-mission';
-import { formatClock, formatDuration } from '@/lib/study';
+import { formatClock } from '@/lib/study';
 import { vibrateTimer } from '@/lib/timer-haptics';
 
 import { ArrivalOverlay } from './arrival-overlay';
 import { FadeSlideIn } from './common';
+import { formatAtcTimestamp } from './flight-atc';
+import { buildSpaceCommsTimeline } from './space-comms';
+import { SpaceHarnessOverlay } from './space-harness-overlay';
+import { SpacePlanetModal } from './space-planet-modal';
 import { SpaceSolar, type SpaceSolarHandle } from './space-solar';
 import type { SpaceCameraMode, SpaceSolarState } from './space-solar-html';
 import { ThemeModalShell } from './theme-modal-shell';
 import { useSpaceAudio, useSpaceAudioSettings } from './use-space-audio';
+
+const PLANET_ORBIT_CODE: Record<PlanetId, string> = {
+  mercury: 'MER',
+  venus: 'VEN',
+  earth: 'LEO',
+  moon: 'LUN',
+  mars: 'MAR',
+  jupiter: 'JUP',
+  saturn: 'SAT',
+  uranus: 'URA',
+  neptune: 'NEP',
+};
+
+function formatDaysLabel(sec: number): string {
+  const days = sec / 86400;
+  if (days < 0.1) return `${Math.max(1, Math.round(sec / 60))}분`;
+  const rounded = Math.round(days * 10) / 10;
+  return Number.isInteger(rounded) ? `${rounded}일` : `약 ${rounded}일`;
+}
+
+function formatSpaceKm(km: number): string {
+  if (km >= 100_000_000) {
+    return `${(km / 100_000_000).toLocaleString('ko-KR', { maximumFractionDigits: 2 })}억 km`;
+  }
+  if (km >= 1_000_000) {
+    return `${(km / 10_000).toLocaleString('ko-KR', { maximumFractionDigits: 0 })}만 km`;
+  }
+  return `${km.toLocaleString('ko-KR')} km`;
+}
 
 type Props = {
   visible: boolean;
@@ -74,9 +107,9 @@ type Props = {
 };
 
 /**
- * 3D 태양계 우주선 탐사 공부 타이머 모달.
- * - 모바일: 세로 스크롤 콕핏 / 웹·넓은 화면(≥900px): 좌측 풀스크린 3D 태양계 + 우측 미션 관제 사이드바
- * - 발사 카운트다운(T-5 / 재점화 T-3) → 순항 텔레메트리 → 중간 저장 → 착륙 성취
+ * 3D 태양계 우주선 탐사 공부 타이머 모달 (비행기 모드 콕핏 템플릿 통합).
+ * - 모바일: 세로 스크롤 콕핏 / 웹·넓은 화면(≥900px): 좌측 풀스크린 3D 태양계 + 우측 콕핏 사이드바
+ * - 5점식 안전벨트 체결 출발 → 궤도 이탈 분사 & NASA 휴스턴 관제 교신 → 중간 저장 → 행성 궤도 진입
  */
 export function SpaceTimerModal({
   visible,
@@ -94,19 +127,17 @@ export function SpaceTimerModal({
   const { resolvedScheme, isGlass } = useThemeMode();
   const { width, height } = useWindowDimensions();
   const isLandscape = width >= 900 || width > height;
-  const isWide = isLandscape;
   const solarRef = useRef<SpaceSolarHandle>(null);
 
   const {
     store,
-    setSelectedDestination,
+    switchDestinationAndReset,
     setActiveSession,
     saveProgress,
     resetCurrentRoute,
     returnToEarthBase,
   } = useSpaceMissionStore();
 
-  // 진행 중인 비행 세션이 있으면 모달을 닫았다 다시 열거나 앱을 재시작해도 출발·도착 행성과 테스트 모드를 그대로 유지한다.
   const activeSession =
     running &&
     store.activeSession &&
@@ -134,14 +165,15 @@ export function SpaceTimerModal({
 
   const [cameraMode, setCameraMode] = useState<SpaceCameraMode>('ship');
   const [showComms, setShowComms] = useState(true);
+  const [planetPickerOpen, setPlanetPickerOpen] = useState(false);
+  const [harnessOpen, setHarnessOpen] = useState(false);
   const { settings: audioSettings, updateSettings: updateAudioSettings } = useSpaceAudioSettings();
   const [mapInteracting, setMapInteracting] = useState(false);
-  const [countdown, setCountdown] = useState<number | null>(null);
   const [exitGuardOpen, setExitGuardOpen] = useState(false);
   const [closingWithFade, setClosingWithFade] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
-  const [lockedNotice, setLockedNotice] = useState<string | null>(null);
   const [dismissedArrivalKey, setDismissedArrivalKey] = useState<string | null>(null);
+  const [openedAt] = useState(() => Date.now());
   const launchingRef = useRef(false);
   const stoppingRef = useRef(false);
 
@@ -194,7 +226,7 @@ export function SpaceTimerModal({
     vibrateTimer('complete');
   }, [running, arrived, arrivalKey]);
 
-  const { onMissionStart, onMissionStop } = useSpaceAudio({
+  const { onMissionStart, onMissionStop, playSeatbeltClick } = useSpaceAudio({
     visible,
     running,
     arrived,
@@ -210,8 +242,12 @@ export function SpaceTimerModal({
       setExitGuardOpen(false);
       return;
     }
-    if (countdown !== null) {
-      setCountdown(null);
+    if (planetPickerOpen) {
+      setPlanetPickerOpen(false);
+      return;
+    }
+    if (harnessOpen) {
+      setHarnessOpen(false);
       return;
     }
     if (showArrivalOverlay) {
@@ -226,7 +262,8 @@ export function SpaceTimerModal({
   }, [
     closingWithFade,
     exitGuardOpen,
-    countdown,
+    planetPickerOpen,
+    harnessOpen,
     showArrivalOverlay,
     arrivalKey,
     running,
@@ -255,41 +292,9 @@ export function SpaceTimerModal({
     return undefined;
   }, [visible, handleBackRequest]);
 
-  // 발사 카운트다운 타이머
-  useEffect(() => {
-    if (countdown === null) return;
-    if (countdown <= 0) {
-      const doneTimer = setTimeout(() => {
-        setCountdown(null);
-        vibrateTimer('complete');
-        launchingRef.current = true;
-        setActiveSession({
-          startedAt: null,
-          origin: spec.origin,
-          destination: spec.destination,
-        });
-        onMissionStart();
-        void onStart();
-      }, 450);
-      return () => clearTimeout(doneTimer);
-    }
-    vibrateTimer('start');
-    const tick = setTimeout(() => {
-      setCountdown((prev) => (prev !== null ? prev - 1 : null));
-    }, 850);
-    return () => clearTimeout(tick);
-  }, [countdown, spec.origin, spec.destination, setActiveSession, onMissionStart, onStart]);
-
   const flownKm = Math.round(spec.distanceKm * progress);
   const remainingKm = Math.max(0, spec.distanceKm - flownKm);
-  const formatDaysLabel = (sec: number) => {
-    const days = sec / 86400;
-    if (days < 0.1) return `${Math.max(1, Math.round(sec / 60))}분`;
-    const rounded = Math.round(days * 10) / 10;
-    return Number.isInteger(rounded) ? `${rounded}일` : `약 ${rounded}일`;
-  };
   const targetDaysLabel = formatDaysLabel(spec.targetSeconds);
-  const remainingDaysLabel = formatDaysLabel(remainingSeconds);
   const percentText =
     progress >= 1
       ? '100'
@@ -299,219 +304,204 @@ export function SpaceTimerModal({
           ? (progress * 100).toFixed(1)
           : Math.round(progress * 100).toString();
   const velocityKmS = computeSpacecraftVelocityKmS(spec, progress, running);
-  const activeMilestone = useMemo(() => currentMilestoneFor(spec, progress), [spec, progress]);
 
-  // T-5 카운트다운 → 이륙 직후 실시간 초 단위 관제 → 심우주 진행률 마일스톤을 하나로 자연스럽게 연결
-  const liveComms = useMemo(() => {
-    type CommEntry = { key: string; callsign: string; phase: string; tag: string; message: string };
-    const entries: CommEntry[] = [];
+  // 궤도 출발 기준 현실적인 NASA 휴스턴·심우주 네트워크(DSN) 영문+한글 관제 교신
+  const commsTimeline = useMemo(() => buildSpaceCommsTimeline(spec), [spec]);
+  const receivedComms = useMemo(() => {
+    if (!running && totalMissionSeconds === 0) return commsTimeline.slice(0, 1);
+    const list = commsTimeline.filter((m) => m.atProgress <= progress + 0.0001);
+    return (list.length > 0 ? list : commsTimeline.slice(0, 1)).slice().reverse();
+  }, [commsTimeline, running, totalMissionSeconds, progress]);
 
-    if (!running && totalMissionSeconds === 0) {
-      entries.push({
-        key: 'standby',
-        callsign: 'HOUSTON',
-        phase: '발사 대기',
-        tag: 'T-00:00:05',
-        message: `${spec.originBody.name} 기지 최종 점검 완료(GO). 발사 버튼을 누르면 ${spec.destBody.name}행 T-5 카운트다운이 시작됩니다.`,
-      });
-      return entries;
-    }
+  const commsBaseMs =
+    running && startedAt ? startedAt - effectiveSavedSeconds * 1000 : openedAt;
 
-    // 이륙 직후 실제 경과 시간(MET) 기준 발사 시퀀스 교신
-    const launchSteps: readonly { atSec: number; callsign: string; phase: string; tag: string; message: string }[] = [
-      {
-        atSec: 0,
-        callsign: 'HOUSTON',
-        phase: '이륙 (LIFTOFF)',
-        tag: 'T+00:00',
-        message: `LIFTOFF! ${spec.originBody.name} 기지 이탈 확인. ${spec.destBody.name}을(를) 향해 상승을 시작합니다.`,
-      },
-      {
-        atSec: 15,
-        callsign: 'FIDO',
-        phase: '피치·롤 기동',
-        tag: 'T+00:15',
-        message: '피치·롤 프로그램 완료. 목표 궤도 방위각으로 안정적으로 상승 중입니다.',
-      },
-      {
-        atSec: 60,
-        callsign: 'FLIGHT',
-        phase: 'MAX-Q 통과',
-        tag: 'T+01:00',
-        message: '음속 돌파 및 최대 동압 구간(MAX-Q) 통과! 기체 구조 및 추력 모두 정상입니다.',
-      },
-      {
-        atSec: 150,
-        callsign: 'PROP',
-        phase: '1단 분리 (MECO)',
-        tag: 'T+02:30',
-        message: '1단 부스터 엔진 정지(MECO) 및 단 분리 성공! 2단 상단 엔진 점화 확인.',
-      },
-      {
-        atSec: 300,
-        callsign: 'CAPCOM',
-        phase: '저궤도 진입',
-        tag: 'T+05:00',
-        message: `${spec.originBody.name} 저궤도 진입 완료. ${spec.destBody.name} 전이 궤도 순항에 들어갑니다.`,
-      },
-    ];
-
-    for (const step of launchSteps) {
-      if (totalMissionSeconds >= step.atSec) {
-        entries.push({
-          key: `met:${step.atSec}`,
-          callsign: step.callsign,
-          phase: step.phase,
-          tag: step.tag,
-          message: step.message,
-        });
-      }
-    }
-
-    // 심우주 진행률 마일스톤 (10% 이상 구간부터 자연스럽게 이어짐)
-    for (const m of spec.milestones) {
-      if (m.at >= 0.1 && progress + 0.0001 >= m.at) {
-        entries.push({
-          key: `pct:${m.at}`,
-          callsign: m.callsign,
-          phase: m.phase,
-          tag: `${Math.round(m.at * 100)}%`,
-          message: m.message,
-        });
-      }
-    }
-
-    return entries.reverse();
-  }, [running, totalMissionSeconds, spec, progress]);
-
-  const livePhaseLabel = liveComms[0]?.phase ?? activeMilestone.phase;
-
-  const countdownCallout = useMemo(() => {
-    if (countdown === null) return null;
-    const isResume = saved.accumulatedSeconds > 0;
-    if (isResume) {
-      switch (countdown) {
-        case 3: return { callsign: 'PROP', text: '심우주 추진기 예열 및 자세 정렬 확인' };
-        case 2: return { callsign: 'NAV', text: '항법 컴퓨터 전이 궤도 벡터 고정' };
-        case 1: return { callsign: 'CAPCOM', text: '추진기 재점화 1초 전 · 전 계통 GO' };
-        default: return { callsign: 'HOUSTON', text: 'IGNITION! 저장 위치에서 순항을 재개합니다!' };
-      }
-    }
-    switch (countdown) {
-      case 5: return { callsign: 'FLIGHT', text: '주 엔진 점화 시퀀스 개시 (Main Engine Start)' };
-      case 4: return { callsign: 'PROP', text: '추진제 점화 확인 · 추력 상승 중' };
-      case 3: return { callsign: 'FIDO', text: '주 엔진 100% 추력 도달 · 자세 제어 정상' };
-      case 2: return { callsign: 'HOUSTON', text: '발사대 고정 클램프 해제 준비' };
-      case 1: return { callsign: 'CAPCOM', text: '전 계통 GO! 이륙 1초 전' };
-      default: return { callsign: 'HOUSTON', text: `LIFTOFF! ${spec.originBody.name}에서 ${spec.destBody.name}으로 이륙합니다!` };
-    }
-  }, [countdown, saved.accumulatedSeconds, spec.originBody.name, spec.destBody.name]);
+  const livePhaseLabel = arrived
+    ? `${spec.destBody.name} 궤도 진입`
+    : running
+      ? (receivedComms[0]?.stage.replace(/^\d단계 · /, '') ?? '심우주 순항')
+      : saved.accumulatedSeconds > 0
+        ? '심우주 정박 대기'
+        : '궤도 출발 대기';
 
   const solarState = useMemo<SpaceSolarState>(
     () => ({
       origin: spec.origin,
       destination: spec.destination,
       progress,
+      targetSeconds: effectiveTargetSeconds,
       remainingSeconds,
       running,
       arrived,
       cameraMode,
     }),
-    [spec.origin, spec.destination, progress, remainingSeconds, running, arrived, cameraMode],
+    [
+      spec.origin,
+      spec.destination,
+      progress,
+      effectiveTargetSeconds,
+      remainingSeconds,
+      running,
+      arrived,
+      cameraMode,
+    ],
   );
 
-  function handleLaunchPress() {
-    if (busy || running || arrived || countdown !== null) return;
+  const handleLaunchPress = useCallback(() => {
+    if (busy || running || arrived || harnessOpen) return;
+    setPlanetPickerOpen(false);
     setSaveNotice(null);
-    setLockedNotice(null);
-    setCountdown(saved.accumulatedSeconds > 0 ? 3 : 5);
-  }
+    setHarnessOpen(true);
+  }, [busy, running, arrived, harnessOpen]);
 
-  function handleSaveAndStop(afterFadeOut?: () => void) {
-    if (!running || busy || stoppingRef.current) return;
-    stoppingRef.current = true;
-    const added = sessionElapsed;
-    vibrateTimer('stop');
-    if (added > 0) {
-      const { arrivedNow } = saveProgress(spec.origin, spec.destination, added);
-      if (arrivedNow) {
-        setSaveNotice(
-          `${spec.destBody.name}에 도착했어요! 이제 ${spec.destBody.name}에서 다른 행성으로 바로 출발할 수 있어요.`,
-        );
-      } else {
-        const nextPct = Math.min(
-          100,
-          Math.round(((saved.accumulatedSeconds + added) / spec.targetSeconds) * 100),
-        );
-        setSaveNotice(
-          `현재 우주선 위치(${spec.originBody.name}→${spec.destBody.name} ${nextPct}%)와 공부 기록을 저장했어요.`,
-        );
+  const handleSaveAndStop = useCallback(
+    (afterFadeOut?: () => void) => {
+      if (!running || busy || stoppingRef.current) return;
+      stoppingRef.current = true;
+      const added = sessionElapsed;
+      if (added > 0) {
+        const { arrivedNow } = saveProgress(spec.origin, spec.destination, added);
+        if (arrivedNow) {
+          setSaveNotice(
+            `${spec.destBody.name} 궤도에 도착했어요! 이제 ${spec.destBody.name} 궤도에서 다른 행성으로 바로 출발할 수 있어요.`,
+          );
+        } else {
+          const nextPct = Math.min(
+            100,
+            Math.round(((saved.accumulatedSeconds + added) / spec.targetSeconds) * 100),
+          );
+          setSaveNotice(
+            `현재 우주선 위치(${spec.originBody.name}→${spec.destBody.name} ${nextPct}%)와 공부 기록을 저장했어요.`,
+          );
+        }
       }
-    }
-    setActiveSession(null);
-    const fadeDone = new Promise<void>((resolve) => {
-      onMissionStop(resolve);
-    });
-    const stopDone = Promise.resolve(onStop());
-    void Promise.all([fadeDone, stopDone]).finally(() => {
-      stoppingRef.current = false;
-      afterFadeOut?.();
-    });
-  }
+      setActiveSession(null);
+      const fadeDone = new Promise<void>((resolve) => {
+        onMissionStop(resolve);
+      });
+      const stopDone = Promise.resolve(onStop());
+      void Promise.all([fadeDone, stopDone]).finally(() => {
+        stoppingRef.current = false;
+        afterFadeOut?.();
+      });
+    },
+    [
+      running,
+      busy,
+      sessionElapsed,
+      saveProgress,
+      spec.origin,
+      spec.destination,
+      spec.originBody.name,
+      spec.destBody.name,
+      spec.targetSeconds,
+      saved.accumulatedSeconds,
+      setActiveSession,
+      onMissionStop,
+      onStop,
+    ],
+  );
 
-  async function handleResetVoyage() {
+  const handleResetVoyage = useCallback(async () => {
     if (running) return;
     const ok = await confirm({
       title: `${spec.originBody.name} → ${spec.destBody.name} 항해를 초기화할까요?`,
-      message: `현재 저장된 비행 위치가 ${spec.originBody.name} 출발 기지로 돌아갑니다. (방문 기록과 공부 기록은 유지돼요)`,
+      message: `현재 저장된 비행 위치가 ${spec.originBody.name} 궤도로 돌아갑니다. (방문 기록과 공부 기록은 유지돼요)`,
       confirmLabel: '초기화',
     });
     if (!ok) return;
     resetCurrentRoute(spec.origin, spec.destination);
-    setSaveNotice(`${spec.originBody.name} 출발 기지에서 새 항해를 준비했어요.`);
-  }
+    setSaveNotice(`${spec.originBody.name} 궤도에서 새 항해를 준비했어요.`);
+  }, [running, spec.origin, spec.destination, spec.originBody.name, spec.destBody.name, resetCurrentRoute]);
 
-  async function handleReturnEarthBase() {
+  const handleReturnEarthBase = useCallback(async () => {
     if (running || origin === 'earth') return;
     const ok = await confirm({
-      title: '지구 본부 기지로 복귀할까요?',
-      message: '현재 정박 위치를 지구(LC-39A)로 옮깁니다. (행성 방문 기록과 공부 기록은 유지돼요)',
-      confirmLabel: '지구로 복귀',
+      title: '지구 저궤도(LEO)로 복귀할까요?',
+      message: '현재 정박 위치를 지구 저궤도(400km)로 옮깁니다. (행성 방문 기록과 공부 기록은 유지돼요)',
+      confirmLabel: '지구 궤도로 복귀',
     });
     if (!ok) return;
     returnToEarthBase();
-    setSaveNotice('지구 본부 기지로 복귀했어요.');
-  }
+    setSaveNotice('지구 저궤도(LEO 400km)로 복귀했어요.');
+  }, [running, origin, returnToEarthBase]);
 
   const isDark = resolvedScheme === 'dark';
-  const cockpitBg = theme.backgroundElement;
-  const cockpitBorder = theme.border;
+  const cockpitBg = isDark ? '#090B10' : theme.backgroundElement;
+  const cockpitBorder = isDark ? '#1F2430' : theme.border;
   const glassCard = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'card') : null;
   const glassPill = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'pill') : null;
   const glassModal = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'modal') : null;
   const accent = isDark ? '#FFFFFF' : theme.text;
   const accentMuted = isDark ? 'rgba(255, 255, 255, 0.62)' : theme.textSecondary;
-  const pathAccent = arrived ? (isDark ? '#4ADE80' : theme.success) : spec.accentColor;
+  const pathAccent = arrived
+    ? isDark
+      ? '#4ADE80'
+      : theme.success
+    : isDark
+      ? '#60A5FA'
+      : theme.tint;
+
+  const originCode = PLANET_ORBIT_CODE[spec.origin];
+  const destCode = PLANET_ORBIT_CODE[spec.destination];
+  const originLabel = spec.origin === 'earth' ? '지구 저궤도' : spec.originBody.name;
+  const destLabel = spec.destination === 'earth' ? '지구 저궤도' : spec.destBody.name;
+
+  const handleSelectDestination = useCallback(
+    async (nextDest: PlanetId) => {
+      if (running || nextDest === origin || nextDest === destination) return;
+      const nextBody = SOLAR_BODIES.find((b) => b.id === nextDest);
+      const nextName = nextBody?.name ?? nextDest;
+      if (saved.accumulatedSeconds > 0 && !arrived) {
+        const ok = await confirm({
+          title: `${nextName}(으)로 목적지를 변경할까요?`,
+          message: `현재까지 이동한 경로 데이터(${originLabel} → ${spec.destBody.name} ${percentText}%)가 초기화되고, ${originLabel}에서 ${nextName} 경로로 새로 출발합니다.\n(공부 기록과 행성 방문 기록은 유지돼요)`,
+          confirmLabel: '초기화 후 변경',
+        });
+        if (!ok) return;
+        switchDestinationAndReset(nextDest);
+        setSaveNotice(
+          `기존 이동 데이터를 초기화하고 ${originLabel} → ${nextName} 경로로 변경했어요.`,
+        );
+        return;
+      }
+      switchDestinationAndReset(nextDest);
+      setSaveNotice(null);
+    },
+    [
+      running,
+      origin,
+      destination,
+      saved.accumulatedSeconds,
+      arrived,
+      originLabel,
+      spec.destBody.name,
+      percentText,
+      switchDestinationAndReset,
+    ],
+  );
 
   const solarViewportNode = (
-    <View style={[styles.solarArea, isWide && styles.solarAreaWide]}>
+    <View style={[styles.solarArea, isLandscape && styles.solarAreaLandscape]}>
       <SpaceSolar
         ref={solarRef}
         state={solarState}
-        height={isWide ? undefined : 296}
+        height={isLandscape ? undefined : 296}
         onInteractChange={setMapInteracting}
       />
 
       {/* 상단 오버레이: 미션 코드 / 과목 + 현재 단계 */}
       <View pointerEvents="none" style={styles.topOverlay}>
         <View style={styles.overlayPill}>
-          <Rocket size={12} color={arrived ? '#4ADE80' : spec.accentColor} strokeWidth={2.2} />
+          <Rocket size={12} color={arrived ? '#4ADE80' : '#93C5FD'} strokeWidth={2.2} />
           <ThemedText type="smallBold" style={{ color: '#FFFFFF', fontSize: 12 }}>
             {spec.missionCode}
           </ThemedText>
           {subjectName ? (
             <>
-              <ThemedText type="small" style={{ color: 'rgba(255, 255, 255, 0.65)', fontSize: 12 }}>
+              <ThemedText
+                type="small"
+                style={{ color: 'rgba(255, 255, 255, 0.65)', fontSize: 12 }}>
                 ·
               </ThemedText>
               <View style={[styles.subjectDot, { backgroundColor: subjectColor }]} />
@@ -537,7 +527,7 @@ export function SpaceTimerModal({
               borderColor: arrived
                 ? 'rgba(74, 222, 128, 0.5)'
                 : running
-                  ? 'rgba(56, 189, 248, 0.5)'
+                  ? 'rgba(96, 165, 250, 0.5)'
                   : 'rgba(255, 255, 255, 0.16)',
             },
           ]}>
@@ -545,7 +535,7 @@ export function SpaceTimerModal({
           <ThemedText
             type="smallBold"
             style={{
-              color: arrived ? '#4ADE80' : running ? '#7DD3FC' : 'rgba(255, 255, 255, 0.78)',
+              color: arrived ? '#4ADE80' : running ? '#93C5FD' : 'rgba(255, 255, 255, 0.78)',
               fontSize: 11,
             }}>
             {livePhaseLabel}
@@ -553,11 +543,84 @@ export function SpaceTimerModal({
         </View>
       </View>
 
+      {/* 좌측 하단 오버레이: 3D 우주선 확대 전환 + 시점 프리셋 (비행기 모드와 동일 스타일) */}
+      <View style={styles.viewControls}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            cameraMode === 'shuttle3d' ? '태양계 전체 뷰로 돌아가기' : '3D 우주선 시점으로 확대'
+          }
+          hitSlop={6}
+          onPress={() => {
+            const nextMode: SpaceCameraMode = cameraMode === 'shuttle3d' ? 'ship' : 'shuttle3d';
+            setCameraMode(nextMode);
+            solarRef.current?.focusMode(nextMode);
+          }}
+          style={({ pressed }) => [
+            styles.viewToggleBtn,
+            cameraMode === 'shuttle3d' && {
+              borderColor: 'rgba(96, 165, 250, 0.78)',
+              backgroundColor: 'rgba(20, 42, 78, 0.90)',
+            },
+            { opacity: pressed ? 0.72 : 1 },
+          ]}>
+          {cameraMode === 'shuttle3d' ? (
+            <Globe2 size={13} color="#93C5FD" strokeWidth={2.1} />
+          ) : (
+            <Rocket size={13} color="#FFFFFF" strokeWidth={2.1} />
+          )}
+          <ThemedText
+            type="smallBold"
+            style={{
+              color: cameraMode === 'shuttle3d' ? '#BFDBFE' : '#FFFFFF',
+              fontSize: 11,
+            }}>
+            {cameraMode === 'shuttle3d' ? '태양계' : '3D 우주선'}
+          </ThemedText>
+        </Pressable>
+
+        {cameraMode === 'shuttle3d' ? (
+          <View style={styles.presetRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="우주선 후방 추적 시점"
+              hitSlop={4}
+              onPress={() => solarRef.current?.setShuttlePreset('chase')}
+              style={({ pressed }) => [styles.presetPill, { opacity: pressed ? 0.7 : 1 }]}>
+              <ThemedText type="smallBold" style={styles.presetText}>
+                후방
+              </ThemedText>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="우주선 측면 시점"
+              hitSlop={4}
+              onPress={() => solarRef.current?.setShuttlePreset('side')}
+              style={({ pressed }) => [styles.presetPill, { opacity: pressed ? 0.7 : 1 }]}>
+              <ThemedText type="smallBold" style={styles.presetText}>
+                측면
+              </ThemedText>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="우주선 상단 시점"
+              hitSlop={4}
+              onPress={() => solarRef.current?.setShuttlePreset('top')}
+              style={({ pressed }) => [styles.presetPill, { opacity: pressed ? 0.7 : 1 }]}>
+              <ThemedText type="smallBold" style={styles.presetText}>
+                상단
+              </ThemedText>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
+
       {/* 우측 하단 줌/초점 컨트롤 */}
       <View style={styles.zoomControls}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="태양계 확대"
+          hitSlop={6}
           onPress={() => solarRef.current?.zoomIn()}
           style={({ pressed }) => [styles.zoomBtn, { opacity: pressed ? 0.65 : 1 }]}>
           <Plus size={15} color="#FFFFFF" strokeWidth={2.2} />
@@ -565,6 +628,7 @@ export function SpaceTimerModal({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="태양계 축소"
+          hitSlop={6}
           onPress={() => solarRef.current?.zoomOut()}
           style={({ pressed }) => [styles.zoomBtn, { opacity: pressed ? 0.65 : 1 }]}>
           <Minus size={15} color="#FFFFFF" strokeWidth={2.2} />
@@ -572,9 +636,11 @@ export function SpaceTimerModal({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="우주선 중심으로 이동"
+          hitSlop={6}
           onPress={() => {
-            setCameraMode('ship');
-            solarRef.current?.focusMode('ship');
+            const targetMode: SpaceCameraMode = cameraMode === 'shuttle3d' ? 'shuttle3d' : 'ship';
+            setCameraMode(targetMode);
+            solarRef.current?.focusMode(targetMode);
           }}
           style={({ pressed }) => [styles.zoomBtn, { opacity: pressed ? 0.65 : 1 }]}>
           <LocateFixed size={14} color="#FFFFFF" strokeWidth={2} />
@@ -583,142 +649,278 @@ export function SpaceTimerModal({
     </View>
   );
 
-  const telemetryNode = (
-    <View
-      style={[
-        styles.telemetryFooter,
-        isWide && glassCard,
-        isWide
-          ? {
-              backgroundColor: cockpitBg,
-              borderColor: cockpitBorder,
-              borderWidth: 1,
-              borderRadius: Radius.large,
-            }
-          : { borderTopWidth: 1, borderTopColor: cockpitBorder },
-      ]}>
-      <View style={styles.routeHeader}>
-        <View>
-          <ThemedText type="smallBold" style={{ color: accent, fontSize: 17 }}>
-            {spec.originBody.name}
-          </ThemedText>
-          <ThemedText type="small" style={{ color: accentMuted, fontSize: 11 }}>
-            출발 · {spec.originBody.nameEn}
+  // 비행기 모드와 동일한 콕핏 텔레메트리 카드 (출발 ── 진행률 ── 도착 + 2줄 계기판)
+  const telemetryBlock = (
+    <View style={[styles.cardFooter, { borderTopColor: cockpitBorder }]}>
+      <View style={styles.orbitsRow}>
+        <View style={styles.orbitCol}>
+          <ThemedText style={[styles.orbitCode, { color: accent }]}>{originCode}</ThemedText>
+          <ThemedText type="small" style={{ color: accentMuted }}>
+            {originLabel}
           </ThemedText>
         </View>
-        <View style={styles.progressCenter}>
-          <ThemedText type="smallBold" style={{ color: pathAccent, fontSize: 14 }}>
-            {percentText}% 달성
-          </ThemedText>
-          <View style={styles.progressTrack}>
+
+        <View style={styles.orbitMidLineWrap}>
+          <View style={styles.orbitLineRow}>
+            <View style={[styles.solidLine, { backgroundColor: pathAccent }]} />
+            <Rocket size={15} color={pathAccent} strokeWidth={2} />
             <View
               style={[
-                styles.progressFill,
-                { width: `${Math.min(100, progress * 100)}%`, backgroundColor: pathAccent },
+                styles.solidLine,
+                {
+                  backgroundColor: arrived
+                    ? theme.success
+                    : isDark
+                      ? 'rgba(255,255,255,0.28)'
+                      : 'rgba(17,19,24,0.16)',
+                },
               ]}
             />
           </View>
-        </View>
-        <View style={{ alignItems: 'flex-end' }}>
-          <ThemedText type="smallBold" style={{ color: accent, fontSize: 17 }}>
-            {spec.destBody.name}
+          <ThemedText type="smallBold" style={{ color: pathAccent, fontSize: 12 }}>
+            {percentText}% · {targetDaysLabel}
           </ThemedText>
-          <ThemedText type="small" style={{ color: accentMuted, fontSize: 11 }}>
-            도착 · {spec.destBody.nameEn}
+        </View>
+
+        <View style={[styles.orbitCol, styles.orbitRight]}>
+          <ThemedText style={[styles.orbitCode, { color: accent }]}>{destCode}</ThemedText>
+          <ThemedText type="small" style={{ color: accentMuted }}>
+            {destLabel}
           </ThemedText>
         </View>
       </View>
 
-      <View
-        style={[
-          styles.achievementBanner,
-          !isDark && {
-            backgroundColor: isGlass ? 'rgba(17, 19, 24, 0.045)' : '#F4F6FA',
-            borderColor: theme.border,
-          },
-        ]}>
-        <Sparkles size={14} color={pathAccent} strokeWidth={2} />
-        <ThemedText
-          type="small"
-          style={{ color: isDark ? '#E2E8F0' : theme.text, flex: 1, fontSize: 12 }}>
-          {totalMissionSeconds > 0
-            ? `지금까지 ${saved.sessionsCount + (running ? 1 : 0)}번의 공부(${formatDuration(totalMissionSeconds)})로 ${flownKm.toLocaleString('ko-KR')} km까지 왔어요!`
-            : `${spec.originBody.name} → ${spec.destBody.name} ${spec.distanceKm.toLocaleString('ko-KR')} km · 누적 ${formatDuration(spec.targetSeconds)} (${targetDaysLabel}) 공부로 완주해요.`}
-        </ThemedText>
-      </View>
-
-      <View style={styles.metricsGrid}>
-        <View style={styles.metricCell}>
-          <ThemedText type="small" style={{ color: accentMuted, fontSize: 11 }}>
-            누적 공부
+      <View style={[styles.telemetryRow, { borderTopColor: cockpitBorder }]}>
+        <View style={styles.telemetryItem}>
+          <ThemedText type="small" style={{ color: accentMuted }}>
+            누적 시간
           </ThemedText>
-          <ThemedText type="smallBold" style={{ color: accent, fontVariant: ['tabular-nums'] }}>
+          <ThemedText style={[styles.telemetryValue, { color: accent }]}>
             {formatClock(totalMissionSeconds)}
           </ThemedText>
         </View>
-        <View style={styles.metricCell}>
-          <ThemedText type="small" style={{ color: accentMuted, fontSize: 11 }}>
-            남은 공부 ({remainingDaysLabel})
+        <View style={styles.telemetryItem}>
+          <ThemedText type="small" style={{ color: accentMuted }}>
+            남은 시간
           </ThemedText>
-          <ThemedText type="smallBold" style={{ color: accent, fontVariant: ['tabular-nums'] }}>
-            {formatClock(remainingSeconds)}
+          <ThemedText
+            style={[
+              styles.telemetryValue,
+              { color: arrived ? theme.success : accent },
+            ]}>
+            {arrived ? '00:00:00' : `-${formatClock(remainingSeconds)}`}
           </ThemedText>
         </View>
-        <View style={styles.metricCell}>
-          <ThemedText type="small" style={{ color: accentMuted, fontSize: 11 }}>
+      </View>
+
+      <View style={[styles.telemetryRow, { borderTopColor: cockpitBorder }]}>
+        <View style={styles.telemetryItem}>
+          <ThemedText type="small" style={{ color: accentMuted }}>
             현재 속도
           </ThemedText>
-          <ThemedText type="smallBold" style={{ color: pathAccent, fontVariant: ['tabular-nums'] }}>
+          <ThemedText style={[styles.telemetryValue, { color: accent }]}>
             {velocityKmS.toFixed(1)} km/s
           </ThemedText>
         </View>
-        <View style={styles.metricCell}>
-          <ThemedText type="small" style={{ color: accentMuted, fontSize: 11 }}>
+        <View style={styles.telemetryItem}>
+          <ThemedText type="small" style={{ color: accentMuted }}>
             남은 거리
           </ThemedText>
-          <ThemedText type="smallBold" style={{ color: accent, fontVariant: ['tabular-nums'] }}>
-            {remainingKm >= 1_000_000
-              ? `${(remainingKm / 10_000).toLocaleString('ko-KR', { maximumFractionDigits: 0 })}만 km`
-              : `${remainingKm.toLocaleString('ko-KR')} km`}
+          <ThemedText style={[styles.telemetryValue, { color: pathAccent }]}>
+            {formatSpaceKm(remainingKm)}
+          </ThemedText>
+        </View>
+        <View style={styles.telemetryItem}>
+          <ThemedText type="small" style={{ color: accentMuted }}>
+            이동 거리
+          </ThemedText>
+          <ThemedText style={[styles.telemetryValue, { color: accentMuted }]}>
+            {formatSpaceKm(flownKm)}
           </ThemedText>
         </View>
       </View>
     </View>
   );
 
-  const controlsAndLogsNode = (
-    <>
-      {saveNotice ? (
-        <View
-          style={[
-            styles.noticeBox,
-            { backgroundColor: theme.tintSoft, borderColor: theme.tint },
-          ]}>
-          <ThemedText type="small" themeColor="tint">
-            {saveNotice}
+  // 비행기 모드와 동일한 관제 교신 시뮬레이션 카드 (영문 원문 + 한글 번역 + 수신 시각)
+  const commsPanel = showComms ? (
+    <View
+      style={[
+        styles.atcCard,
+        glassCard,
+        { backgroundColor: cockpitBg, borderColor: cockpitBorder },
+      ]}>
+      <View style={styles.atcHeader}>
+        <View style={styles.atcHeaderLeft}>
+          <Radio size={14} color={pathAccent} strokeWidth={2.2} />
+          <ThemedText type="smallBold" style={{ color: accent }}>
+            관제 교신 시뮬레이션
           </ThemedText>
         </View>
-      ) : null}
+        <ThemedText type="small" style={{ color: accentMuted }}>
+          {running
+            ? `${receivedComms.length} / ${commsTimeline.length}`
+            : '궤도 출발 대기'}
+        </ThemedText>
+      </View>
 
-      {/* 발사 / 중간 저장 / 새 탐사 액션 버튼 */}
-      <View style={styles.actionRow}>
+      <View style={styles.atcList}>
+        {receivedComms.slice(0, 5).map((msg, idx) => {
+          const isLatest = idx === 0;
+          const msgTimestamp = formatAtcTimestamp(
+            running
+              ? commsBaseMs + Math.round(msg.atProgress * effectiveTargetSeconds * 1000)
+              : commsBaseMs,
+          );
+          return (
+            <FadeSlideIn key={`${currentKey}:${msg.id}`}>
+              <View
+                style={[
+                  styles.atcItem,
+                  {
+                    backgroundColor: isLatest
+                      ? isDark
+                        ? 'rgba(96, 165, 250, 0.11)'
+                        : 'rgba(37, 99, 235, 0.08)'
+                      : isDark
+                        ? 'rgba(255, 255, 255, 0.03)'
+                        : isGlass
+                          ? 'rgba(17, 19, 24, 0.035)'
+                          : '#F6F7FA',
+                    borderColor: isLatest
+                      ? isDark
+                        ? 'rgba(96, 165, 250, 0.35)'
+                        : 'rgba(37, 99, 235, 0.24)'
+                      : isDark
+                        ? 'rgba(255, 255, 255, 0.08)'
+                        : theme.border,
+                  },
+                ]}>
+                <View style={styles.atcMetaRow}>
+                  <ThemedText
+                    type="smallBold"
+                    style={{
+                      color: isLatest ? (isDark ? '#93C5FD' : '#2563EB') : accentMuted,
+                      fontSize: 11,
+                    }}>
+                    {msg.stage}
+                  </ThemedText>
+                  <ThemedText type="small" style={{ color: accentMuted, fontSize: 11 }}>
+                    {msg.speaker}
+                  </ThemedText>
+                </View>
+                <ThemedText
+                  type="small"
+                  style={[styles.atcTimestamp, { color: accentMuted }]}>
+                  {msgTimestamp}
+                </ThemedText>
+                <ThemedText
+                  type="smallBold"
+                  style={{
+                    color: isDark
+                      ? msg.highlight && isLatest
+                        ? '#FFFFFF'
+                        : '#E2E8F0'
+                      : theme.text,
+                    lineHeight: 19,
+                  }}>
+                  &ldquo;{msg.en}&rdquo;
+                </ThemedText>
+                <ThemedText type="small" style={{ color: accentMuted, lineHeight: 18 }}>
+                  {msg.ko}
+                </ThemedText>
+              </View>
+            </FadeSlideIn>
+          );
+        })}
+      </View>
+    </View>
+  ) : null;
+
+  // 비행기 모드와 동일한 목적지 팝업 버튼 + 출발/중단 컨트롤 영역
+  const controlsSection = useMemo(
+    () => (
+      <>
+        {saveNotice ? (
+          <View
+            style={[
+              styles.noticeBox,
+              { backgroundColor: theme.tintSoft, borderColor: theme.tint },
+            ]}>
+            <ThemedText type="small" themeColor="tint">
+              {saveNotice}
+            </ThemedText>
+          </View>
+        ) : null}
+
+        {/* 목적지 행성 선택 팝업 열기 (비행 중에는 변경 불가 및 숨김) */}
+        {!running ? (
+          <View style={styles.selectorSection}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="목적지 행성 선택 열기"
+              onPress={() => setPlanetPickerOpen(true)}
+              style={({ pressed }) => [
+                styles.selectorRow,
+                glassCard,
+                {
+                  backgroundColor: glassCard?.backgroundColor ?? theme.backgroundElement,
+                  borderColor: planetPickerOpen
+                    ? theme.tint
+                    : (glassCard?.borderColor ?? theme.border),
+                  opacity: pressed ? 0.78 : 1,
+                },
+              ]}>
+              <View style={styles.selectorLeft}>
+                <Compass size={16} color={theme.textSecondary} strokeWidth={1.9} />
+                <ThemedText type="smallBold">목적지</ThemedText>
+                <View
+                  style={[
+                    styles.selectorPlanetDot,
+                    { backgroundColor: spec.destBody.accentColor },
+                  ]}
+                />
+                <ThemedText
+                  type="small"
+                  themeColor="textSecondary"
+                  numberOfLines={1}
+                  style={{ flexShrink: 1 }}>
+                  {destCode} · {spec.destBody.name} ({targetDaysLabel}
+                  {saved.accumulatedSeconds > 0 ? ` · ${percentText}% 진행` : ''})
+                </ThemedText>
+              </View>
+              <ChevronRight size={16} color={theme.textSecondary} strokeWidth={2} />
+            </Pressable>
+          </View>
+        ) : null}
+
         {running ? (
           <Pressable
             accessibilityRole="button"
             disabled={busy}
             onPress={() => handleSaveAndStop()}
             style={({ pressed }) => [
-              styles.mainActionBtn,
+              styles.actionBtn,
               {
-                backgroundColor: arrived ? theme.success : theme.tint,
+                backgroundColor: arrived ? theme.success : theme.backgroundElement,
+                borderColor: arrived ? theme.success : theme.border,
                 opacity: busy ? 0.55 : pressed ? 0.8 : 1,
               },
             ]}>
-            <Save size={18} color={theme.onTint} strokeWidth={2} />
-            <ThemedText type="default" style={[styles.mainActionText, { color: theme.onTint }]}>
+            <Save
+              size={18}
+              color={arrived ? theme.onTint : theme.text}
+              strokeWidth={2}
+            />
+            <ThemedText
+              type="default"
+              style={[
+                styles.actionText,
+                { color: arrived ? theme.onTint : theme.text },
+              ]}>
               {arrived
-                ? `${spec.destBody.name} 착륙 완료 · 기록 저장 & 정박하기`
-                : `현재 위치(${percentText}%) 저장하고 멈추기`}
+                ? `${spec.destBody.name} 궤도 도착 · 기록 저장하기`
+                : `비행 중단하고 위치(${percentText}%) 저장하기`}
             </ThemedText>
           </Pressable>
         ) : arrived ? (
@@ -726,313 +928,81 @@ export function SpaceTimerModal({
             accessibilityRole="button"
             onPress={handleResetVoyage}
             style={({ pressed }) => [
-              styles.mainActionBtn,
+              styles.actionBtn,
               {
                 backgroundColor: theme.tint,
+                borderColor: theme.tint,
                 opacity: pressed ? 0.8 : 1,
               },
             ]}>
             <RotateCcw size={18} color={theme.onTint} strokeWidth={2} />
-            <ThemedText type="default" style={[styles.mainActionText, { color: theme.onTint }]}>
+            <ThemedText type="default" style={[styles.actionText, { color: theme.onTint }]}>
               {spec.destBody.name} 완주 완료! 새 탐사 시작하기
             </ThemedText>
           </Pressable>
         ) : (
-          <>
+          <View style={styles.launchActions}>
             <Pressable
               accessibilityRole="button"
-              disabled={busy || countdown !== null}
+              disabled={busy || harnessOpen}
               onPress={handleLaunchPress}
               style={({ pressed }) => [
-                styles.mainActionBtn,
+                styles.actionBtn,
                 {
                   backgroundColor: theme.tint,
-                  opacity: busy || countdown !== null ? 0.55 : pressed ? 0.8 : 1,
+                  borderColor: theme.tint,
+                  opacity: busy || harnessOpen ? 0.55 : pressed ? 0.8 : 1,
                 },
               ]}>
               <Rocket size={18} color={theme.onTint} strokeWidth={2} />
-              <ThemedText type="default" style={[styles.mainActionText, { color: theme.onTint }]}>
+              <ThemedText type="default" style={[styles.actionText, { color: theme.onTint }]}>
                 {saved.accumulatedSeconds > 0
-                  ? `${spec.originBody.name} → ${spec.destBody.name} ${percentText}% 이어서 비행`
-                  : `${spec.originBody.name}에서 ${spec.destBody.name}으로 발사하기`}
+                  ? `안전벨트 체결 · ${spec.destBody.name} ${percentText}% 이어서 비행`
+                  : `안전벨트 체결 · ${spec.destBody.name} 출발`}
               </ThemedText>
             </Pressable>
+
             {saved.accumulatedSeconds > 0 ? (
               <Pressable
                 accessibilityRole="button"
                 onPress={handleResetVoyage}
                 style={({ pressed }) => [
-                  styles.secondaryBtn,
-                  glassPill,
+                  styles.actionBtn,
                   {
-                    backgroundColor: glassPill?.backgroundColor ?? theme.backgroundElement,
-                    borderColor: glassPill?.borderColor ?? theme.border,
-                    opacity: pressed ? 0.72 : 1,
+                    backgroundColor: theme.backgroundElement,
+                    borderColor: theme.border,
+                    opacity: pressed ? 0.78 : 1,
                   },
                 ]}>
-                <RotateCcw size={15} color={theme.textSecondary} strokeWidth={2} />
-                <ThemedText type="smallBold" themeColor="textSecondary">
-                  처음부터 다시
+                <RotateCcw size={16} color={theme.text} strokeWidth={2} />
+                <ThemedText type="default" style={[styles.actionText, { color: theme.text }]}>
+                  처음부터 다시 탐사하기
                 </ThemedText>
               </Pressable>
             ) : null}
-          </>
+          </View>
         )}
-      </View>
-
-      {/* 태양계 행성 도감 & 행성 간 연쇄 탐사 선택 */}
-      <View
-        style={[
-          styles.sectionCard,
-          glassCard,
-          !isGlass && { backgroundColor: theme.backgroundElement, borderColor: theme.border },
-        ]}>
-        <View style={styles.sectionHeader}>
-          <ThemedText type="smallBold">
-            현재 정박: {spec.originBody.name} → 다음 목적지
-          </ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            총 완주 {totalVisitedCount}회
-          </ThemedText>
-        </View>
-
-        <View style={styles.planetGrid}>
-          {SOLAR_BODIES.map((body) => {
-            const isCurrentOrigin = body.id === spec.origin;
-            const isSelected = !isCurrentOrigin && body.id === spec.destination;
-            const visited = store.visitedCounts[body.id] ?? 0;
-            const legSpec = isCurrentOrigin
-              ? null
-              : buildInterplanetaryRoute(spec.origin, body.id);
-            const legSaved = legSpec
-              ? store.routes[routeKeyOf(spec.origin, body.id)]
-              : undefined;
-            const legPct =
-              legSpec && legSaved
-                ? Math.min(
-                    100,
-                    Math.round((legSaved.accumulatedSeconds / legSpec.targetSeconds) * 100),
-                  )
-                : 0;
-
-            const glassPlanetStyle = isGlass
-              ? isSelected
-                ? {
-                    backgroundColor: isDark
-                      ? 'rgba(255, 255, 255, 0.17)'
-                      : 'rgba(255, 255, 255, 0.94)',
-                    borderColor: isDark
-                      ? 'rgba(255, 255, 255, 0.46)'
-                      : 'rgba(17, 19, 24, 0.36)',
-                    borderWidth: 1.5,
-                  }
-                : isCurrentOrigin
-                  ? {
-                      backgroundColor: isDark
-                        ? 'rgba(255, 255, 255, 0.10)'
-                        : 'rgba(17, 19, 24, 0.06)',
-                      borderColor: isDark
-                        ? 'rgba(255, 255, 255, 0.28)'
-                        : 'rgba(17, 19, 24, 0.18)',
-                    }
-                  : {
-                      backgroundColor: isDark
-                        ? 'rgba(255, 255, 255, 0.045)'
-                        : 'rgba(255, 255, 255, 0.56)',
-                      borderColor: isDark
-                        ? 'rgba(255, 255, 255, 0.12)'
-                        : 'rgba(17, 19, 24, 0.10)',
-                    }
-              : null;
-            const planetTitleColor = isGlass
-              ? theme.text
-              : isSelected
-                ? theme.onTint
-                : theme.text;
-            const planetSubColor = isGlass
-              ? isSelected
-                ? theme.text
-                : theme.textSecondary
-              : isSelected
-                ? theme.onTint
-                : theme.textSecondary;
-            const planetMetaColor = isGlass
-              ? theme.tint
-              : isSelected
-                ? theme.onTint
-                : theme.tint;
-
-            return (
-              <Pressable
-                key={body.id}
-                accessibilityRole="button"
-                disabled={running && !isSelected}
-                onPress={() => {
-                  if (isCurrentOrigin) {
-                    setLockedNotice(
-                      `현재 ${body.name}에 정박 중이에요. 다른 행성을 선택해 출발하세요!`,
-                    );
-                    return;
-                  }
-                  if (running) return;
-                  setLockedNotice(null);
-                  setSaveNotice(null);
-                  setSelectedDestination(body.id);
-                }}
-                style={({ pressed }) => [
-                  styles.planetChip,
-                  isGlass && glassPill,
-                  glassPlanetStyle ?? {
-                    backgroundColor: isSelected
-                      ? theme.tint
-                      : isCurrentOrigin
-                        ? theme.tintSoft
-                        : theme.background,
-                    borderColor: isSelected || isCurrentOrigin ? theme.tint : theme.border,
-                  },
-                  { opacity: pressed ? 0.78 : 1 },
-                ]}>
-                <View style={styles.planetChipTop}>
-                  <View
-                    style={[
-                      styles.planetDot,
-                      {
-                        backgroundColor: body.accentColor,
-                        borderWidth: isGlass && isSelected ? 1.5 : 0,
-                        borderColor: isDark
-                          ? 'rgba(255, 255, 255, 0.85)'
-                          : 'rgba(17, 17, 20, 0.35)',
-                      },
-                    ]}
-                  />
-                  <ThemedText
-                    type="smallBold"
-                    numberOfLines={1}
-                    style={{
-                      color: planetTitleColor,
-                      flex: 1,
-                    }}>
-                    {body.name}
-                  </ThemedText>
-                  {isCurrentOrigin ? (
-                    <ThemedText type="smallBold" style={{ fontSize: 10, color: theme.tint }}>
-                      현재
-                    </ThemedText>
-                  ) : legPct > 0 ? (
-                    <ThemedText
-                      type="smallBold"
-                      style={{
-                        fontSize: 11,
-                        color: planetMetaColor,
-                      }}>
-                      {legPct}%
-                    </ThemedText>
-                  ) : visited > 0 ? (
-                    <ThemedText
-                      type="smallBold"
-                      style={{
-                        fontSize: 10,
-                        color: isGlass ? theme.success : isSelected ? theme.onTint : theme.success,
-                      }}>
-                      ✓{visited}
-                    </ThemedText>
-                  ) : null}
-                </View>
-                <ThemedText
-                  type="small"
-                  numberOfLines={1}
-                  style={{
-                    fontSize: 10,
-                    color: planetSubColor,
-                    opacity: isSelected ? 0.85 : 1,
-                  }}>
-                  {isCurrentOrigin
-                    ? '현재 정박 위치'
-                    : legSpec
-                      ? `${formatDaysLabel(legSpec.targetSeconds)} 소요`
-                      : body.distanceLabel}
-                </ThemedText>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        {origin !== 'earth' && !running ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={handleReturnEarthBase}
-            style={({ pressed }) => [
-              styles.secondaryBtn,
-              {
-                backgroundColor: isDark ? '#FFFFFF' : '#111318',
-                borderColor: isDark ? '#FFFFFF' : '#111318',
-                opacity: pressed ? 0.78 : 1,
-              },
-            ]}>
-            <Globe2
-              size={14}
-              color={isDark ? '#111318' : '#FFFFFF'}
-              strokeWidth={2}
-            />
-            <ThemedText
-              type="smallBold"
-              style={{ color: isDark ? '#111318' : '#FFFFFF' }}>
-              지구 본부 기지로 즉시 복귀
-            </ThemedText>
-          </Pressable>
-        ) : null}
-
-        {lockedNotice ? (
-          <ThemedText type="small" themeColor="textSecondary" style={{ fontSize: 12 }}>
-            {lockedNotice}
-          </ThemedText>
-        ) : null}
-      </View>
-
-      {/* 휴스턴 관제 교신 로그 */}
-      {showComms ? (
-        <View
-          style={[
-            styles.sectionCard,
-            glassCard,
-            { backgroundColor: cockpitBg, borderColor: cockpitBorder },
-          ]}>
-          <View style={styles.sectionHeader}>
-            <View style={styles.topTitleRow}>
-              <Radio size={14} color={pathAccent} strokeWidth={2} />
-              <ThemedText type="smallBold" style={{ color: accent }}>
-                미션 관제 교신 ({spec.missionCode})
-              </ThemedText>
-            </View>
-            <ThemedText type="small" style={{ color: accentMuted, fontSize: 11 }}>
-              수신 {liveComms.length}건
-            </ThemedText>
-          </View>
-
-          <View style={styles.commsList}>
-            {liveComms.map((m) => (
-              <FadeSlideIn key={`${currentKey}:${m.key}`}>
-                <View style={[styles.commsRow, { borderLeftColor: pathAccent }]}>
-                  <View style={styles.commsMeta}>
-                    <ThemedText type="smallBold" style={{ color: pathAccent, fontSize: 11 }}>
-                      {m.callsign}
-                    </ThemedText>
-                    <ThemedText type="small" style={{ color: accentMuted, fontSize: 11 }}>
-                      {m.phase} · {m.tag}
-                    </ThemedText>
-                  </View>
-                  <ThemedText
-                    type="small"
-                    style={{ color: isDark ? '#E2E8F0' : theme.text, fontSize: 12 }}>
-                    {m.message}
-                  </ThemedText>
-                </View>
-              </FadeSlideIn>
-            ))}
-          </View>
-        </View>
-      ) : null}
-    </>
+      </>
+    ),
+    [
+      saveNotice,
+      running,
+      planetPickerOpen,
+      spec.destBody.accentColor,
+      spec.destBody.name,
+      destCode,
+      targetDaysLabel,
+      saved.accumulatedSeconds,
+      percentText,
+      busy,
+      arrived,
+      harnessOpen,
+      theme,
+      glassCard,
+      handleSaveAndStop,
+      handleResetVoyage,
+      handleLaunchPress,
+    ],
   );
 
   const toolbarNode = (
@@ -1074,6 +1044,7 @@ export function SpaceTimerModal({
             />
             <ThemedText
               type="smallBold"
+              numberOfLines={1}
               style={{ color: active ? theme.onTint : theme.text, fontSize: 12 }}>
               {label}
             </ThemedText>
@@ -1105,6 +1076,7 @@ export function SpaceTimerModal({
         )}
         <ThemedText
           type="smallBold"
+          numberOfLines={1}
           style={{ color: audioSettings.enabled ? theme.onTint : theme.text, fontSize: 12 }}>
           {audioSettings.enabled ? '소리 ON' : '소리 OFF'}
         </ThemedText>
@@ -1133,11 +1105,32 @@ export function SpaceTimerModal({
         />
         <ThemedText
           type="smallBold"
+          numberOfLines={1}
           style={{ color: showComms ? theme.onTint : theme.text, fontSize: 12 }}>
-          {showComms ? '관제 ON' : '관제 OFF'}
+          {showComms ? '교신 ON' : '교신 OFF'}
         </ThemedText>
       </Pressable>
     </>
+  );
+
+  const modelCreditNode = (
+    <View style={styles.creditRow}>
+      <ThemedText type="small" themeColor="textSecondary" style={styles.creditText}>
+        &quot;Orbiter Space Shuttle OV-103 Discovery&quot; (
+        <ThemedText
+          type="small"
+          themeColor="tint"
+          style={styles.creditLink}
+          onPress={() =>
+            Linking.openURL(
+              'https://sketchfab.com/3d-models/orbiter-space-shuttle-ov-103-discovery-5f7176a2ae284d6b99fc970c9d265c04',
+            )
+          }>
+          Smithsonian 3D
+        </ThemedText>
+        ) is licensed under CC0 Public Domain.
+      </ThemedText>
+    </View>
   );
 
   return (
@@ -1146,75 +1139,90 @@ export function SpaceTimerModal({
       title="우주선 탐사"
       Icon={Rocket}
       toolbar={toolbarNode}
-      wide={isWide}
+      wide={isLandscape}
       scrollEnabled={!mapInteracting}
       leftPane={solarViewportNode}
       leftPaneCardStyle={{ backgroundColor: '#070A12', borderColor: cockpitBorder }}
       rightPane={
         <>
-          {telemetryNode}
-          {controlsAndLogsNode}
+          <View
+            style={[
+              styles.flightCard,
+              glassCard,
+              { backgroundColor: cockpitBg, borderColor: cockpitBorder },
+            ]}>
+            {telemetryBlock}
+          </View>
+          {commsPanel}
+          {controlsSection}
+          {modelCreditNode}
         </>
       }
       portraitBody={
         <>
           <View
             style={[
-              styles.cockpitCard,
+              styles.flightCard,
               glassCard,
               { backgroundColor: cockpitBg, borderColor: cockpitBorder },
             ]}>
             {solarViewportNode}
-            {telemetryNode}
+            {telemetryBlock}
           </View>
-          {controlsAndLogsNode}
+
+          {commsPanel}
+          {controlsSection}
+
           <ThemedText type="small" themeColor="textSecondary" style={styles.footerHint}>
-            3D 태양계를 드래그해 회전하거나 두 손가락(휠)으로 확대·축소할 수 있어요.
+            {cameraMode === 'shuttle3d'
+              ? '화면을 상하좌우로 스와이프해 3D 디스커버리 우주선 주변을 자유롭게 둘러보세요.'
+              : '3D 태양계를 드래그해 회전하거나 두 손가락(휠)으로 확대·축소할 수 있어요.'}
           </ThemedText>
+
+          {modelCreditNode}
         </>
       }
       overlays={
         <>
-          {countdown !== null ? (
-            <View style={styles.countdownOverlay}>
-              <GlassModalBackdrop />
-              <View style={[styles.countdownCard, glassModal]}>
-                <GlassEffectLayer borderRadius={Radius.large} variant="modal" />
-                <Rocket size={36} color="#38BDF8" strokeWidth={1.8} />
-                <ThemedText
-                  type="smallBold"
-                  style={styles.countdownMissionLabel}>
-                  {saved.accumulatedSeconds > 0
-                    ? `${spec.missionCode} · 추진기 재점화`
-                    : `${spec.missionCode} · 발사 시퀀스`}
-                </ThemedText>
-                <ThemedText
-                  type="default"
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  style={styles.countdownNumber}>
-                  {countdown > 0 ? `T - ${countdown}` : saved.accumulatedSeconds > 0 ? 'IGNITION!' : 'LIFTOFF!'}
-                </ThemedText>
-                {countdownCallout ? (
-                  <View style={styles.countdownCalloutWrap}>
-                    <ThemedText type="smallBold" style={styles.countdownCallsign}>
-                      {countdownCallout.callsign}
-                    </ThemedText>
-                    <ThemedText type="small" style={styles.countdownCalloutText}>
-                      {countdownCallout.text}
-                    </ThemedText>
-                  </View>
-                ) : null}
-              </View>
-            </View>
-          ) : null}
+          <SpacePlanetModal
+            visible={planetPickerOpen && !running}
+            origin={origin}
+            selectedDestination={destination}
+            store={store}
+            totalVisitedCount={totalVisitedCount}
+            onSelectDestination={(nextDest) => {
+              void handleSelectDestination(nextDest);
+            }}
+            onReturnEarthBase={origin !== 'earth' ? handleReturnEarthBase : undefined}
+            onClose={() => setPlanetPickerOpen(false)}
+          />
+
+          <SpaceHarnessOverlay
+            visible={harnessOpen}
+            spec={spec}
+            isResume={saved.accumulatedSeconds > 0}
+            subjectName={subjectName}
+            onBuckleLock={playSeatbeltClick}
+            onComplete={() => {
+              setHarnessOpen(false);
+              vibrateTimer('start');
+              launchingRef.current = true;
+              setActiveSession({
+                startedAt: null,
+                origin: spec.origin,
+                destination: spec.destination,
+              });
+              onMissionStart();
+              void onStart();
+            }}
+          />
 
           <ArrivalOverlay
             visible={showArrivalOverlay}
             backgroundColor={spec.arrivalBg}
             icon={Rocket}
             badge={spec.missionCode}
-            destination={`${spec.originBody.name} → ${spec.destBody.name} (${spec.landingSite})`}
+            destination={`${originLabel} → ${spec.destBody.name} (${spec.landingSite})`}
             saving={busy}
             onSave={() => {
               setDismissedArrivalKey(arrivalKey);
@@ -1266,15 +1274,15 @@ export function SpaceTimerModal({
 
                 <View style={styles.exitGuardTextWrap}>
                   <ThemedText type="default" style={styles.exitGuardTitle}>
-                    {arrived ? '착륙 기록을 저장할까요?' : '우주선이 비행 중이에요'}
+                    {arrived ? '궤도 도착 기록을 저장할까요?' : '우주선이 비행 중이에요'}
                   </ThemedText>
                   <ThemedText
                     type="small"
                     themeColor="textSecondary"
                     style={styles.exitGuardDesc}>
                     {arrived
-                      ? `${spec.destBody.name}에 도착했어요. 지금 나가면 착륙 위치가 저장되지 않아요.`
-                      : `뒤로가면 우주선 화면이 닫히고 엔진음이 서서히 꺼져요. (${spec.originBody.name}→${spec.destBody.name} ${percentText}%)`}
+                      ? `${spec.destBody.name} 궤도에 도착했어요. 지금 나가면 도착 위치가 저장되지 않아요.`
+                      : `뒤로가면 우주선 화면이 닫히고 엔진음이 서서히 꺼져요. (${originLabel}→${spec.destBody.name} ${percentText}%)`}
                   </ThemedText>
                 </View>
 
@@ -1314,7 +1322,7 @@ export function SpaceTimerModal({
                       },
                     ]}>
                     <ThemedText type="smallBold" style={{ color: theme.text, fontSize: 14 }}>
-                      {arrived ? '착륙 기록 저장하고 나가기' : '현재 위치 저장하고 종료'}
+                      {arrived ? '도착 기록 저장하고 나가기' : '현재 위치 저장하고 종료'}
                     </ThemedText>
                   </Pressable>
 
@@ -1325,10 +1333,13 @@ export function SpaceTimerModal({
                       onPress={() => {
                         setExitGuardOpen(false);
                         setClosingWithFade(true);
-                        onMissionStop(() => {
-                          setClosingWithFade(false);
-                          onClose();
-                        });
+                        onMissionStop(
+                          () => {
+                            setClosingWithFade(false);
+                            onClose();
+                          },
+                          { playEndSound: false },
+                        );
                       }}
                       style={({ pressed }) => [
                         styles.exitGuardTextBtn,
@@ -1352,328 +1363,281 @@ export function SpaceTimerModal({
 }
 
 const styles = StyleSheet.create({
-  root: {
+  topPillBtn: {
+    height: 34,
+    paddingHorizontal: 10,
+    borderRadius: Radius.small + 2,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    gap: 5,
+  },
+  flightCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  solarArea: {
+    position: 'relative',
+    width: '100%',
+  },
+  solarAreaLandscape: {
     flex: 1,
   },
-  topBar: {
-    paddingHorizontal: Spacing.three,
-    paddingBottom: Spacing.two,
-    gap: 8,
-  },
-  topHeaderRow: {
+  topOverlay: {
+    position: 'absolute',
+    top: Spacing.two + 2,
+    left: Spacing.two + 2,
+    right: Spacing.two + 2,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.two,
   },
-  topTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  topTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  wideTopTools: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginLeft: 'auto',
-    marginRight: Spacing.two,
-  },
-  topBarActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  topPillBtn: {
-    minHeight: 34,
-    paddingHorizontal: 10,
-    borderRadius: Radius.small + 2,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  closeBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: Radius.small + 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  body: {
-    paddingHorizontal: Spacing.three,
-    paddingBottom: Spacing.five,
-    gap: Spacing.three,
-  },
-  wideLayout: {
-    flex: 1,
-    flexDirection: 'row',
-    gap: Spacing.three,
-    paddingHorizontal: Spacing.three,
-    paddingBottom: Spacing.two,
-  },
-  wideSolarCard: {
-    flex: 1,
-    borderRadius: Radius.large,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  wideSidebar: {
-    width: 410,
-    maxWidth: '42%',
-  },
-  wideSidebarContent: {
-    gap: Spacing.three,
-    paddingBottom: Spacing.four,
-  },
-  cockpitCard: {
-    borderRadius: Radius.large,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  solarArea: {
-    width: '100%',
-    position: 'relative',
-  },
-  solarAreaWide: {
-    flex: 1,
-  },
-  topOverlay: {
-    position: 'absolute',
-    top: 10,
-    left: 10,
-    right: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
   overlayPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    flexShrink: 1,
+    gap: 6,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: Radius.full,
-    backgroundColor: 'rgba(6, 10, 22, 0.8)',
+    backgroundColor: 'rgba(10, 14, 24, 0.78)',
     borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.25)',
-    maxWidth: '58%',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
   },
   subjectDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 999,
+    width: 8,
+    height: 8,
+    borderRadius: Radius.full,
   },
   statusPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    justifyContent: 'center',
+    flexShrink: 0,
+    gap: 4,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: Radius.full,
     borderWidth: 1,
   },
+  viewControls: {
+    position: 'absolute',
+    left: Spacing.two + 2,
+    bottom: Spacing.two + 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  viewToggleBtn: {
+    height: 32,
+    paddingHorizontal: 10,
+    borderRadius: Radius.small + 2,
+    backgroundColor: 'rgba(10, 14, 24, 0.82)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  presetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  presetPill: {
+    height: 32,
+    paddingHorizontal: 9,
+    borderRadius: Radius.small + 2,
+    backgroundColor: 'rgba(10, 14, 24, 0.76)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  presetText: {
+    color: 'rgba(255, 255, 255, 0.88)',
+    fontSize: 11,
+  },
   zoomControls: {
     position: 'absolute',
-    right: 10,
-    bottom: 10,
+    right: Spacing.two + 2,
+    bottom: Spacing.two + 2,
     gap: 6,
   },
   zoomBtn: {
     width: 32,
     height: 32,
     borderRadius: Radius.small + 2,
-    backgroundColor: 'rgba(9, 13, 24, 0.82)',
+    backgroundColor: 'rgba(10, 14, 24, 0.8)',
     borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.3)',
+    borderColor: 'rgba(255, 255, 255, 0.16)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  telemetryFooter: {
+  cardFooter: {
     padding: Spacing.three,
     gap: Spacing.three,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
-  routeHeader: {
+  orbitsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: Spacing.three,
+    gap: Spacing.two,
   },
-  progressCenter: {
+  orbitCol: {
+    gap: 2,
+  },
+  orbitRight: {
+    alignItems: 'flex-end',
+  },
+  orbitMidLineWrap: {
     flex: 1,
+    alignItems: 'center',
+    gap: 4,
+  },
+  orbitLineRow: {
+    width: '100%',
+    flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
-  progressTrack: {
-    width: '100%',
-    height: 6,
-    borderRadius: Radius.full,
-    backgroundColor: 'rgba(148, 163, 184, 0.22)',
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
+  solidLine: {
+    flex: 1,
+    height: 2,
     borderRadius: Radius.full,
   },
-  achievementBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: Radius.medium,
-    backgroundColor: 'rgba(56, 189, 248, 0.1)',
-    borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.25)',
+  orbitCode: {
+    fontSize: 24,
+    lineHeight: 30,
+    fontWeight: '800',
+    letterSpacing: 1,
   },
-  metricsGrid: {
+  telemetryRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: Spacing.three - 2,
     gap: Spacing.two,
   },
-  metricCell: {
-    width: '47%',
+  telemetryItem: {
+    flex: 1,
     gap: 2,
+  },
+  telemetryValue: {
+    fontSize: 15,
+    lineHeight: 21,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  atcCard: {
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: Spacing.three,
+    gap: Spacing.two + 2,
+  },
+  atcHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  atcHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  atcList: {
+    gap: Spacing.two,
+  },
+  atcItem: {
+    borderRadius: Radius.medium,
+    borderWidth: 1,
+    padding: Spacing.two + 2,
+    gap: 4,
+  },
+  atcMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  atcTimestamp: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontVariant: ['tabular-nums'],
   },
   noticeBox: {
     padding: Spacing.three,
     borderRadius: Radius.medium,
     borderWidth: 1,
   },
-  actionRow: {
+  selectorSection: {
     gap: Spacing.two,
   },
-  mainActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    minHeight: 48,
-    paddingHorizontal: Spacing.four,
+  selectorRow: {
+    minHeight: 44,
+    paddingHorizontal: Spacing.three,
     borderRadius: Radius.medium,
-  },
-  mainActionText: {
-    fontWeight: '700',
-    fontSize: 15,
-  },
-  secondaryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    height: 40,
-    borderRadius: Radius.small + 2,
     borderWidth: 1,
-  },
-  sectionCard: {
-    borderRadius: Radius.large,
-    borderWidth: 1,
-    padding: Spacing.three,
-    gap: Spacing.three,
-  },
-  sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  planetGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  planetChip: {
-    width: '31%',
-    minWidth: 96,
-    flexGrow: 1,
-    borderRadius: Radius.medium,
-    borderWidth: 1,
-    padding: 9,
-    gap: 3,
-  },
-  planetChipTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  planetDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 999,
-  },
-  commsList: {
     gap: Spacing.two,
   },
-  commsRow: {
-    borderLeftWidth: 2,
-    paddingLeft: 10,
-    gap: 2,
-  },
-  commsMeta: {
+  selectorLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: Spacing.two,
+    flexShrink: 1,
+  },
+  selectorPlanetDot: {
+    width: 8,
+    height: 8,
+    borderRadius: Radius.full,
+  },
+  launchActions: {
+    gap: Spacing.two,
+  },
+  actionBtn: {
+    minHeight: 50,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two + 2,
+    borderRadius: Radius.medium,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.two,
+  },
+  actionText: {
+    fontWeight: '700',
+    flexShrink: 1,
+    textAlign: 'center',
   },
   footerHint: {
     textAlign: 'center',
-    fontSize: 12,
   },
-  countdownOverlay: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(2, 4, 10, 0.86)',
+  creditRow: {
+    paddingHorizontal: Spacing.two,
     alignItems: 'center',
-    justifyContent: 'center',
-    padding: Spacing.four,
   },
-  countdownCard: {
-    alignItems: 'center',
-    gap: Spacing.three,
-    padding: Spacing.five,
-    borderRadius: Radius.large,
-    backgroundColor: 'rgba(15, 23, 42, 0.92)',
-    borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.45)',
-    width: '100%',
-    maxWidth: 340,
-  },
-  countdownMissionLabel: {
-    width: '100%',
-    color: '#93C5FD',
-    letterSpacing: 1.5,
+  creditText: {
+    fontSize: 10,
+    lineHeight: 15,
     textAlign: 'center',
+    opacity: 0.72,
   },
-  countdownNumber: {
-    width: '100%',
-    fontSize: 48,
-    lineHeight: 56,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    letterSpacing: 2,
-    textAlign: 'center',
-  },
-  countdownCalloutWrap: {
-    width: '100%',
-    alignItems: 'center',
-    gap: 4,
-  },
-  countdownCallsign: {
-    color: '#38BDF8',
-    fontSize: 11,
-    letterSpacing: 1,
-    textAlign: 'center',
-  },
-  countdownCalloutText: {
-    color: 'rgba(255,255,255,0.86)',
-    textAlign: 'center',
+  creditLink: {
+    fontSize: 10,
+    lineHeight: 15,
+    textDecorationLine: 'underline',
   },
   exitGuardBackdrop: {
     position: 'absolute',

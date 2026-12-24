@@ -1,9 +1,21 @@
+import { buildFlightPlane3dEngineScript } from './flight-plane3d-engine';
+
 /**
- * Globe.gl 기반 3D 지구본 + 실시간 비행 경로 HTML 생성기.
+ * Globe.gl 기반 3D 지구본 + 실시간 비행 경로 + 3D 비행기 자유 시점 HTML 생성기.
  * 모바일(react-native-webview)과 웹(iframe sandbox="allow-scripts")에서 동일한 HTML을 사용한다.
  */
 
 export type FlightGlobeMapStyle = 'dark' | 'satellite';
+export type FlightViewMode = 'globe' | 'plane3d';
+export type FlightCameraPreset = 'chase' | 'topdown' | 'horizon';
+export type FlightPhase3D =
+  | 'boarding'
+  | 'taxi-out'
+  | 'takeoff'
+  | 'cruise'
+  | 'landing'
+  | 'taxi-in'
+  | 'arrived';
 
 export type FlightGlobeState = {
   fromLat: number;
@@ -13,10 +25,15 @@ export type FlightGlobeState = {
   codeFrom: string;
   codeTo: string;
   progress: number;
+  flightSeconds?: number;
   arrived: boolean;
   running: boolean;
   routeId: string;
   mapStyle?: FlightGlobeMapStyle;
+  viewMode?: FlightViewMode;
+  phase?: FlightPhase3D;
+  phaseProgress?: number;
+  modelUrl?: string;
 };
 
 /** <script> 내부에 안전하게 삽입할 수 있도록 HTML 특수문자 및 줄 구분자를 이스케이프한다. */
@@ -41,12 +58,13 @@ export function safeJsonForScript(value: unknown): string {
 
 export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
   const initialJson = safeJsonForScript(initial);
+  const plane3dEngineScript = buildFlightPlane3dEngineScript();
 
   return `<!DOCTYPE html>
 <html lang="ko">
 <head>
 <meta charset="utf-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://unpkg.com; img-src https://unpkg.com https://server.arcgisonline.com https://services.arcgisonline.com data: blob:; style-src 'unsafe-inline'; connect-src https://unpkg.com https://server.arcgisonline.com https://services.arcgisonline.com;" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://unpkg.com; img-src https://unpkg.com https://server.arcgisonline.com https://services.arcgisonline.com data: blob:; style-src 'unsafe-inline'; connect-src https://unpkg.com https://server.arcgisonline.com https://services.arcgisonline.com https://meoreoseo.vercel.app https://*.vercel.app;" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -156,6 +174,26 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
   @keyframes globe-spin {
     to { transform: rotate(360deg); }
   }
+  .plane3d-canvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    z-index: 12;
+    touch-action: none;
+    cursor: grab;
+  }
+  .plane3d-canvas.active {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .plane3d-canvas.active:active {
+    cursor: grabbing;
+  }
 </style>
 <script
   src="https://unpkg.com/globe.gl@2.43.0/dist/globe.gl.min.js"
@@ -164,6 +202,7 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
 </head>
 <body>
 <div id="globeViz"></div>
+<canvas id="plane3dCanvas" class="plane3d-canvas"></canvas>
 <div id="loading" class="loading-text">지구본 불러오는 중…</div>
 <div id="styleLoading" class="style-loading" aria-live="polite">
   <div class="style-loading-pill">
@@ -177,7 +216,73 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
   var RAD = 180 / Math.PI;
   var currentState = ${initialJson};
   var currentMapStyle = currentState && currentState.mapStyle === 'satellite' ? 'satellite' : 'dark';
+  var globeMapStyle = currentMapStyle;
+  var currentViewMode = currentState && currentState.viewMode === 'plane3d' ? 'plane3d' : 'globe';
   var styleSwitchToken = 0;
+  var plane3dEngine = null;
+  var pendingModelBuffer = null;
+  var plane3dCanvas = document.getElementById('plane3dCanvas');
+
+${plane3dEngineScript}
+
+  function ensurePlane3DEngine() {
+    if (!plane3dEngine && plane3dCanvas) {
+      plane3dEngine = createPlane3DEngine(plane3dCanvas);
+      if (plane3dEngine && pendingModelBuffer) {
+        plane3dEngine.loadModelBuffer(pendingModelBuffer);
+        pendingModelBuffer = null;
+      }
+    }
+    return plane3dEngine;
+  }
+
+  var globeTickerRaf = 0;
+  var globeTickerLastMs = 0;
+  var globeTickerLastPaintMs = 0;
+  var globeSmoothT = 0;
+  var globeSmoothInit = false;
+  var lastArcSig = '';
+  var lastArcT = -1;
+
+  function stopGlobeTicker() {
+    if (globeTickerRaf) {
+      window.cancelAnimationFrame(globeTickerRaf);
+      globeTickerRaf = 0;
+    }
+    globeTickerLastMs = 0;
+  }
+
+  function applyViewMode(mode, st) {
+    currentViewMode = mode === 'plane3d' ? 'plane3d' : 'globe';
+    if (!plane3dCanvas) return;
+    if (currentViewMode === 'plane3d') {
+      stopGlobeTicker();
+      if (globe && typeof globe.pauseAnimation === 'function') {
+        globe.pauseAnimation();
+      }
+      var loadingEl = document.getElementById('loading');
+      if (loadingEl) loadingEl.style.opacity = '0';
+      var eng = ensurePlane3DEngine();
+      if (eng) {
+        eng.update(st || currentState);
+        eng.start();
+        plane3dCanvas.className = 'plane3d-canvas active';
+      }
+    } else {
+      plane3dCanvas.className = 'plane3d-canvas';
+      if (plane3dEngine) {
+        plane3dEngine.stop();
+      }
+      if (globe && typeof globe.resumeAnimation === 'function') {
+        globe.resumeAnimation();
+      }
+      lastArcSig = '';
+      globeSmoothInit = false;
+      if (globe && globeMapStyle !== currentMapStyle) {
+        applyMapStyle(currentMapStyle);
+      }
+    }
+  }
   var styleSettleTimer = null;
   var styleMaxTimer = null;
   var styleLoadingSince = 0;
@@ -252,6 +357,7 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
     var container = document.getElementById('globeViz');
     if (!container || !window.Globe) return;
     currentMapStyle = style === 'satellite' ? 'satellite' : 'dark';
+    globeMapStyle = currentMapStyle;
     var token = ++styleSwitchToken;
     showStyleLoading(currentMapStyle, token);
 
@@ -281,6 +387,9 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
         globe = null;
       }
       lastRouteKey = null;
+      lastArcSig = '';
+      lastArcT = -1;
+      globeSmoothInit = false;
       container.replaceChildren();
       mountGlobe(container, savedPov, token);
       scheduleStyleHide(token, 550);
@@ -313,9 +422,9 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
   planeWrapEl.appendChild(planeSvgEl);
 
   var markerItems = [
-    { key: 'from', lat: 0, lng: 0, alt: 0.01 },
-    { key: 'to', lat: 0, lng: 0, alt: 0.01 },
-    { key: 'plane', lat: 0, lng: 0, alt: 0.02 }
+    { key: 'from', lat: 0, lng: 0, alt: 0.006 },
+    { key: 'to', lat: 0, lng: 0, alt: 0.006 },
+    { key: 'plane', lat: 0, lng: 0, alt: 0.008 }
   ];
 
   function getMarkerElement(d) {
@@ -375,18 +484,8 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
     return { lat: mid.lat, lng: mid.lng, altitude: altitude };
   }
 
-  function renderState(st, focusCamera, preservePov) {
-    if (!st || typeof st !== 'object') return;
-    currentState = st;
-    if (!globe) return;
-
-    var nextStyle = st.mapStyle === 'satellite' ? 'satellite' : 'dark';
-    if (nextStyle !== currentMapStyle) {
-      applyMapStyle(nextStyle);
-      return;
-    }
-
-    var t = Math.max(0, Math.min(1, Number(st.progress) || 0));
+  function applyGlobeProgress(st, t, forceArcs) {
+    if (!globe || !st) return;
     var fromLat = Number(st.fromLat) || 0;
     var fromLng = Number(st.fromLng) || 0;
     var toLat = Number(st.toLat) || 0;
@@ -394,60 +493,56 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
     var arrived = Boolean(st.arrived);
 
     var distDeg = angularDistanceDeg(fromLat, fromLng, toLat, toLng);
-    var arcAlt = Math.max(0.05, Math.min(0.28, distDeg * 0.0032));
+    var distRad = distDeg * DEG;
+    // 지구 곡률에 자연스럽게 밀착되는 완만한 3D 튜브 아치 (실제 중앙 고도 = 0.75 * arcAlt)
+    var arcAlt = Math.max(0.003, Math.min(0.085, distRad * 0.055));
+
     var planePos = slerp(fromLat, fromLng, toLat, toLng, t);
     var nextPos = slerp(fromLat, fromLng, toLat, toLng, Math.min(1, t + 0.02));
     var prevPos = slerp(fromLat, fromLng, toLat, toLng, Math.max(0, t - 0.02));
     var heading = t < 0.98
       ? bearing(planePos.lat, planePos.lng, nextPos.lat, nextPos.lng)
       : bearing(prevPos.lat, prevPos.lng, planePos.lat, planePos.lng);
-    var planeAlt = Math.sin(Math.PI * t) * arcAlt + 0.015;
+    // 3차 베지어 곡선의 정확한 고도 3*t*(1-t)*arcAlt 위에 비행기 마커 배치
+    var planeAlt = 3 * t * (1 - t) * arcAlt + 0.005;
     var activeColor = arrived ? '#4ADE80' : '#60A5FA';
 
-    var arcs = [
-      {
-        startLat: fromLat,
-        startLng: fromLng,
-        endLat: toLat,
-        endLng: toLng,
-        color: ['rgba(255,255,255,0.36)', 'rgba(255,255,255,0.36)'],
-        altitude: arcAlt,
-        stroke: 0.75,
-        dashLen: 1,
-        dashGap: 0,
-        dashAnim: 0
+    var arcSig = String(st.routeId || '') + ':' + (arrived ? '1' : '0') + ':' + (t > 0.005 ? '1' : '0');
+    if (forceArcs || lastArcSig !== arcSig || Math.abs(t - lastArcT) >= 0.0025) {
+      lastArcSig = arcSig;
+      lastArcT = t;
+      // 출발·도착 공항 점(radius 0.14 => 지름 0.28°)과 동일한 너비의 3D 튜브 경로
+      var routeStroke = 0.28;
+      var activeStroke = 0.30;
+      var arcs = [
+        {
+          startLat: fromLat,
+          startLng: fromLng,
+          endLat: toLat,
+          endLng: toLng,
+          color: ['rgba(255,255,255,0.44)', 'rgba(255,255,255,0.44)'],
+          altitude: arcAlt,
+          stroke: routeStroke,
+          dashLen: 1,
+          dashGap: 0,
+          dashAnim: 0
+        }
+      ];
+      if (t > 0.005) {
+        arcs.push({
+          startLat: fromLat,
+          startLng: fromLng,
+          endLat: toLat,
+          endLng: toLng,
+          color: [activeColor, activeColor],
+          altitude: arcAlt + 0.0006,
+          stroke: activeStroke,
+          dashLen: t,
+          dashGap: 10,
+          dashAnim: 0
+        });
       }
-    ];
-
-    if (t > 0.005) {
-      arcs.push({
-        startLat: fromLat,
-        startLng: fromLng,
-        endLat: planePos.lat,
-        endLng: planePos.lng,
-        color: [activeColor, activeColor],
-        altitude: arcAlt * Math.sin(Math.PI * Math.min(0.5, t)),
-        stroke: 1.25,
-        dashLen: 1,
-        dashGap: 0,
-        dashAnim: 0
-      });
-    }
-
-    globe.arcsData(arcs);
-
-    var routeKey = String(st.routeId || '') + ':' + (arrived ? '1' : '0');
-    var routeChanged = lastRouteKey === null || lastRouteKey.split(':')[0] !== String(st.routeId || '');
-    if (lastRouteKey !== routeKey) {
-      lastRouteKey = routeKey;
-      globe.pointsData([
-        { lat: fromLat, lng: fromLng, color: activeColor, radius: 0.35 },
-        { lat: toLat, lng: toLng, color: arrived ? '#4ADE80' : '#F8FAFC', radius: 0.35 }
-      ]);
-      fromTagEl.textContent = String(st.codeFrom || '');
-      toTagEl.textContent = String(st.codeTo || '');
-      toTagEl.className = 'airport-tag' + (arrived ? ' arrived' : '');
-      planeRingEl.className = 'plane-ring' + (arrived ? ' arrived' : '');
+      globe.arcsData(arcs);
     }
 
     planeSvgEl.style.transform = 'rotate(' + heading.toFixed(1) + 'deg)';
@@ -459,6 +554,107 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
     markerItems[2].lng = planePos.lng;
     markerItems[2].alt = planeAlt;
     globe.htmlElementsData(markerItems.slice());
+  }
+
+  function tickGlobeSmooth(now) {
+    if (currentViewMode !== 'globe' || !globe || !currentState || !currentState.running || currentState.arrived) {
+      stopGlobeTicker();
+      return;
+    }
+    globeTickerRaf = window.requestAnimationFrame(tickGlobeSmooth);
+    var dt = globeTickerLastMs ? Math.min(0.1, (now - globeTickerLastMs) * 0.001) : 0.016;
+    globeTickerLastMs = now;
+
+    var targetT = Math.max(0, Math.min(1, Number(currentState.progress) || 0));
+    var flightSec = Math.max(60, Number(currentState.flightSeconds) || 3600);
+    if (!globeSmoothInit) {
+      globeSmoothT = targetT;
+      globeSmoothInit = true;
+    } else {
+      globeSmoothT = Math.min(1, globeSmoothT + dt / flightSec);
+      var diff = targetT - globeSmoothT;
+      if (Math.abs(diff) > 0.04) {
+        globeSmoothT = targetT;
+      } else {
+        globeSmoothT += diff * (1.0 - Math.exp(-dt * 4.0));
+      }
+    }
+
+    // 30fps 간격으로 비행기 마커를 부드럽게 갱신 (1초 계단 점프 제거)
+    if (now - globeTickerLastPaintMs >= 33) {
+      globeTickerLastPaintMs = now;
+      applyGlobeProgress(currentState, Math.max(0, Math.min(1, globeSmoothT)), false);
+    }
+  }
+
+  function startGlobeTicker() {
+    if (globeTickerRaf) return;
+    globeTickerLastMs = 0;
+    globeTickerLastPaintMs = 0;
+    globeTickerRaf = window.requestAnimationFrame(tickGlobeSmooth);
+  }
+
+  function renderState(st, focusCamera, preservePov) {
+    if (!st || typeof st !== 'object') return;
+    currentState = st;
+
+    var nextViewMode = st.viewMode === 'plane3d' ? 'plane3d' : 'globe';
+    if (nextViewMode !== currentViewMode) {
+      applyViewMode(nextViewMode, st);
+    } else if (currentViewMode === 'plane3d' && plane3dEngine) {
+      plane3dEngine.update(st);
+    }
+
+    var nextStyle = st.mapStyle === 'satellite' ? 'satellite' : 'dark';
+    if (currentViewMode === 'plane3d') {
+      if (nextStyle !== currentMapStyle) {
+        currentMapStyle = nextStyle;
+        if (plane3dEngine) plane3dEngine.update(st);
+      }
+      return;
+    }
+
+    if (!globe) return;
+
+    if (nextStyle !== currentMapStyle) {
+      applyMapStyle(nextStyle);
+      return;
+    }
+
+    var t = Math.max(0, Math.min(1, Number(st.progress) || 0));
+    var fromLat = Number(st.fromLat) || 0;
+    var fromLng = Number(st.fromLng) || 0;
+    var toLat = Number(st.toLat) || 0;
+    var toLng = Number(st.toLng) || 0;
+    var arrived = Boolean(st.arrived);
+    var activeColor = arrived ? '#4ADE80' : '#60A5FA';
+
+    var routeKey = String(st.routeId || '') + ':' + (arrived ? '1' : '0');
+    var routeChanged = lastRouteKey === null || lastRouteKey.split(':')[0] !== String(st.routeId || '');
+    var stateMetaChanged = lastRouteKey !== routeKey;
+    if (stateMetaChanged) {
+      lastRouteKey = routeKey;
+      globe.pointsData([
+        { lat: fromLat, lng: fromLng, color: activeColor, radius: 0.14 },
+        { lat: toLat, lng: toLng, color: arrived ? '#4ADE80' : '#F8FAFC', radius: 0.14 }
+      ]);
+      fromTagEl.textContent = String(st.codeFrom || '');
+      toTagEl.textContent = String(st.codeTo || '');
+      toTagEl.className = 'airport-tag' + (arrived ? ' arrived' : '');
+      planeRingEl.className = 'plane-ring' + (arrived ? ' arrived' : '');
+    }
+
+    if (routeChanged || !globeSmoothInit || !st.running || arrived || Math.abs(t - globeSmoothT) > 0.04) {
+      globeSmoothT = t;
+      globeSmoothInit = true;
+      applyGlobeProgress(st, t, stateMetaChanged || routeChanged);
+    }
+
+    if (st.running && !arrived) {
+      startGlobeTicker();
+    } else {
+      stopGlobeTicker();
+    }
 
     if (preservePov) {
       globe.pointOfView(preservePov, 0);
@@ -484,11 +680,12 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
       .arcColor('color')
       .arcAltitude('altitude')
       .arcStroke('stroke')
+      .arcCurveResolution(72)
       .arcDashLength('dashLen')
       .arcDashGap('dashGap')
       .arcDashAnimateTime('dashAnim')
       .pointColor('color')
-      .pointAltitude(0.008)
+      .pointAltitude(0.003)
       .pointRadius('radius')
       .htmlLat('lat')
       .htmlLng('lng')
@@ -500,7 +697,7 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
     if (typeof globe.globeTileEngineUrl === 'function') {
       globe.globeTileEngineUrl(buildTileUrl(currentMapStyle, token));
       if (typeof globe.globeTileEngineMaxZoom === 'function') {
-        globe.globeTileEngineMaxZoom(16);
+        globe.globeTileEngineMaxZoom(13);
       }
     } else {
       globe.globeImageUrl('https://unpkg.com/three-globe@2.41.12/example/img/earth-night.jpg');
@@ -519,7 +716,8 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
     controls.enablePan = false;
     controls.zoomSpeed = 0.9;
     controls.rotateSpeed = 0.65;
-    controls.minDistance = 104;
+    // 지도 타일 화질이 깨지지 않는 선까지만 확대 허용 (지구본 반지름 100 -> altitude 0.22)
+    controls.minDistance = 122;
     controls.maxDistance = 420;
 
     renderState(currentState, !preservePov, preservePov);
@@ -542,6 +740,9 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
     }
 
     mountGlobe(container, null, 0);
+    if (currentViewMode === 'plane3d') {
+      applyViewMode('plane3d', currentState);
+    }
 
     var loading = document.getElementById('loading');
     if (loading) loading.style.opacity = '0';
@@ -562,6 +763,8 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
       resizeObs.observe(container);
     }
 
+    var MIN_GLOBE_ALT = 0.22;
+
     // 노트북 트랙패드 핀치 줌(ctrlKey+wheel) 및 두 손가락 스크롤 부드러운 확대/축소 지원
     container.addEventListener('wheel', function (e) {
       if (!globe) return;
@@ -571,7 +774,7 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
         var dy = Math.max(-120, Math.min(120, e.deltaY));
         var factor = Math.exp(dy * 0.012);
         var pov = globe.pointOfView();
-        var nextAlt = Math.max(0.05, Math.min(3.0, pov.altitude * factor));
+        var nextAlt = Math.max(MIN_GLOBE_ALT, Math.min(3.0, pov.altitude * factor));
         globe.pointOfView({ lat: pov.lat, lng: pov.lng, altitude: nextAlt }, 0);
       }
     }, { passive: false, capture: true });
@@ -588,7 +791,7 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
         var ratio = lastGestureScale / e.scale;
         lastGestureScale = e.scale;
         var pov = globe.pointOfView();
-        var nextAlt = Math.max(0.05, Math.min(3.0, pov.altitude * ratio));
+        var nextAlt = Math.max(MIN_GLOBE_ALT, Math.min(3.0, pov.altitude * ratio));
         globe.pointOfView({ lat: pov.lat, lng: pov.lng, altitude: nextAlt }, 0);
       }
     }, { passive: false });
@@ -602,15 +805,73 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
   };
 
   window.zoomGlobe = function (factor) {
-    if (!globe || typeof factor !== 'number' || !isFinite(factor)) return;
+    if (typeof factor !== 'number' || !isFinite(factor)) return;
+    if (currentViewMode === 'plane3d' && plane3dEngine) {
+      plane3dEngine.zoom(factor);
+      return;
+    }
+    if (!globe) return;
     var pov = globe.pointOfView();
-    var nextAlt = Math.max(0.05, Math.min(3.0, pov.altitude * factor));
+    var nextAlt = Math.max(0.22, Math.min(3.0, pov.altitude * factor));
     globe.pointOfView({ lat: pov.lat, lng: pov.lng, altitude: nextAlt }, 280);
   };
 
   window.resetGlobe = function () {
+    if (currentViewMode === 'plane3d' && plane3dEngine) {
+      plane3dEngine.reset();
+      return;
+    }
     if (!globe) return;
     globe.pointOfView(routeView(currentState), 550);
+  };
+
+  window.setPlanePreset = function (preset) {
+    if (currentViewMode === 'plane3d' && plane3dEngine) {
+      plane3dEngine.setPreset(preset);
+    }
+  };
+
+  window.loadPlaneModelBuffer = function (buffer) {
+    if (!buffer) return;
+    if (plane3dEngine) {
+      plane3dEngine.loadModelBuffer(buffer);
+    } else {
+      pendingModelBuffer = buffer;
+    }
+  };
+
+  var modelBase64Chunks = [];
+
+  window.resetPlaneModelChunks = function () {
+    modelBase64Chunks = [];
+  };
+
+  window.appendPlaneModelChunk = function (chunk) {
+    if (typeof chunk === 'string' && chunk.length > 0) {
+      modelBase64Chunks.push(chunk);
+    }
+  };
+
+  window.loadPlaneModelBase64 = function (b64) {
+    if (typeof b64 !== 'string' || !b64) return;
+    try {
+      var bin = window.atob(b64);
+      var len = bin.length;
+      var bytes = new Uint8Array(len);
+      for (var i = 0; i < len; i++) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      window.loadPlaneModelBuffer(bytes.buffer);
+    } catch (_err) {
+      // 디코딩 실패 시 폴백 기체 또는 원격 URL 로드 유지
+    }
+  };
+
+  window.finishPlaneModelChunks = function () {
+    if (!modelBase64Chunks.length) return;
+    var combined = modelBase64Chunks.join('');
+    modelBase64Chunks = [];
+    window.loadPlaneModelBase64(combined);
   };
 
   function handleIncomingMessage(event) {
@@ -626,6 +887,8 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
     if (msg.type === 'update' && msg.state) window.updateFlight(msg.state);
     else if (msg.type === 'zoom' && typeof msg.factor === 'number') window.zoomGlobe(msg.factor);
     else if (msg.type === 'reset') window.resetGlobe();
+    else if (msg.type === 'preset' && typeof msg.preset === 'string') window.setPlanePreset(msg.preset);
+    else if (msg.type === 'model' && msg.buffer) window.loadPlaneModelBuffer(msg.buffer);
   }
 
   window.addEventListener('message', handleIncomingMessage);
@@ -633,6 +896,11 @@ export function buildFlightGlobeHtml(initial: FlightGlobeState): string {
 
   window.addEventListener('pagehide', function () {
     clearStyleTimers();
+    stopGlobeTicker();
+    if (plane3dEngine) {
+      plane3dEngine.destroy();
+      plane3dEngine = null;
+    }
     if (resizeObs) {
       resizeObs.disconnect();
       resizeObs = null;

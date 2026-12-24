@@ -33,6 +33,7 @@ import RoutinesWidget from './RoutinesWidget';
 import StudyWidget from './StudyWidget';
 import TimetableWidget from './TimetableWidget';
 import TodoWidget from './TodoWidget';
+import WeeklyTimetableWidget from './WeeklyTimetableWidget';
 import type {
   DashboardWidgetProps,
   EventsWidgetProps,
@@ -43,6 +44,8 @@ import type {
   TimetableWidgetItem,
   TimetableWidgetProps,
   TodoWidgetProps,
+  WeeklyTimetableDay,
+  WeeklyTimetableWidgetProps,
   WidgetColorScheme,
   WidgetThemeProps,
 } from './types';
@@ -306,11 +309,14 @@ export function buildTimetableWidgetProps(
       if (course.semesterId !== activeSemester.id) continue;
       for (const slot of course.slots) {
         if (slot.day !== ttDay) continue;
+        const startLabel = formatMinutes(slot.startMin);
+        const endLabel = formatMinutes(slot.endMin);
         entries.push({
-          id: `${course.id}-${slot.startMin}`,
+          id: `${course.id}-${slot.day}-${slot.startMin}`,
           name: course.name.slice(0, 60),
-          startLabel: formatMinutes(slot.startMin),
-          timeLabel: `${formatMinutes(slot.startMin)} – ${formatMinutes(slot.endMin)}`,
+          startLabel,
+          endLabel,
+          timeLabel: `${startLabel} – ${endLabel}`,
           room: course.room.slice(0, 32),
           color: course.color || '#4C6EF5',
           startMin: slot.startMin,
@@ -326,7 +332,72 @@ export function buildTimetableWidgetProps(
     dayLabel,
     semesterName: (activeSemester?.name ?? '시간표').slice(0, 32),
     totalCount: entries.length,
-    items: entries.slice(0, 6).map(({ startMin: _startMin, ...rest }) => rest),
+    items: entries.slice(0, 12).map(({ startMin: _startMin, ...rest }) => rest),
+  };
+}
+
+export function buildWeeklyTimetableWidgetProps(
+  input: WidgetSyncInput,
+  today = todayISO(),
+): WeeklyTimetableWidgetProps {
+  const parts = today.split('-').map(Number);
+  const dateObj =
+    parts.length === 3 ? new Date(parts[0], parts[1] - 1, parts[2]) : new Date();
+  const ttDay = (dateObj.getDay() + 6) % 7; // 0=월 .. 6=일
+
+  const store = input.timetable;
+  const activeSemester =
+    store?.semesters.find((s) => s.isActive) ?? store?.semesters[0] ?? null;
+
+  const byDay: (TimetableWidgetItem & { startMin: number })[][] = Array.from(
+    { length: 7 },
+    () => [],
+  );
+  let totalCount = 0;
+
+  if (store && activeSemester) {
+    for (const course of store.courses) {
+      if (course.semesterId !== activeSemester.id) continue;
+      for (const slot of course.slots) {
+        if (slot.day < 0 || slot.day > 6) continue;
+        const startLabel = formatMinutes(slot.startMin);
+        const endLabel = formatMinutes(slot.endMin);
+        byDay[slot.day].push({
+          id: `${course.id}-${slot.day}-${slot.startMin}`,
+          name: course.name.slice(0, 50),
+          startLabel,
+          endLabel,
+          timeLabel: `${startLabel} – ${endLabel}`,
+          room: course.room.slice(0, 28),
+          color: course.color || '#4C6EF5',
+          startMin: slot.startMin,
+        });
+        totalCount += 1;
+      }
+    }
+  }
+
+  const hasWeekendClasses = byDay[5].length > 0 || byDay[6].length > 0;
+  const maxDays = activeSemester?.showWeekend || hasWeekendClasses ? 7 : 5;
+
+  const days: WeeklyTimetableDay[] = [];
+  for (let d = 0; d < maxDays; d += 1) {
+    byDay[d].sort((a, b) => a.startMin - b.startMin);
+    days.push({
+      day: d,
+      dayLabel: DAY_LABELS[d],
+      isToday: d === ttDay,
+      items: byDay[d].slice(0, 8).map(({ startMin: _startMin, ...rest }) => rest),
+    });
+  }
+
+  return {
+    ...resolveTheme(input),
+    colorScheme: input.colorScheme,
+    semesterName: (activeSemester?.name ?? '시간표').slice(0, 32),
+    todayDay: ttDay,
+    totalCount,
+    days,
   };
 }
 
@@ -421,6 +492,8 @@ export function syncAllWidgets(input: WidgetSyncInput): void {
     input.studySessions !== undefined ? buildStudyWidgetProps(input, today) : undefined;
   const timetableProps =
     input.timetable !== undefined ? buildTimetableWidgetProps(input, today) : undefined;
+  const weeklyTimetableProps =
+    input.timetable !== undefined ? buildWeeklyTimetableWidgetProps(input, today) : undefined;
 
   const jobs: (() => void)[] = [];
   if (routineProps) {
@@ -444,6 +517,13 @@ export function syncAllWidgets(input: WidgetSyncInput): void {
   if (timetableProps) {
     jobs.push(() =>
       pushIfChanged('timetable', timetableProps, (p) => TimetableWidget.updateSnapshot(p)),
+    );
+  }
+  if (weeklyTimetableProps) {
+    jobs.push(() =>
+      pushIfChanged('weeklyTimetable', weeklyTimetableProps, (p) =>
+        WeeklyTimetableWidget.updateSnapshot(p),
+      ),
     );
   }
   if (routineProps || todoProps || eventProps || studyProps || habitProps) {
