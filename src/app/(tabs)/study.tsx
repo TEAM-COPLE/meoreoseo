@@ -1,8 +1,9 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { BarChart3, CalendarDays, Timer, Trophy, User, Users } from 'lucide-react-native';
+import { BarChart3, CalendarDays, GraduationCap, Timer, Trophy, User, Users } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { GradesPanel, type GradesRequest } from '@/components/study/grades-panel';
 import { StudyGroupsPanel } from '@/components/study/groups-panel';
 import { StudyProfileForm } from '@/components/study/profile-form';
 import { StudyRankingPanel } from '@/components/study/ranking-panel';
@@ -23,11 +24,12 @@ import { useStudyProfile } from '@/hooks/use-study';
 import { useAuth } from '@/lib/auth';
 import { queryClient } from '@/lib/query';
 
-type Section = 'timer' | 'timetable' | 'records' | 'groups' | 'ranking';
+type Section = 'timer' | 'timetable' | 'grades' | 'records' | 'groups' | 'ranking';
 
 const SECTIONS = [
   { value: 'timer', label: '타이머', icon: Timer },
   { value: 'timetable', label: '시간표', icon: CalendarDays },
+  { value: 'grades', label: '성적', icon: GraduationCap },
   { value: 'records', label: '기록', icon: BarChart3 },
   { value: 'groups', label: '그룹', icon: Users },
   { value: 'ranking', label: '랭킹', icon: Trophy },
@@ -36,6 +38,7 @@ const SECTIONS = [
 /**
  * 공부 탭.
  * - 타이머: 과목별로 공부 시간을 잰다
+ * - 성적: 중·고등학생 내신과 대학생 학점을 정리한다
  * - 기록: 연속 공부 일수, 주간 그래프, 월간 달력
  * - 그룹: 친구와 스터디 그룹을 만들어 서로의 공부 시간을 본다
  * - 랭킹: 참여한 모든 사람의 순위
@@ -52,6 +55,7 @@ export default function StudyScreen() {
   const parsedParamSection: Section | null =
     paramSection === 'timer' ||
     paramSection === 'timetable' ||
+    paramSection === 'grades' ||
     paramSection === 'records' ||
     paramSection === 'groups' ||
     paramSection === 'ranking'
@@ -64,6 +68,8 @@ export default function StudyScreen() {
     setSection(parsedParamSection);
   }
   const [initialTimerSubjectId, setInitialTimerSubjectId] = useState<string | null>(null);
+  // 시간표의 "평점" 버튼으로 성적 화면에 들어왔을 때 보여 줄 학기
+  const [gradesRequest, setGradesRequest] = useState<GradesRequest | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
 
   useEffect(() => {
@@ -92,6 +98,8 @@ export default function StudyScreen() {
         Promise.all([
           queryClient.invalidateQueries({ queryKey: ['study-sessions'] }),
           queryClient.invalidateQueries({ queryKey: ['study-subjects'] }),
+          queryClient.invalidateQueries({ queryKey: ['grade-courses'] }),
+          queryClient.invalidateQueries({ queryKey: ['grade-settings'] }),
           ...(session
             ? [
                 queryClient.invalidateQueries({ queryKey: ['study-board'] }),
@@ -113,11 +121,19 @@ export default function StudyScreen() {
           />
         ) : undefined
       }>
-      <Segmented options={SECTIONS} value={section} onChange={setSection} />
+      <Segmented
+        options={SECTIONS}
+        value={section}
+        onChange={(next) => {
+          setGradesRequest(null);
+          setSection(next);
+        }}
+        singleLine
+      />
 
       <PanelTransition
         transitionKey={section}
-        orderedKeys={['timer', 'timetable', 'records', 'groups', 'ranking']}
+        orderedKeys={['timer', 'timetable', 'grades', 'records', 'groups', 'ranking']}
         staggerChildren
         style={styles.sectionPanel}
       >
@@ -160,8 +176,13 @@ export default function StudyScreen() {
               if (subjectId) setInitialTimerSubjectId(subjectId);
               setSection('timer');
             }}
+            onOpenGrades={(semester) => {
+              setGradesRequest({ semester });
+              setSection('grades');
+            }}
           />
         ) : null}
+        {section === 'grades' ? <GradesPanel request={gradesRequest} /> : null}
         {section === 'records' ? <StudyRecordsPanel profile={profile.data} /> : null}
         {section === 'groups' && session && profile.data ? <StudyGroupsPanel /> : null}
         {section === 'ranking' && session && profile.data ? <StudyRankingPanel profile={profile.data} /> : null}

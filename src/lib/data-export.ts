@@ -2,11 +2,14 @@ import { Platform, Share } from 'react-native';
 
 import { isDevMode, requireUserId } from '@/lib/auth';
 import {
+  localGetBodyProfile,
+  localListGradeCourses,
   localListHabits,
   localListNotes,
   localListRoutines,
   localListStudySessions,
   localListTodos,
+  localListWorkouts,
 } from '@/lib/local-db';
 import { supabase } from '@/lib/supabase';
 
@@ -32,17 +35,31 @@ async function deliverFile(filename: string, mimeType: string, content: string) 
 async function fetchAllData() {
   const uid = requireUserId();
   if (isDevMode()) {
-    const [todos, notes, habits, routines, studySessions] = await Promise.all([
-      localListTodos(),
-      localListNotes(),
-      localListHabits(),
-      localListRoutines(),
-      localListStudySessions('1970-01-01', '2999-12-31'),
-    ]);
-    return { todos, notes, habits, routines, studySessions };
+    const [grades, todos, notes, habits, routines, studySessions, workouts, bodyProfile] =
+      await Promise.all([
+        localListGradeCourses(),
+        localListTodos(),
+        localListNotes(),
+        localListHabits(),
+        localListRoutines(),
+        localListStudySessions('1970-01-01', '2999-12-31'),
+        localListWorkouts('1970-01-01', '2999-12-31'),
+        localGetBodyProfile(),
+      ]);
+    return { grades, todos, notes, habits, routines, studySessions, workouts, bodyProfile };
   }
 
-  const [todosRes, notesRes, habitsRes, routinesRes, studyRes] = await Promise.all([
+  const [
+    gradesRes,
+    todosRes,
+    notesRes,
+    habitsRes,
+    routinesRes,
+    studyRes,
+    workoutsRes,
+    bodyRes,
+  ] = await Promise.all([
+    supabase.from('grade_courses').select('*').eq('user_id', uid).order('created_at', { ascending: true }),
     supabase.from('todos').select('*').eq('user_id', uid).order('created_at', { ascending: false }),
     supabase.from('notes').select('*').eq('user_id', uid).order('updated_at', { ascending: false }),
     supabase.from('habits').select('*').eq('user_id', uid).order('created_at', { ascending: true }),
@@ -52,14 +69,23 @@ async function fetchAllData() {
       .select('*')
       .eq('user_id', uid)
       .order('started_at', { ascending: false }),
+    supabase
+      .from('workouts')
+      .select('*')
+      .eq('user_id', uid)
+      .order('workout_date', { ascending: false }),
+    supabase.from('body_profiles').select('*').eq('user_id', uid).maybeSingle(),
   ]);
 
   return {
+    grades: gradesRes.data ?? [],
     todos: todosRes.data ?? [],
     notes: notesRes.data ?? [],
     habits: habitsRes.data ?? [],
     routines: routinesRes.data ?? [],
     studySessions: studyRes.data ?? [],
+    workouts: workoutsRes.data ?? [],
+    bodyProfile: bodyRes.data ?? null,
   };
 }
 

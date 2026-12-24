@@ -255,7 +255,7 @@ export default function SettingsScreen() {
     const ok = await confirm({
       title: "기기 내 오프라인 데이터를 초기화할까요?",
       message:
-        "기기에 저장된 할 일, 일정, 습관, 메모, 공부 기록, 태그가 모두 삭제됩니다.",
+        "기기에 저장된 할 일, 일정, 습관, 메모, 공부 기록, 성적, 태그가 모두 삭제됩니다.",
       confirmLabel: "초기화",
       destructive: true,
     });

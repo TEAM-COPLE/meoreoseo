@@ -8,7 +8,14 @@ import {
   replaceLocalSnapshot,
   type LocalDbSnapshot,
 } from './local-db';
+import { reportError } from './error-report';
+import {
+  copyRelayCoursesToOffline,
+  hasOfflineRelayCourses,
+  moveOfflineRelayCoursesTo,
+} from './study-relay';
 import { hasSupabaseConfig, supabase } from './supabase';
+import { copyTimetableToOffline, hasOfflineTimetable, moveOfflineTimetableTo } from './timetable';
 import type { City } from './weather';
 
 const TODAY_LAYOUT_PREFIX = 'meoreoseo:today-layout:';
@@ -31,18 +38,42 @@ function snapshotHasData(s: LocalDbSnapshot): boolean {
     s.habitLogs.length > 0 ||
     s.routines.length > 0 ||
     s.routineLogs.length > 0 ||
+    s.gradeCourses.length > 0 ||
+    s.gradeSettings !== null ||
     s.notes.length > 0 ||
     s.weatherCity !== null ||
     s.studyProfile !== null ||
     s.studySubjects.length > 0 ||
-    s.studySessions.length > 0
+    s.studySessions.length > 0 ||
+    s.workouts.length > 0 ||
+    s.bodyProfile !== null
   );
 }
 
 /** 기기 내 오프라인 저장소에 옮길 데이터가 있는지 확인한다. */
 export async function hasOfflineData(): Promise<boolean> {
-  const snapshot = await readLocalSnapshot();
-  return snapshotHasData(snapshot);
+  const [snapshot, timetable, relay] = await Promise.all([
+    readLocalSnapshot(),
+    hasOfflineTimetable(),
+    hasOfflineRelayCourses(),
+  ]);
+  return snapshotHasData(snapshot) || timetable || relay;
+}
+
+/**
+ * 시간표와 릴레이 코스를 로그인한 계정의 기기 저장소로 옮긴다.
+ * 이 둘은 기기에 먼저 저장한 뒤 화면을 열 때 서버와 맞추므로(device-sync.ts), 여기서 바로 올리지 않는다.
+ */
+async function moveDeviceFirstData(userId: string): Promise<boolean> {
+  const results = await Promise.allSettled([
+    moveOfflineTimetableTo(userId),
+    moveOfflineRelayCoursesTo(userId),
+  ]);
+  for (const result of results) {
+    // 옮기지 못한 것은 오프라인 저장소에 그대로 남아 있어 다음 로그인 때 다시 옮긴다.
+    if (result.status === 'rejected') reportError('timetable', result.reason);
+  }
+  return results.some((result) => result.status === 'fulfilled' && result.value);
 }
 
 /**
@@ -56,9 +87,10 @@ export async function migrateOfflineDataToCloud(
 ): Promise<{ migrated: boolean; failedTables: string[] }> {
   if (!hasSupabaseConfig) return { migrated: false, failedTables: [] };
 
+  const moved = await moveDeviceFirstData(userId);
   const snapshot = await readLocalSnapshot();
   if (!snapshotHasData(snapshot)) {
-    return { migrated: false, failedTables: [] };
+    return { migrated: moved, failedTables: [] };
   }
 
   const failedTables: string[] = [];
@@ -223,6 +255,35 @@ export async function migrateOfflineDataToCloud(
     }
   }
 
+  // 5-1. 성적 + 성적 화면 설정 (설정은 더 최근에 고친 쪽을 남긴다)
+  if (snapshot.gradeCourses.length > 0) {
+    const rows: Database['public']['Tables']['grade_courses']['Insert'][] =
+      snapshot.gradeCourses.map((g) => ({ ...g, user_id: userId }));
+    for (const batch of chunked(rows)) {
+      const { error } = await supabase.from('grade_courses').upsert(batch, { onConflict: 'id' });
+      if (error) {
+        failedTables.push('grade_courses');
+        break;
+      }
+    }
+  }
+  if (snapshot.gradeSettings) {
+    const local = snapshot.gradeSettings;
+    const { data: cloud, error: readError } = await supabase
+      .from('grade_settings')
+      .select('updated_at')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (readError) {
+      failedTables.push('grade_settings');
+    } else if (!cloud || Date.parse(cloud.updated_at) < Date.parse(local.updated_at)) {
+      const { error } = await supabase
+        .from('grade_settings')
+        .upsert({ ...local, user_id: userId }, { onConflict: 'user_id' });
+      if (error) failedTables.push('grade_settings');
+    }
+  }
+
   // 6. 메모
   if (snapshot.notes.length > 0) {
     const rows: Database['public']['Tables']['notes']['Insert'][] = snapshot.notes.map((n) => ({
@@ -346,7 +407,37 @@ export async function migrateOfflineDataToCloud(
     }
   }
 
-  // 10. 오늘 화면 카드 배치 복사 (클라우드 계정에 아직 배치가 없을 때만)
+  // 10. 운동 기록 + 신체 정보 (신체 정보는 더 최근에 고친 쪽을 남긴다)
+  if (snapshot.workouts.length > 0) {
+    const rows: Database['public']['Tables']['workouts']['Insert'][] = snapshot.workouts.map(
+      (w) => ({ ...w, user_id: userId }),
+    );
+    for (const batch of chunked(rows)) {
+      const { error } = await supabase.from('workouts').upsert(batch, { onConflict: 'id' });
+      if (error) {
+        failedTables.push('workouts');
+        break;
+      }
+    }
+  }
+  if (snapshot.bodyProfile) {
+    const local = snapshot.bodyProfile;
+    const { data: cloud, error: readError } = await supabase
+      .from('body_profiles')
+      .select('updated_at')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (readError) {
+      failedTables.push('body_profiles');
+    } else if (!cloud || Date.parse(cloud.updated_at) < Date.parse(local.updated_at)) {
+      const { error } = await supabase
+        .from('body_profiles')
+        .upsert({ ...local, user_id: userId }, { onConflict: 'user_id' });
+      if (error) failedTables.push('body_profiles');
+    }
+  }
+
+  // 11. 오늘 화면 카드 배치 복사 (클라우드 계정에 아직 배치가 없을 때만)
   try {
     const [localLayout, cloudLayout] = await Promise.all([
       AsyncStorage.getItem(`${TODAY_LAYOUT_PREFIX}${DEV_USER_ID}`),
@@ -381,11 +472,15 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
     habitLogsRes,
     routinesRes,
     routineLogsRes,
+    gradeCoursesRes,
+    gradeSettingsRes,
     notesRes,
     settingsRes,
     profileRes,
     subjectsRes,
     sessionsRes,
+    workoutsRes,
+    bodyProfileRes,
   ] = await Promise.all([
     supabase.from('tags').select('*').eq('user_id', userId),
     supabase.from('todos').select('*').eq('user_id', userId),
@@ -394,11 +489,15 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
     supabase.from('habit_logs').select('*').eq('user_id', userId),
     supabase.from('routines').select('*').eq('user_id', userId),
     supabase.from('routine_logs').select('*').eq('user_id', userId),
+    supabase.from('grade_courses').select('*').eq('user_id', userId),
+    supabase.from('grade_settings').select('*').eq('user_id', userId).maybeSingle(),
     supabase.from('notes').select('*').eq('user_id', userId),
     supabase.from('user_settings').select('*').eq('user_id', userId).maybeSingle(),
     supabase.from('study_profiles').select('*').eq('user_id', userId).maybeSingle(),
     supabase.from('study_subjects').select('*').eq('user_id', userId),
     supabase.from('study_sessions').select('*').eq('user_id', userId),
+    supabase.from('workouts').select('*').eq('user_id', userId),
+    supabase.from('body_profiles').select('*').eq('user_id', userId).maybeSingle(),
   ]);
 
   const errors = [
@@ -409,11 +508,15 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
     habitLogsRes.error,
     routinesRes.error,
     routineLogsRes.error,
+    gradeCoursesRes.error,
+    gradeSettingsRes.error,
     notesRes.error,
     settingsRes.error,
     profileRes.error,
     subjectsRes.error,
     sessionsRes.error,
+    workoutsRes.error,
+    bodyProfileRes.error,
   ].filter(Boolean);
 
   if (errors.length > 0) {
@@ -452,13 +555,23 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
     habitLogs: (habitLogsRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
     routines: (routinesRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
     routineLogs: (routineLogsRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
+    gradeCourses: (gradeCoursesRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
+    gradeSettings: gradeSettingsRes.data
+      ? { ...gradeSettingsRes.data, user_id: DEV_USER_ID }
+      : null,
     notes: (notesRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
     weatherCity,
     studyProfile: profileRes.data ? { ...profileRes.data, user_id: DEV_USER_ID } : null,
     studySubjects: (subjectsRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
     studySessions: (sessionsRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
+    workouts: (workoutsRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
+    bodyProfile: bodyProfileRes.data
+      ? { ...bodyProfileRes.data, user_id: DEV_USER_ID }
+      : null,
   };
 
+  // 시간표와 릴레이 코스도 복사한다. 복사하지 못하면 예외가 나서 오프라인 모드로 넘어가지 않는다.
+  await Promise.all([copyTimetableToOffline(userId), copyRelayCoursesToOffline(userId)]);
   await replaceLocalSnapshot(snapshot);
 
   try {

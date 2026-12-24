@@ -186,6 +186,35 @@ type StudySessionRow = {
   created_at: string;
 };
 
+/** 과목 하나의 성적. 중학교·고등학교·대학교가 같은 표를 쓴다. */
+type GradeCourseRow = {
+  id: string;
+  user_id: string;
+  level: 'middle' | 'high' | 'college';
+  /** 학기 이름. 예: '1학년 1학기', '2026년 2학기' */
+  semester: string;
+  name: string;
+  /** general: 보통, major: 대학 전공, arts: 중학교 체육·예술 */
+  kind: 'general' | 'major' | 'arts';
+  credits: number;
+  /** 비어 있으면 아직 성적을 적지 않은 과목 */
+  grade: string | null;
+  /** 원점수 (적고 싶을 때만) */
+  score: number | null;
+  /** 시간표나 예전 학점 계산기에서 가져온 과목이면 그 과목의 id */
+  source_id: string | null;
+  created_at: string;
+};
+
+/** 성적 화면 설정. 사람마다 한 줄 */
+type GradeSettingsRow = {
+  user_id: string;
+  /** 마지막으로 고른 학생 구분. 아직 안 골랐으면 null */
+  level: 'middle' | 'high' | 'college' | null;
+  gpa_scale: '4.5' | '4.3';
+  updated_at: string;
+};
+
 type StudyLiveRow = {
   user_id: string;
   subject_name: string | null;
@@ -242,6 +271,41 @@ type TimetableCourseRow = {
   color: string;
   slots: unknown;
   memo: string;
+  created_at: string;
+  updated_at: string;
+};
+
+/** 운동 기록 한 건. 예: 벤치프레스 3세트, 러닝 30분 */
+type WorkoutRow = {
+  id: string;
+  user_id: string;
+  workout_date: string;
+  category: 'strength' | 'cardio' | 'sports' | 'other';
+  /** 운동 종류 이름표 (lib/workouts.ts 의 ACTIVITIES). 직접 쓴 운동은 'custom' */
+  activity: string;
+  title: string;
+  intensity: 'light' | 'moderate' | 'vigorous';
+  duration_minutes: number | null;
+  distance_km: number | null;
+  /** 근력 운동의 세트 목록 (맨몸이면 weight 가 null) */
+  sets: { weight: number | null; reps: number }[];
+  /** 기록할 때의 몸무게 */
+  weight_kg: number | null;
+  /** 직접 적은 칼로리. 비어 있으면 앱이 계산한다 */
+  calories: number | null;
+  memo: string | null;
+  created_at: string;
+};
+
+/** 기초대사량 계산에 쓰는 신체 정보 */
+type BodyProfileRow = {
+  user_id: string;
+  sex: 'male' | 'female' | null;
+  birth_year: number;
+  height_cm: number;
+  weight_kg: number;
+  /** 운동을 뺀 평소 활동량 */
+  activity_level: 'low' | 'medium' | 'high';
   created_at: string;
   updated_at: string;
 };
@@ -314,6 +378,23 @@ export type Database = {
         ErrorLogRow,
         'id' | 'user_id' | 'created_at' | 'detail' | 'app_version'
       >;
+      workouts: Table<
+        WorkoutRow,
+        | 'id'
+        | 'user_id'
+        | 'intensity'
+        | 'duration_minutes'
+        | 'distance_km'
+        | 'sets'
+        | 'weight_kg'
+        | 'calories'
+        | 'memo'
+        | 'created_at'
+      >;
+      body_profiles: Table<
+        BodyProfileRow,
+        'user_id' | 'sex' | 'activity_level' | 'created_at' | 'updated_at'
+      >;
       study_profiles: Table<
         StudyProfileRow,
         | 'user_id'
@@ -325,14 +406,19 @@ export type Database = {
       >;
       study_subjects: Table<StudySubjectRow, 'id' | 'user_id' | 'color' | 'sort' | 'created_at'>;
       study_sessions: Table<StudySessionRow, 'id' | 'user_id' | 'subject_id' | 'created_at'>;
+      grade_courses: Table<
+        GradeCourseRow,
+        'id' | 'user_id' | 'kind' | 'credits' | 'grade' | 'score' | 'source_id' | 'created_at'
+      >;
+      grade_settings: Table<GradeSettingsRow, 'user_id' | 'level' | 'gpa_scale' | 'updated_at'>;
       study_live: Table<StudyLiveRow, 'user_id' | 'subject_name' | 'updated_at'>;
       study_groups: Table<StudyGroupRow, 'id' | 'description' | 'created_at'>;
       study_group_members: Table<StudyGroupMemberRow, 'joined_at'>;
-      study_relay_courses: Table<
+      study_relay_courses_v2: Table<
         StudyRelayCourseRow,
         'id' | 'user_id' | 'steps' | 'auto_advance' | 'created_at' | 'updated_at'
       >;
-      timetable_semesters: Table<
+      timetable_semesters_v2: Table<
         TimetableSemesterRow,
         | 'id'
         | 'user_id'
@@ -343,7 +429,7 @@ export type Database = {
         | 'created_at'
         | 'updated_at'
       >;
-      timetable_courses: Table<
+      timetable_courses_v2: Table<
         TimetableCourseRow,
         | 'id'
         | 'user_id'

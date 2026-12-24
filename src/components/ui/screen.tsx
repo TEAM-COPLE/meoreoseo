@@ -59,6 +59,7 @@ const SIDEBAR_TOP_LEVEL_PATHS = new Set([
   "/notes",
   "/habits",
   "/routines",
+  "/workouts",
   "/report",
   "/settings",
   "/account",

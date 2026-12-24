@@ -16,10 +16,14 @@ type TableName =
   | 'tags'
   | 'routines'
   | 'routine_logs'
+  | 'grade_courses'
+  | 'grade_settings'
   | 'weather_city'
   | 'study_profiles'
   | 'study_subjects'
-  | 'study_sessions';
+  | 'study_sessions'
+  | 'workouts'
+  | 'body_profiles';
 
 const ALL_TABLES: readonly TableName[] = [
   'todos',
@@ -30,10 +34,14 @@ const ALL_TABLES: readonly TableName[] = [
   'tags',
   'routines',
   'routine_logs',
+  'grade_courses',
+  'grade_settings',
   'weather_city',
   'study_profiles',
   'study_subjects',
   'study_sessions',
+  'workouts',
+  'body_profiles',
 ];
 
 const tableLocks = new Map<TableName, Promise<unknown>>();
@@ -118,11 +126,15 @@ export type LocalDbSnapshot = {
   habitLogs: HabitLogRow[];
   routines: RoutineRow[];
   routineLogs: RoutineLogRow[];
+  gradeCourses: GradeCourseRow[];
+  gradeSettings: GradeSettingsRow | null;
   notes: NoteRow[];
   weatherCity: City | null;
   studyProfile: StudyProfileRow | null;
   studySubjects: StudySubjectRow[];
   studySessions: StudySessionRow[];
+  workouts: WorkoutRow[];
+  bodyProfile: BodyProfileRow | null;
 };
 
 /** 오프라인 모드 기기 저장소의 전체 데이터를 한 번에 읽는다. */
@@ -135,11 +147,15 @@ export async function readLocalSnapshot(): Promise<LocalDbSnapshot> {
     habitLogs,
     routines,
     routineLogs,
+    gradeCourses,
+    gradeSettings,
     notes,
     weatherCity,
     studyProfiles,
     studySubjects,
     studySessions,
+    workouts,
+    bodyProfiles,
   ] = await Promise.all([
     readTable<TagRow>('tags'),
     readTable<TodoRow>('todos'),
@@ -148,11 +164,15 @@ export async function readLocalSnapshot(): Promise<LocalDbSnapshot> {
     readTable<HabitLogRow>('habit_logs'),
     readTable<RoutineRow>('routines'),
     readTable<RoutineLogRow>('routine_logs'),
+    readTable<GradeCourseRow>('grade_courses'),
+    readTable<GradeSettingsRow>('grade_settings'),
     readTable<NoteRow>('notes'),
     localGetWeatherCity(),
     readTable<StudyProfileRow>('study_profiles'),
     readTable<StudySubjectRow>('study_subjects'),
     readTable<StudySessionRow>('study_sessions'),
+    readTable<WorkoutRow>('workouts'),
+    readTable<BodyProfileRow>('body_profiles'),
   ]);
   return {
     tags,
@@ -162,11 +182,15 @@ export async function readLocalSnapshot(): Promise<LocalDbSnapshot> {
     habitLogs,
     routines,
     routineLogs,
+    gradeCourses,
+    gradeSettings: gradeSettings[0] ?? null,
     notes,
     weatherCity,
     studyProfile: studyProfiles[0] ?? null,
     studySubjects,
     studySessions,
+    workouts,
+    bodyProfile: bodyProfiles[0] ?? null,
   };
 }
 
@@ -180,12 +204,20 @@ export async function replaceLocalSnapshot(snapshot: LocalDbSnapshot): Promise<v
     withTableLock('habit_logs', () => writeTable('habit_logs', snapshot.habitLogs)),
     withTableLock('routines', () => writeTable('routines', snapshot.routines)),
     withTableLock('routine_logs', () => writeTable('routine_logs', snapshot.routineLogs)),
+    withTableLock('grade_courses', () => writeTable('grade_courses', snapshot.gradeCourses)),
+    withTableLock('grade_settings', () =>
+      writeTable('grade_settings', snapshot.gradeSettings ? [snapshot.gradeSettings] : []),
+    ),
     withTableLock('notes', () => writeTable('notes', snapshot.notes)),
     withTableLock('study_profiles', () =>
       writeTable('study_profiles', snapshot.studyProfile ? [snapshot.studyProfile] : []),
     ),
     withTableLock('study_subjects', () => writeTable('study_subjects', snapshot.studySubjects)),
     withTableLock('study_sessions', () => writeTable('study_sessions', snapshot.studySessions)),
+    withTableLock('workouts', () => writeTable('workouts', snapshot.workouts)),
+    withTableLock('body_profiles', () =>
+      writeTable('body_profiles', snapshot.bodyProfile ? [snapshot.bodyProfile] : []),
+    ),
     withTableLock('weather_city', async () => {
       weatherCityCache = snapshot.weatherCity;
       if (snapshot.weatherCity) {
@@ -605,6 +637,68 @@ export async function localSetRoutineLogDone(
   });
 }
 
+// ───────────────────────── 성적 (grade_courses, grade_settings) ─────────────────────────
+
+type GradeCourseRow = Tables<'grade_courses'>;
+type GradeSettingsRow = Tables<'grade_settings'>;
+
+export async function localListGradeCourses(): Promise<GradeCourseRow[]> {
+  const rows = await readTable<GradeCourseRow>('grade_courses');
+  return [...rows].sort((a, b) => cmpAsc(a.created_at, b.created_at));
+}
+
+/** 과목 여러 개를 한 번에 추가한다. */
+export async function localAddGradeCourses(
+  list: Omit<GradeCourseRow, 'id' | 'user_id'>[],
+): Promise<void> {
+  await withTableLock('grade_courses', async () => {
+    const rows = await readTable<GradeCourseRow>('grade_courses');
+    const created = list.map((values) => ({ ...values, id: generateId(), user_id: DEV_USER_ID }));
+    await writeTable('grade_courses', [...rows, ...created]);
+  });
+}
+
+export async function localUpdateGradeCourse(
+  id: string,
+  values: Omit<GradeCourseRow, 'id' | 'user_id' | 'created_at'>,
+): Promise<void> {
+  await withTableLock('grade_courses', async () => {
+    const rows = await readTable<GradeCourseRow>('grade_courses');
+    await writeTable(
+      'grade_courses',
+      rows.map((row) => (row.id === id ? { ...row, ...values } : row)),
+    );
+  });
+}
+
+export async function localDeleteGradeCourse(id: string): Promise<void> {
+  await withTableLock('grade_courses', async () => {
+    const rows = await readTable<GradeCourseRow>('grade_courses');
+    await writeTable('grade_courses', rows.filter((row) => row.id !== id));
+  });
+}
+
+export async function localGetGradeSettings(): Promise<GradeSettingsRow | null> {
+  const rows = await readTable<GradeSettingsRow>('grade_settings');
+  return rows[0] ?? null;
+}
+
+export async function localSaveGradeSettings(
+  patch: Partial<Pick<GradeSettingsRow, 'level' | 'gpa_scale'>>,
+): Promise<void> {
+  await withTableLock('grade_settings', async () => {
+    const existing = (await readTable<GradeSettingsRow>('grade_settings'))[0];
+    const next: GradeSettingsRow = {
+      level: existing?.level ?? null,
+      gpa_scale: existing?.gpa_scale ?? '4.5',
+      ...patch,
+      user_id: DEV_USER_ID,
+      updated_at: new Date().toISOString(),
+    };
+    await writeTable('grade_settings', [next]);
+  });
+}
+
 // ───────────────────────── 메모 (notes) ─────────────────────────
 
 type NoteRow = Tables<'notes'>;
@@ -916,4 +1010,74 @@ export async function localDeleteStudySession(id: string): Promise<void> {
     const rows = await readTable<StudySessionRow>('study_sessions');
     await writeTable('study_sessions', rows.filter((row) => row.id !== id));
   });
+}
+
+// ───────────────────────── 운동 기록 (workouts, body_profiles) ─────────────────────────
+
+type WorkoutRow = Tables<'workouts'>;
+type BodyProfileRow = Tables<'body_profiles'>;
+export type LocalWorkoutValues = Omit<WorkoutRow, 'id' | 'user_id' | 'created_at'>;
+export type LocalBodyProfileValues = Omit<
+  BodyProfileRow,
+  'user_id' | 'created_at' | 'updated_at'
+>;
+
+export async function localListWorkouts(from: string, to: string): Promise<WorkoutRow[]> {
+  const rows = await readTable<WorkoutRow>('workouts');
+  return rows
+    .filter((row) => row.workout_date >= from && row.workout_date <= to)
+    .sort((a, b) => cmpAsc(a.created_at, b.created_at));
+}
+
+export async function localSaveWorkout(
+  id: string | undefined,
+  values: LocalWorkoutValues,
+): Promise<void> {
+  await withTableLock('workouts', async () => {
+    const rows = await readTable<WorkoutRow>('workouts');
+    if (id) {
+      await writeTable(
+        'workouts',
+        rows.map((row) => (row.id === id ? { ...row, ...values } : row)),
+      );
+      return;
+    }
+    const created: WorkoutRow = {
+      ...values,
+      id: generateId(),
+      user_id: DEV_USER_ID,
+      created_at: new Date().toISOString(),
+    };
+    await writeTable('workouts', [...rows, created]);
+  });
+}
+
+export async function localDeleteWorkout(id: string): Promise<void> {
+  await withTableLock('workouts', async () => {
+    const rows = await readTable<WorkoutRow>('workouts');
+    await writeTable('workouts', rows.filter((row) => row.id !== id));
+  });
+}
+
+export async function localGetBodyProfile(): Promise<BodyProfileRow | null> {
+  const rows = await readTable<BodyProfileRow>('body_profiles');
+  return rows[0] ?? null;
+}
+
+export async function localSaveBodyProfile(values: LocalBodyProfileValues): Promise<void> {
+  await withTableLock('body_profiles', async () => {
+    const existing = (await readTable<BodyProfileRow>('body_profiles'))[0];
+    const now = new Date().toISOString();
+    const next: BodyProfileRow = {
+      ...values,
+      user_id: DEV_USER_ID,
+      created_at: existing?.created_at ?? now,
+      updated_at: now,
+    };
+    await writeTable('body_profiles', [next]);
+  });
+}
+
+export async function localDeleteBodyProfile(): Promise<void> {
+  await withTableLock('body_profiles', () => writeTable('body_profiles', []));
 }

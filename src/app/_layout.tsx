@@ -224,6 +224,8 @@ function ThemedRootNavigator() {
                   <Stack.Screen name="habits" />
                   {/* 하루 루틴 관리. 오늘 화면에서 연다. */}
                   <Stack.Screen name="routines" />
+                  {/* 운동 기록. 오늘 화면의 운동 카드에서 연다. */}
+                  <Stack.Screen name="workouts" />
                   {/* 주간·월간 통합 회고 리포트. */}
                   <Stack.Screen name="report" />
                   {/* 오늘의 이슈 뉴스. 아침 뉴스 알림이나 오늘 화면 뉴스 카드에서 연다. */}

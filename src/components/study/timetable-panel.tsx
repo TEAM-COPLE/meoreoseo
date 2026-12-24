@@ -19,7 +19,7 @@ import {
     Trash2,
     User,
 } from "lucide-react-native";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     Keyboard,
     Platform,
@@ -31,7 +31,7 @@ import {
     View,
 } from "react-native";
 
-import { GpaCalculatorModal } from "@/components/study/gpa-calculator-modal";
+import { SyncNotice } from "@/components/study/sync-notice";
 import { ThemedText } from "@/components/themed-text";
 import { Button } from "@/components/ui/button";
 import { TimetableSkeleton } from "@/components/ui/loading-animation";
@@ -43,38 +43,36 @@ import {
   TimePickerOverlaySlot,
 } from "@/components/ui/time-picker-modal";
 import { Radius, Spacing } from "@/constants/theme";
+import {
+    useGradeCourses,
+    useGradeSettings,
+    useLegacyGradeImport,
+} from "@/hooks/use-grades";
 import { useNotes } from "@/hooks/use-notes";
 import { useResponsive } from "@/hooks/use-responsive";
 import { useAddStudySubjects, useStudySubjects } from "@/hooks/use-study";
 import { useTheme } from "@/hooks/use-theme";
 import { useAuth } from "@/lib/auth";
+import { DEVICE_SAVE_FAILED, syncErrorMessage } from "@/lib/device-sync";
+import { reportError } from "@/lib/error-report";
 import { confirm, errorMessage } from "@/lib/format";
-import {
-    calculateSemesterGpa,
-    formatGpa,
-    loadGpaStore,
-    saveGpaStore,
-    type GpaStore,
-} from "@/lib/gpa";
+import { formatAverage, mainAverage } from "@/lib/grades";
 import { queryClient } from "@/lib/query";
 import { startStudy } from "@/lib/study-timer";
 import { vibrateTimer } from "@/lib/timer-haptics";
 import {
     createTimetableId,
     DAY_LABELS,
-    deleteCourseRemote,
-    deleteSemesterRemote,
     findOverlappingCourse,
     formatMinutes,
-    loadTimetableStore,
+    formatTimeInput,
     parseTimetableImportCode,
     parseTimeToMinutes,
     saveTimetableStore,
+    syncTimetable,
     TIMETABLE_AI_PROMPT,
     TIMETABLE_PALETTE,
     totalSemesterCredits,
-    upsertCourseRemote,
-    upsertSemesterRemote,
     type ImportedTimetableCourse,
     type TimetableCourse,
     type TimetableSemester,
@@ -112,8 +110,11 @@ function normalizeTimerSubjectName(name: string): string {
  */
 export function TimetablePanel({
   onOpenTimer,
+  onOpenGrades,
 }: {
   onOpenTimer?: (subjectId: string | null) => void;
+  /** 이 학기의 성적 화면을 연다 */
+  onOpenGrades: (semesterName: string) => void;
 }) {
   const theme = useTheme();
   const responsive = useResponsive();
@@ -170,33 +171,32 @@ export function TimetablePanel({
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
-  // 깔끔한 단일 헤더용 메뉴 / 학기 선택 시트 / 학점 평점 계산기
+  // 깔끔한 단일 헤더용 메뉴 / 학기 선택 시트
   const [menuOpen, setMenuOpen] = useState(false);
   const [semesterPickerOpen, setSemesterPickerOpen] = useState(false);
-  const [gpaOpen, setGpaOpen] = useState(false);
-  const [gpaStore, setGpaStore] = useState<GpaStore>({
-    scale: "4.5",
-    entries: {},
-    extras: [],
-  });
 
-  useEffect(() => {
-    let alive = true;
-    loadTimetableStore(userId).then((loaded) => {
-      if (alive) setStore(loaded);
-    });
-    loadGpaStore(userId).then((loadedGpa) => {
-      if (alive) setGpaStore(loadedGpa);
-    });
-    return () => {
-      alive = false;
-    };
+  // 이 학기 평점 (성적 화면에 적은 값으로 계산)
+  useLegacyGradeImport();
+  const gradeCourses = useGradeCourses();
+  const gradeSettings = useGradeSettings();
+
+  // 서버에 저장하지 못했을 때 보여줄 안내
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  // 화면에서 고친 횟수. 서버와 맞추는 사이에 또 고쳤으면 그 결과로 화면을 덮어쓰지 않는다.
+  const editCount = useRef(0);
+
+  const syncWithServer = useCallback(async () => {
+    const startedAt = editCount.current;
+    const { store: synced, error } = await syncTimetable(userId);
+    if (startedAt !== editCount.current) return;
+    setStore(synced);
+    setSyncMessage(syncErrorMessage(error));
   }, [userId]);
 
-  function handleChangeGpaStore(next: GpaStore) {
-    setGpaStore(next);
-    saveGpaStore(userId, next).catch(() => {});
-  }
+  useEffect(() => {
+    editCount.current += 1;
+    syncWithServer().catch((e) => reportError("timetable", e));
+  }, [syncWithServer]);
 
   const activeSemester = useMemo(
     () =>
@@ -213,13 +213,16 @@ export function TimetablePanel({
   const activeSemesterGpa = useMemo(
     () =>
       activeSemester
-        ? calculateSemesterGpa(
-            activeSemester.id,
-            store?.courses ?? [],
-            gpaStore,
+        ? mainAverage(
+            "college",
+            (gradeCourses.data ?? []).filter(
+              (c) =>
+                c.level === "college" && c.semester === activeSemester.name,
+            ),
+            gradeSettings.data?.gpa_scale ?? "4.5",
           )
         : null,
-    [activeSemester, store, gpaStore],
+    [activeSemester, gradeCourses.data, gradeSettings.data],
   );
 
   // 표시할 요일(월~금 기본, 토/일 수업이 있거나 showWeekend면 확장)
@@ -258,9 +261,19 @@ export function TimetablePanel({
     return arr;
   }, [startHour, endHour]);
 
-  async function persist(next: TimetableStore) {
+  /** 바뀐 시간표를 기기에 저장하고 서버에도 올린다. 지운 학기·과목은 deletedIds 로 알려준다. */
+  async function persist(next: TimetableStore, deletedIds: string[] = []) {
+    editCount.current += 1;
     setStore(next);
-    await saveTimetableStore(userId, next);
+    try {
+      await saveTimetableStore(userId, next, deletedIds);
+    } catch (e) {
+      setSyncMessage(DEVICE_SAVE_FAILED);
+      reportError("timetable", e);
+      return;
+    }
+    // 서버 응답을 기다리느라 화면이 멈추지 않게 뒤에서 올린다.
+    syncWithServer().catch((e) => reportError("timetable", e));
     queryClient.invalidateQueries({ queryKey: ["timetable-notifications"] });
     queryClient.invalidateQueries({ queryKey: ["timetable"] });
   }
@@ -273,8 +286,6 @@ export function TimetablePanel({
       updatedAt: new Date().toISOString(),
     }));
     await persist({ ...store, semesters: nextSemesters });
-    const target = nextSemesters.find((s) => s.id === semesterId);
-    if (target) await upsertSemesterRemote(userId, target);
   }
 
   async function createSemester() {
@@ -292,10 +303,13 @@ export function TimetablePanel({
     };
     const nextSemesters = [
       created,
-      ...store.semesters.map((s) => ({ ...s, isActive: false })),
+      ...store.semesters.map((s) => ({
+        ...s,
+        isActive: false,
+        updatedAt: created.updatedAt,
+      })),
     ];
     await persist({ ...store, semesters: nextSemesters });
-    await upsertSemesterRemote(userId, created);
     setNewSemesterName("");
     setSemesterModalOpen(false);
   }
@@ -357,8 +371,6 @@ export function TimetablePanel({
       ? store.courses.map((c) => (c.id === updated.id ? updated : c))
       : [...store.courses, updated];
     await persist({ ...store, courses: nextCourses });
-    await upsertSemesterRemote(userId, activeSemester);
-    await upsertCourseRemote(userId, updated);
     setEditingCourse(null);
     setSelectedCourse(null);
     if (!exists) {
@@ -375,8 +387,7 @@ export function TimetablePanel({
     });
     if (!ok) return;
     const nextCourses = store.courses.filter((c) => c.id !== course.id);
-    await persist({ ...store, courses: nextCourses });
-    await deleteCourseRemote(userId, course.id);
+    await persist({ ...store, courses: nextCourses }, [course.id]);
     setSelectedCourse(null);
   }
 
@@ -398,10 +409,7 @@ export function TimetablePanel({
     if (!ok) return;
     const idSet = new Set(selectedIds);
     const nextCourses = store.courses.filter((c) => !idSet.has(c.id));
-    await persist({ ...store, courses: nextCourses });
-    for (const id of selectedIds) {
-      await deleteCourseRemote(userId, id);
-    }
+    await persist({ ...store, courses: nextCourses }, selectedIds);
     setSelectedIds([]);
     setSelectMode(false);
   }
@@ -418,30 +426,27 @@ export function TimetablePanel({
     });
     if (!ok) return;
 
-    const toDeleteCourses = semesterCourses;
+    const deletedCourseIds = semesterCourses.map((c) => c.id);
     if (hasMultipleSemesters) {
       const remainingSemesters = store.semesters
         .filter((s) => s.id !== activeSemester.id)
-        .map((s, idx) => ({ ...s, isActive: idx === 0 }));
+        .map((s, idx) => ({
+          ...s,
+          isActive: idx === 0,
+          updatedAt: new Date().toISOString(),
+        }));
       const remainingCourses = store.courses.filter(
         (c) => c.semesterId !== activeSemester.id,
       );
-      await persist({
-        semesters: remainingSemesters,
-        courses: remainingCourses,
-      });
-      await deleteSemesterRemote(userId, activeSemester.id);
-      if (remainingSemesters[0]) {
-        await upsertSemesterRemote(userId, remainingSemesters[0]);
-      }
+      await persist(
+        { semesters: remainingSemesters, courses: remainingCourses },
+        [activeSemester.id, ...deletedCourseIds],
+      );
     } else {
       const remainingCourses = store.courses.filter(
         (c) => c.semesterId !== activeSemester.id,
       );
-      await persist({ ...store, courses: remainingCourses });
-      for (const c of toDeleteCourses) {
-        await deleteCourseRemote(userId, c.id);
-      }
+      await persist({ ...store, courses: remainingCourses }, deletedCourseIds);
     }
     setSelectedIds([]);
     setSelectMode(false);
@@ -573,17 +578,10 @@ export function TimetablePanel({
       ? [...otherSemesterCourses, ...accepted]
       : [...store.courses, ...accepted];
 
-    await persist({ ...store, courses: nextCourses });
-    await upsertSemesterRemote(userId, activeSemester);
-
-    if (shouldReplace) {
-      for (const old of semesterCourses) {
-        await deleteCourseRemote(userId, old.id);
-      }
-    }
-    for (const c of accepted) {
-      await upsertCourseRemote(userId, c);
-    }
+    await persist(
+      { ...store, courses: nextCourses },
+      shouldReplace ? semesterCourses.map((c) => c.id) : [],
+    );
 
     setAiImportOpen(false);
     setImportCode("");
@@ -605,6 +603,7 @@ export function TimetablePanel({
   return (
     <>
       <Card>
+        <SyncNotice message={syncMessage} onRetry={() => persist(store)} />
         {/* 깔끔한 단일 헤더: 학기명·학점(좌) + 과목 추가 / 더보기 메뉴(우) */}
         <View style={styles.cleanHeader}>
           <Pressable
@@ -631,8 +630,8 @@ export function TimetablePanel({
             >
               {semesterCourses.length}과목 ·{" "}
               {totalSemesterCredits(semesterCourses)}학점
-              {activeSemesterGpa?.gpa !== null && activeSemesterGpa
-                ? ` · 평점 ${formatGpa(activeSemesterGpa.gpa)}`
+              {activeSemesterGpa !== null
+                ? ` · 평점 ${formatAverage(activeSemesterGpa)}`
                 : ""}{" "}
               · {use12Hour ? "12시간" : "24시간"}
             </ThemedText>
@@ -641,8 +640,8 @@ export function TimetablePanel({
           <View style={styles.headerIconGroup}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="학점 평점 계산기"
-              onPress={() => setGpaOpen(true)}
+              accessibilityLabel="이 학기 성적 정리"
+              onPress={() => onOpenGrades(activeSemester.name)}
               style={({ pressed }) => [
                 styles.gpaPillBtn,
                 {
@@ -657,8 +656,8 @@ export function TimetablePanel({
                 type="smallBold"
                 style={{ fontSize: 11, color: theme.text }}
               >
-                {activeSemesterGpa?.gpa !== null && activeSemesterGpa
-                  ? formatGpa(activeSemesterGpa.gpa)
+                {activeSemesterGpa !== null
+                  ? formatAverage(activeSemesterGpa)
                   : "평점"}
               </ThemedText>
             </Pressable>
@@ -1397,13 +1396,13 @@ export function TimetablePanel({
               <Pressable
                 onPress={() => {
                   setMenuOpen(false);
-                  setGpaOpen(true);
+                  onOpenGrades(activeSemester.name);
                 }}
                 style={[styles.menuItem, { borderBottomColor: theme.border }]}
               >
                 <GraduationCap size={16} color={theme.tint} />
                 <ThemedText type="default" style={{ fontSize: 14, flex: 1 }}>
-                  학점 평점 계산기
+                  성적 정리
                 </ThemedText>
               </Pressable>
 
@@ -1624,19 +1623,6 @@ export function TimetablePanel({
           </View>
         </ThemedModal>
       ) : null}
-
-      {/* 학기별 학점 평점 계산기 모달 */}
-      {gpaOpen ? (
-        <GpaCalculatorModal
-          visible
-          semesters={store.semesters}
-          courses={store.courses}
-          initialSemesterId={activeSemester.id}
-          gpaStore={gpaStore}
-          onChangeStore={handleChangeGpaStore}
-          onClose={() => setGpaOpen(false)}
-        />
-      ) : null}
     </>
   );
 }
@@ -1717,7 +1703,7 @@ function CourseEditorModal({
       const endMin = parseTimeToMinutes(s.end);
       if (startMin === null || endMin === null || endMin <= startMin) {
         setErr(
-          "수업 시작·종료 시간은 HH:MM 형식으로 올바르게 입력해 주세요 (예: 09:00 ~ 10:30).",
+          "수업 시작·종료 시간을 올바르게 입력해 주세요 (예: 0900 또는 09:00). 종료는 시작보다 늦어야 해요.",
         );
         return;
       }

@@ -30,6 +30,7 @@ import {
   View,
 } from 'react-native';
 
+import { SyncNotice } from '@/components/study/sync-notice';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { getGlassSurfaceStyle } from '@/components/ui/glass-surface';
@@ -38,18 +39,19 @@ import { MODAL_PADDING, ModalHeader, ThemedModal } from '@/components/ui/themed-
 import { Radius, Spacing } from '@/constants/theme';
 import { useColorScheme, useTheme, useThemeMode } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth';
+import { DEVICE_SAVE_FAILED, syncErrorMessage } from '@/lib/device-sync';
+import { reportError } from '@/lib/error-report';
 import { confirm } from '@/lib/format';
 import { formatDuration, type StudySubject } from '@/lib/study';
 import {
   clampRelayMinutes,
   createRelayId,
-  deleteRelayCourseRemote,
   loadRelayCourses,
   saveRelayCourses,
+  syncRelayCourses,
   totalBreakMinutes,
   totalRelayMinutes,
   totalStudyMinutes,
-  upsertRelayCourseRemote,
   type RelayCourse,
   type RelayStep,
 } from '@/lib/study-relay';
@@ -107,6 +109,21 @@ export function StudyRelayCard({ subjects }: { subjects: readonly StudySubject[]
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingCourse, setEditingCourse] = useState<RelayCourse | null>(null);
 
+  // 서버에 저장하지 못했을 때 보여줄 안내
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+
+  /** 바뀐 코스를 기기에 저장하고 서버에도 올린다. 지운 코스는 deletedIds 로 알려준다. */
+  async function persist(next: RelayCourse[], deletedIds: string[] = []) {
+    try {
+      await saveRelayCourses(userId, next, deletedIds);
+    } catch (e) {
+      setSyncMessage(DEVICE_SAVE_FAILED);
+      reportError('study-relay', e);
+      return;
+    }
+    setSyncMessage(syncErrorMessage(await syncRelayCourses(userId)));
+  }
+
   const activeCourse = useMemo(
     () => courses.find((c) => c.id === selectedCourseId) ?? courses[0] ?? null,
     [courses, selectedCourseId],
@@ -131,8 +148,9 @@ export function StudyRelayCard({ subjects }: { subjects: readonly StudySubject[]
   // 저장된 릴레이 코스 로드
   useEffect(() => {
     let alive = true;
-    loadRelayCourses(userId, subjects).then((loaded) => {
+    loadRelayCourses(userId, subjects).then(({ courses: loaded, error }) => {
       if (!alive) return;
+      setSyncMessage(syncErrorMessage(error));
       setCourses(loaded);
       setSelectedCourseId((prev) =>
         prev && loaded.some((c) => c.id === prev) ? prev : (loaded[0]?.id ?? null),
@@ -380,8 +398,7 @@ export function StudyRelayCard({ subjects }: { subjects: readonly StudySubject[]
     setRemaining(updated.steps[0].durationMin * 60);
     setEditorOpen(false);
     setEditingCourse(null);
-    await saveRelayCourses(userId, nextList);
-    await upsertRelayCourseRemote(userId, updated);
+    await persist(nextList);
   }
 
   async function handleDeleteCourse(courseId: string) {
@@ -401,8 +418,7 @@ export function StudyRelayCard({ subjects }: { subjects: readonly StudySubject[]
     setRemaining((fallback?.steps[0]?.durationMin ?? 50) * 60);
     setEditorOpen(false);
     setEditingCourse(null);
-    await saveRelayCourses(userId, nextList);
-    await deleteRelayCourseRemote(userId, courseId);
+    await persist(nextList, [courseId]);
   }
 
   const totalStepSec = (currentStep?.durationMin ?? 1) * 60;
@@ -416,6 +432,7 @@ export function StudyRelayCard({ subjects }: { subjects: readonly StudySubject[]
   return (
     <>
       <Card>
+        <SyncNotice message={syncMessage} onRetry={() => persist(courses)} />
         <View style={styles.headerRow}>
           <View style={styles.titleRow}>
             <Repeat size={16} color={stepAccent} strokeWidth={2} />
