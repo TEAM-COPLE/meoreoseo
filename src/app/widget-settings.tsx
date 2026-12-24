@@ -26,7 +26,8 @@ import { GlassBackdrop, getGlassSurfaceStyle } from '@/components/ui/glass-surfa
 import { Segmented } from '@/components/ui/segmented';
 import { classifyWeather, type WeatherKind } from '@/components/weather-backdrop';
 import { Radius, Spacing } from '@/constants/theme';
-import { useEvents } from '@/hooks/use-events';
+import { useClockFormat } from '@/hooks/use-clock-format';
+import { timeLabel, useEvents } from '@/hooks/use-events';
 import { useHabitLogs, useHabits } from '@/hooks/use-habits';
 import { useNotes } from '@/hooks/use-notes';
 import { useRoutineLogs, useRoutines } from '@/hooks/use-routines';
@@ -36,9 +37,22 @@ import { useTimetable } from '@/hooks/use-timetable';
 import { useTodos } from '@/hooks/use-todos';
 import { useWeather, useWeatherCity } from '@/hooks/use-weather';
 import { useWidgetSettings } from '@/hooks/use-widget-settings';
-import { addDays, formatDate, todayISO, yearMonthOf } from '@/lib/dates';
-import { DAY_LABELS, formatMinutes } from '@/lib/timetable';
+import { useBodyProfile, useWorkouts } from '@/hooks/use-workouts';
+import { formatMinutesClock, formatTimeString } from '@/lib/clock-format';
+import { addDays, formatDate, parseISODate, todayISO, yearMonthOf } from '@/lib/dates';
+import { notePlainText } from '@/lib/note-rich-text';
+import { routineTimeLabel } from '@/lib/routines';
+import { DAY_LABELS } from '@/lib/timetable';
 import { describeWeather } from '@/lib/weather';
+import {
+  CATEGORY_LABELS,
+  effectiveMinutes,
+  formatKcal,
+  formatMinutes as formatWorkoutMinutes,
+  sumWorkouts,
+  workoutCalories,
+  workoutSummary,
+} from '@/lib/workouts';
 import {
   clampTransparency,
   DEFAULT_WIDGET_DESIGN_SETTINGS,
@@ -56,8 +70,10 @@ import {
   INITIAL_TIMETABLE_WIDGET_PROPS,
   INITIAL_TODO_WIDGET_PROPS,
   INITIAL_WEEKLY_TIMETABLE_WIDGET_PROPS,
+  INITIAL_WORKOUTS_WIDGET_PROPS,
   type WeeklyTimetableDay,
   type WidgetPalette,
+  type WorkoutWidgetItem,
 } from '@/widgets/types';
 
 type PreviewWidgetKey =
@@ -69,6 +85,7 @@ type PreviewWidgetKey =
   | 'events'
   | 'routines'
   | 'study'
+  | 'workouts'
   | 'habits'
   | 'notes';
 
@@ -83,6 +100,7 @@ const WIDGET_PREVIEW_TABS: readonly { key: PreviewWidgetKey; label: string; size
   { key: 'events', label: '일정', size: '4×2' },
   { key: 'routines', label: '하루 루틴', size: '4×2' },
   { key: 'study', label: '공부 타이머', size: '4×2' },
+  { key: 'workouts', label: '운동', size: '4×2' },
   { key: 'habits', label: '습관', size: '4×2' },
   { key: 'notes', label: '메모', size: '4×2' },
 ];
@@ -118,6 +136,7 @@ export default function WidgetSettingsScreen() {
   const isWide = width >= 920;
 
   const { settings, saveSettings } = useWidgetSettings();
+  const { format: clockFormat } = useClockFormat();
   const [draft, setDraft] = useState<WidgetDesignSettings>(settings);
   const [prevSaved, setPrevSaved] = useState<WidgetDesignSettings>(settings);
   const [previewKey, setPreviewKey] = useState<PreviewWidgetKey>('dashboard-medium');
@@ -150,6 +169,9 @@ export default function WidgetSettingsScreen() {
   const studySessionsQuery = useStudySessions(addDays(today, -30), today);
   const studySubjectsQuery = useStudySubjects();
   const studyProfileQuery = useStudyProfile();
+  const weekStart = addDays(today, -parseISODate(today).getDay());
+  const workoutsQuery = useWorkouts(weekStart, addDays(weekStart, 6));
+  const bodyProfileQuery = useBodyProfile();
 
   const weatherKind: WeatherKind = useMemo(() => {
     const w = weatherQuery.data;
@@ -181,8 +203,10 @@ export default function WidgetSettingsScreen() {
     const activeNotes = notesQuery.data ?? [];
 
     // 오늘 요일 + 주간 시간표 추출 (0=월 .. 6=일)
-    const jsDay = new Date().getDay();
+    const nowDate = new Date();
+    const jsDay = nowDate.getDay();
     const ttDay = (jsDay + 6) % 7;
+    const nowMin = nowDate.getHours() * 60 + nowDate.getMinutes();
     const ttStore = timetableQuery.data;
     const activeSem =
       ttStore?.semesters.find((s) => s.isActive) ?? ttStore?.semesters[0] ?? null;
@@ -195,6 +219,8 @@ export default function WidgetSettingsScreen() {
       room: string;
       color: string;
       startMin: number;
+      endMin: number;
+      isOngoing: boolean;
     };
     const byDay: PreviewTimetableEntry[][] = Array.from({ length: 7 }, () => []);
     let weeklyTotalCount = 0;
@@ -203,8 +229,8 @@ export default function WidgetSettingsScreen() {
         if (c.semesterId !== activeSem.id) continue;
         for (const s of c.slots) {
           if (s.day < 0 || s.day > 6) continue;
-          const startLabel = formatMinutes(s.startMin);
-          const endLabel = formatMinutes(s.endMin);
+          const startLabel = formatMinutesClock(s.startMin, clockFormat);
+          const endLabel = formatMinutesClock(s.endMin, clockFormat);
           byDay[s.day].push({
             id: `${c.id}-${s.day}-${s.startMin}`,
             name: c.name,
@@ -214,6 +240,8 @@ export default function WidgetSettingsScreen() {
             room: c.room,
             color: c.color,
             startMin: s.startMin,
+            endMin: s.endMin,
+            isOngoing: s.day === ttDay && nowMin >= s.startMin && nowMin < s.endMin,
           });
           weeklyTotalCount += 1;
         }
@@ -225,15 +253,52 @@ export default function WidgetSettingsScreen() {
     const todayClasses = byDay[ttDay];
     const hasWeekend = byDay[5].length > 0 || byDay[6].length > 0;
     const maxWeekDays = activeSem?.showWeekend || hasWeekend ? 7 : 5;
+    const fallbackTimetableItems = INITIAL_TIMETABLE_WIDGET_PROPS.items.map((item) => {
+      const startLabel = formatTimeString(item.startLabel, clockFormat);
+      const endLabel = formatTimeString(item.endLabel, clockFormat);
+      return {
+        ...item,
+        startLabel,
+        endLabel,
+        timeLabel: `${startLabel} – ${endLabel}`,
+      };
+    });
+    const fallbackWeeklyDays: WeeklyTimetableDay[] =
+      INITIAL_WEEKLY_TIMETABLE_WIDGET_PROPS.days.map((day) => ({
+        ...day,
+        items: day.items.map((item) => {
+          const startLabel = formatTimeString(item.startLabel, clockFormat);
+          const endLabel = formatTimeString(item.endLabel, clockFormat);
+          return {
+            ...item,
+            startLabel,
+            endLabel,
+            timeLabel: `${startLabel} – ${endLabel}`,
+          };
+        }),
+      }));
+    const fallbackEvents = INITIAL_EVENTS_WIDGET_PROPS.items.map((item) => {
+      const parts = item.timeLabel.split(' – ');
+      const formatted =
+        parts.length === 2
+          ? `${formatTimeString(parts[0], clockFormat)} – ${formatTimeString(parts[1], clockFormat)}`
+          : formatTimeString(item.timeLabel, clockFormat);
+      return { ...item, timeLabel: formatted };
+    });
+    const fallbackRoutines = INITIAL_ROUTINES_WIDGET_PROPS.items.map((item) => ({
+      ...item,
+      timeLabel: formatTimeString(item.timeLabel, clockFormat),
+    }));
+
     const weeklyDays: WeeklyTimetableDay[] =
       weeklyTotalCount > 0
         ? Array.from({ length: maxWeekDays }, (_, d) => ({
             day: d,
             dayLabel: DAY_LABELS[d],
             isToday: d === ttDay,
-            items: byDay[d].map(({ startMin: _s, ...rest }) => rest),
+            items: byDay[d],
           })).filter((d) => d.items.length > 0)
-        : INITIAL_WEEKLY_TIMETABLE_WIDGET_PROPS.days;
+        : fallbackWeeklyDays;
 
     const todayStudySec = (studySessionsQuery.data ?? [])
       .filter((s) => s.study_date === today)
@@ -253,12 +318,50 @@ export default function WidgetSettingsScreen() {
         ? INITIAL_STUDY_WIDGET_PROPS.goalProgress
         : Math.min(1, todayStudySec / Math.max(60, goalMin * 60));
 
+    const allWeekWorkouts = workoutsQuery.data ?? [];
+    const todayWorkouts = allWeekWorkouts.filter((w) => w.workout_date === today);
+    const bodyWeight = bodyProfileQuery.data?.weight_kg ?? null;
+    const todayWorkoutTotals = sumWorkouts(todayWorkouts, bodyWeight);
+    const weekWorkoutTotals = sumWorkouts(allWeekWorkouts, bodyWeight);
+    const weeklyWorkoutDays = new Set(allWeekWorkouts.map((w) => w.workout_date)).size;
+    const workoutBadgeLabel =
+      todayWorkouts.length > 0
+        ? todayWorkoutTotals.calories > 0
+          ? `${formatWorkoutMinutes(todayWorkoutTotals.minutes)} · ${formatKcal(todayWorkoutTotals.calories)}`
+          : formatWorkoutMinutes(todayWorkoutTotals.minutes)
+        : allWeekWorkouts.length > 0
+          ? `이번 주 ${weeklyWorkoutDays}일`
+          : `${INITIAL_WORKOUTS_WIDGET_PROPS.todayDurationLabel} · ${INITIAL_WORKOUTS_WIDGET_PROPS.todayCaloriesLabel}`;
+    const workoutWeeklySummary =
+      weeklyWorkoutDays > 0
+        ? `이번 주 ${weeklyWorkoutDays}일 · ${formatWorkoutMinutes(weekWorkoutTotals.minutes)}`
+        : INITIAL_WORKOUTS_WIDGET_PROPS.weeklySummaryLabel;
+    const workoutItems: readonly WorkoutWidgetItem[] =
+      todayWorkouts.length > 0
+        ? todayWorkouts.slice(0, 3).map((w) => {
+            const kcal = workoutCalories(w, bodyWeight);
+            const mins = effectiveMinutes(w);
+            return {
+              id: w.id,
+              title: w.title,
+              categoryLabel: CATEGORY_LABELS[w.category],
+              summary: workoutSummary(w),
+              metricLabel:
+                kcal !== null
+                  ? formatKcal(kcal)
+                  : mins !== null
+                    ? formatWorkoutMinutes(mins)
+                    : '',
+            };
+          })
+        : INITIAL_WORKOUTS_WIDGET_PROPS.items;
+
     return {
       dateLabel,
       dayLabel: `${DAY_LABELS[ttDay]}요일`,
       semesterName: activeSem?.name ?? INITIAL_TIMETABLE_WIDGET_PROPS.semesterName,
       timetableItems:
-        todayClasses.length > 0 ? todayClasses.slice(0, 3) : INITIAL_TIMETABLE_WIDGET_PROPS.items,
+        todayClasses.length > 0 ? todayClasses.slice(0, 3) : fallbackTimetableItems,
       weeklyTimetableDays: weeklyDays,
       weeklyTimetableTotalCount:
         weeklyTotalCount > 0 ? weeklyTotalCount : INITIAL_WEEKLY_TIMETABLE_WIDGET_PROPS.totalCount,
@@ -281,10 +384,10 @@ export default function WidgetSettingsScreen() {
           ? todayEvents.slice(0, 3).map((e) => ({
               id: e.key,
               title: e.title,
-              timeLabel: e.start_time ?? '종일',
+              timeLabel: e.start_time ? timeLabel(e, clockFormat) : '종일',
               isAllDay: !e.start_time,
             }))
-          : INITIAL_EVENTS_WIDGET_PROPS.items,
+          : fallbackEvents,
       routineDoneCount:
         todayRoutines.length > 0
           ? todayRoutines.filter((r) => rLogs.get(r.id)?.has(today)).length
@@ -296,10 +399,10 @@ export default function WidgetSettingsScreen() {
           ? todayRoutines.slice(0, 3).map((r) => ({
               id: r.id,
               title: r.title,
-              timeLabel: r.time_of_day?.slice(0, 5) ?? '오늘',
+              timeLabel: r.time_of_day ? routineTimeLabel(r, clockFormat) : '오늘',
               done: rLogs.get(r.id)?.has(today) ?? false,
             }))
-          : INITIAL_ROUTINES_WIDGET_PROPS.items,
+          : fallbackRoutines,
       habitDoneCount:
         activeHabits.length > 0
           ? activeHabits.filter((h) => hLogs.get(h.id)?.has(today)).length
@@ -322,7 +425,7 @@ export default function WidgetSettingsScreen() {
           ? activeNotes.slice(0, 2).map((n) => ({
               id: n.id,
               title: n.title.trim() || '제목 없음',
-              preview: n.body.replace(/\s+/g, ' ').trim().slice(0, 60),
+              preview: notePlainText(n.body).replace(/\s+/g, ' ').trim().slice(0, 60),
               pinned: n.pinned,
               updatedLabel: '오늘',
             }))
@@ -330,8 +433,12 @@ export default function WidgetSettingsScreen() {
       studyLabel,
       goalProgress,
       studySubjectsCount: studySubjectsQuery.data?.length ?? 0,
+      workoutBadgeLabel,
+      workoutWeeklySummary,
+      workoutItems,
     };
   }, [
+    bodyProfileQuery.data?.weight_kg,
     eventsQuery.data,
     habitLogsQuery.data,
     habitsQuery.data,
@@ -343,6 +450,8 @@ export default function WidgetSettingsScreen() {
     studySubjectsQuery.data?.length,
     timetableQuery.data,
     today,
+    clockFormat,
+    workoutsQuery.data,
     todosQuery.data,
   ]);
 
@@ -858,6 +967,7 @@ type PreviewData = {
     timeLabel: string;
     room: string;
     color: string;
+    isOngoing?: boolean;
   }[];
   weeklyTimetableDays: readonly WeeklyTimetableDay[];
   weeklyTimetableTotalCount: number;
@@ -887,6 +997,9 @@ type PreviewData = {
   }[];
   studyLabel: string;
   goalProgress: number;
+  workoutBadgeLabel: string;
+  workoutWeeklySummary: string;
+  workoutItems: readonly WorkoutWidgetItem[];
 };
 
 function WidgetLivePreview({
@@ -1034,28 +1147,49 @@ function WidgetLivePreview({
               <ThemedText style={[styles.wActionText, { color: c.tint }]}>전체 보기</ThemedText>
             </View>
           </View>
-          {data.timetableItems.slice(0, 3).map((item) => (
-            <View key={item.id} style={[styles.wRowCard, { backgroundColor: c.surface }]}>
-              <View style={[styles.wColorBarTall, { backgroundColor: item.color }]} />
-              <View style={styles.wTimetableBody}>
-                <View style={styles.wHeaderRow}>
-                  <ThemedText numberOfLines={1} style={[styles.wRowTextBold, { color: c.text }]}>
-                    {item.name}
-                  </ThemedText>
-                  {item.room ? (
-                    <ThemedText
-                      numberOfLines={1}
-                      style={[styles.wMeta, { color: c.textSecondary }]}>
-                      {item.room}
+          {data.timetableItems.slice(0, 3).map((item) => {
+            const ongoing = Boolean(item.isOngoing);
+            const isLightPalette = c.text === '#09090B';
+            const cardBg = ongoing ? (isLightPalette ? '#09090B' : '#FFFFFF') : c.surface;
+            const titleColor = ongoing ? (isLightPalette ? '#FFFFFF' : '#09090B') : c.text;
+            const subColor = ongoing
+              ? isLightPalette
+                ? '#D4D4D8'
+                : '#3F3F46'
+              : c.textSecondary;
+            const timeColor = ongoing ? (isLightPalette ? '#FFFFFF' : '#09090B') : c.tint;
+            const badgeBg = isLightPalette ? '#FFFFFF' : '#09090B';
+            const badgeText = isLightPalette ? '#09090B' : '#FFFFFF';
+
+            return (
+              <View key={item.id} style={[styles.wRowCard, { backgroundColor: cardBg }]}>
+                <View style={[styles.wColorBarTall, { backgroundColor: item.color }]} />
+                <View style={styles.wTimetableBody}>
+                  <View style={styles.wHeaderRow}>
+                    <ThemedText numberOfLines={1} style={[styles.wRowTextBold, { color: titleColor }]}>
+                      {item.name}
                     </ThemedText>
-                  ) : null}
+                    {ongoing ? (
+                      <View style={[styles.wBadge, { backgroundColor: badgeBg }]}>
+                        <ThemedText style={[styles.wBadgeText, { color: badgeText, fontSize: 9 }]}>
+                          진행 중
+                        </ThemedText>
+                      </View>
+                    ) : item.room ? (
+                      <ThemedText
+                        numberOfLines={1}
+                        style={[styles.wMeta, { color: subColor }]}>
+                        {item.room}
+                      </ThemedText>
+                    ) : null}
+                  </View>
+                  <ThemedText style={[styles.wTagLabel, { color: timeColor }]}>
+                    {`${item.timeLabel || `${item.startLabel} – ${item.endLabel}`}${ongoing && item.room ? ` · ${item.room}` : ''}`}
+                  </ThemedText>
                 </View>
-                <ThemedText style={[styles.wTagLabel, { color: c.tint }]}>
-                  {item.timeLabel || `${item.startLabel} – ${item.endLabel}`}
-                </ThemedText>
               </View>
-            </View>
-          ))}
+            );
+          })}
         </View>
       ) : null}
 
@@ -1097,30 +1231,52 @@ function WidgetLivePreview({
                   {`${dayEntry.items.length}개`}
                 </ThemedText>
               </View>
-              {dayEntry.items.slice(0, 2).map((item) => (
-                <View key={item.id} style={[styles.wRowCard, { backgroundColor: c.surface }]}>
-                  <View style={[styles.wColorBarTall, { backgroundColor: item.color }]} />
-                  <View style={styles.wTimetableBody}>
-                    <View style={styles.wHeaderRow}>
-                      <ThemedText
-                        numberOfLines={1}
-                        style={[styles.wRowTextBold, { color: c.text }]}>
-                        {item.name}
-                      </ThemedText>
-                      {item.room ? (
+              {dayEntry.items.slice(0, 2).map((item) => {
+                const ongoing = dayEntry.isToday && Boolean(item.isOngoing);
+                const isLightPalette = c.text === '#09090B';
+                const cardBg = ongoing ? (isLightPalette ? '#09090B' : '#FFFFFF') : c.surface;
+                const titleColor = ongoing ? (isLightPalette ? '#FFFFFF' : '#09090B') : c.text;
+                const subColor = ongoing
+                  ? isLightPalette
+                    ? '#D4D4D8'
+                    : '#3F3F46'
+                  : c.textSecondary;
+                const timeColor = ongoing ? (isLightPalette ? '#FFFFFF' : '#09090B') : c.tint;
+                const badgeBg = isLightPalette ? '#FFFFFF' : '#09090B';
+                const badgeText = isLightPalette ? '#09090B' : '#FFFFFF';
+
+                return (
+                  <View key={item.id} style={[styles.wRowCard, { backgroundColor: cardBg }]}>
+                    <View style={[styles.wColorBarTall, { backgroundColor: item.color }]} />
+                    <View style={styles.wTimetableBody}>
+                      <View style={styles.wHeaderRow}>
                         <ThemedText
                           numberOfLines={1}
-                          style={[styles.wMeta, { color: c.textSecondary }]}>
-                          {item.room}
+                          style={[styles.wRowTextBold, { color: titleColor }]}>
+                          {item.name}
                         </ThemedText>
-                      ) : null}
+                        {ongoing ? (
+                          <View style={[styles.wBadge, { backgroundColor: badgeBg }]}>
+                            <ThemedText
+                              style={[styles.wBadgeText, { color: badgeText, fontSize: 9 }]}>
+                              진행 중
+                            </ThemedText>
+                          </View>
+                        ) : item.room ? (
+                          <ThemedText
+                            numberOfLines={1}
+                            style={[styles.wMeta, { color: subColor }]}>
+                            {item.room}
+                          </ThemedText>
+                        ) : null}
+                      </View>
+                      <ThemedText style={[styles.wTagLabel, { color: timeColor }]}>
+                        {`${item.timeLabel || `${item.startLabel} – ${item.endLabel}`}${ongoing && item.room ? ` · ${item.room}` : ''}`}
+                      </ThemedText>
                     </View>
-                    <ThemedText style={[styles.wTagLabel, { color: c.tint }]}>
-                      {item.timeLabel || `${item.startLabel} – ${item.endLabel}`}
-                    </ThemedText>
                   </View>
-                </View>
-              ))}
+                );
+              })}
             </View>
           ))}
         </View>
@@ -1280,6 +1436,49 @@ function WidgetLivePreview({
               <ThemedText style={[styles.wQuickText, { color: c.tint }]}>🚀 우주선</ThemedText>
             </View>
           </View>
+        </View>
+      ) : null}
+
+      {widgetKey === 'workouts' ? (
+        <View style={styles.wCol}>
+          <View style={styles.wHeaderRow}>
+            <View style={styles.wHeaderLeft}>
+              <View style={[styles.wDot, { backgroundColor: c.success }]} />
+              <ThemedText style={[styles.wTitle, { color: c.text }]}>운동</ThemedText>
+              <View style={[styles.wBadge, { backgroundColor: c.tintSoft }]}>
+                <ThemedText style={[styles.wBadgeText, { color: c.success }]}>
+                  {data.workoutBadgeLabel}
+                </ThemedText>
+              </View>
+            </View>
+            <View style={[styles.wActionChip, { backgroundColor: c.tintSoft }]}>
+              <ThemedText style={[styles.wActionText, { color: c.tint }]}>+ 기록</ThemedText>
+            </View>
+          </View>
+          {data.workoutItems.slice(0, 2).map((item) => (
+            <View key={item.id} style={[styles.wRowCard, { backgroundColor: c.surface }]}>
+              <View style={[styles.wWeekDayPill, { backgroundColor: c.tintSoft }]}>
+                <ThemedText style={[styles.wWeekDayPillText, { color: c.tint }]}>
+                  {item.categoryLabel}
+                </ThemedText>
+              </View>
+              <View style={styles.wTimetableBody}>
+                <View style={styles.wHeaderRow}>
+                  <ThemedText numberOfLines={1} style={[styles.wRowTextBold, { color: c.text }]}>
+                    {item.title}
+                  </ThemedText>
+                  {item.metricLabel ? (
+                    <ThemedText style={[styles.wTagLabel, { color: c.success }]}>
+                      {item.metricLabel}
+                    </ThemedText>
+                  ) : null}
+                </View>
+                <ThemedText numberOfLines={1} style={[styles.wMeta, { color: c.textSecondary }]}>
+                  {item.summary}
+                </ThemedText>
+              </View>
+            </View>
+          ))}
         </View>
       ) : null}
 

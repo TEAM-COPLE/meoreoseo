@@ -22,9 +22,11 @@ import {
   useStudySessions,
   useStudySubjects,
 } from "@/hooks/use-study";
+import { useClockFormat } from "@/hooks/use-clock-format";
 import { useColorScheme, useTheme } from "@/hooks/use-theme";
 import { useTodayISO } from "@/hooks/use-today";
 import { useAuth } from "@/lib/auth";
+import { formatIsoTimeOfDay } from "@/lib/clock-format";
 import { confirm, errorMessage } from "@/lib/format";
 import {
   formatClock,
@@ -65,11 +67,6 @@ const VIBRATION_OPTIONS = [
   { value: "off", label: "끄기" },
 ] as const;
 
-function timeOfDay(iso: string): string {
-  const date = new Date(iso);
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-}
-
 /**
  * 공부 탭의 "타이머" 부분.
  * 과목을 고르고 시작/멈춤을 누르면 오늘 공부 시간이 쌓인다.
@@ -83,6 +80,7 @@ export function StudyTimerPanel({
 }) {
   const theme = useTheme();
   const scheme = useColorScheme();
+  const { format: clockFormat } = useClockFormat();
   const { width } = useWindowDimensions();
   const isWideWeb = Platform.OS === "web" && width >= 960;
   const { userId } = useAuth();
@@ -202,6 +200,8 @@ export function StudyTimerPanel({
 
   async function pickSubject(subject: StudySubject) {
     setSelectedId(subject.id);
+    // 비행기/우주선 모드가 실행 중이거나 다른 작업 중이면 과목칩 탭으로 진행 중인 미션을 덮어쓰지 않는다.
+    if (isNormalLocked || busy) return;
     // 타이머가 도는 중에 다른 과목을 누르면, 지금까지를 기록하고 새 과목으로 이어서 잰다.
     if (running && userId && running.subjectId !== subject.id) {
       setBusy(true);
@@ -615,7 +615,7 @@ export function StudyTimerPanel({
             const subject = session.subject_id
               ? subjectById.get(session.subject_id)
               : undefined;
-            const label = `${timeOfDay(session.started_at)}~${timeOfDay(session.ended_at)}`;
+            const label = `${formatIsoTimeOfDay(session.started_at, clockFormat)}~${formatIsoTimeOfDay(session.ended_at, clockFormat)}`;
             return (
               <Pressable
                 key={session.id}
@@ -647,52 +647,51 @@ export function StudyTimerPanel({
       ) : null}
 
       {Platform.OS !== "web" ? (
-        <>
-          <Card>
-            <Segmented
-              label="타이머 진동 알림"
-              options={VIBRATION_OPTIONS}
-              value={vibrationOn ? "on" : "off"}
-              onChange={(next) => {
-                const enable = next === "on";
-                setVibrationOn(enable);
-                if (enable) vibrateTimer("start");
-              }}
-            />
-            <ThemedText type="small" themeColor="textSecondary">
-              타이머 시작·멈춤, 뽀모도로 단계 전환, 비행·우주선 도착 시 진동으로
-              알려줘요.
-            </ThemedText>
-          </Card>
-
-          <Card>
-            <Segmented
-              label="타이머를 켠 채 다른 앱으로 나가면"
-              options={LEAVE_OPTIONS}
-              value={timer.pauseOnLeave ? "on" : "off"}
-              onChange={(next) => setPauseOnLeave(next === "on")}
-            />
-            <ThemedText type="small" themeColor="textSecondary">
-              {timer.pauseOnLeave
-                ? "다른 앱으로 나가면 그때까지만 기록하고 멈춰요. 타이머가 도는 동안에는 화면이 꺼지지 않아요."
-                : "다른 앱을 써도 타이머가 계속 돌아요. 최대 12시간까지 기록돼요."}
-            </ThemedText>
-            {timer.pendingCount > 0 ? (
-              <ThemedText type="small" themeColor="accentWarm">
-                인터넷 연결을 기다리는 기록이 {timer.pendingCount}개 있어요.
-                연결되면 자동으로 저장돼요.
-              </ThemedText>
-            ) : null}
-          </Card>
-        </>
-      ) : timer.pendingCount > 0 ? (
         <Card>
+          <Segmented
+            label="타이머 진동 알림"
+            options={VIBRATION_OPTIONS}
+            value={vibrationOn ? "on" : "off"}
+            onChange={(next) => {
+              const enable = next === "on";
+              setVibrationOn(enable);
+              if (enable) vibrateTimer("start");
+            }}
+          />
+          <ThemedText type="small" themeColor="textSecondary">
+            타이머 시작·멈춤, 뽀모도로 단계 전환, 비행·우주선 도착 시 진동으로
+            알려줘요.
+          </ThemedText>
+        </Card>
+      ) : null}
+
+      <Card>
+        <Segmented
+          label={
+            Platform.OS === "web"
+              ? "타이머를 켠 채 다른 탭으로 이동하면"
+              : "타이머를 켠 채 다른 앱으로 나가면"
+          }
+          options={LEAVE_OPTIONS}
+          value={timer.pauseOnLeave ? "on" : "off"}
+          onChange={(next) => setPauseOnLeave(next === "on")}
+        />
+        <ThemedText type="small" themeColor="textSecondary">
+          {timer.pauseOnLeave
+            ? Platform.OS === "web"
+              ? "다른 탭이나 창으로 이동하면 그때까지만 기록하고 멈춰요."
+              : "다른 앱으로 나가면 그때까지만 기록하고 멈춰요. 타이머가 도는 동안에는 화면이 꺼지지 않아요."
+            : Platform.OS === "web"
+              ? "다른 탭을 봐도 타이머가 계속 돌아요. 최대 12시간까지 기록돼요."
+              : "다른 앱을 써도 타이머가 계속 돌아요. 최대 12시간까지 기록돼요."}
+        </ThemedText>
+        {timer.pendingCount > 0 ? (
           <ThemedText type="small" themeColor="accentWarm">
             인터넷 연결을 기다리는 기록이 {timer.pendingCount}개 있어요.
             연결되면 자동으로 저장돼요.
           </ThemedText>
-        </Card>
-      ) : null}
+        ) : null}
+      </Card>
         </View>
       </View>
 

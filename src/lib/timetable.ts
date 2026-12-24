@@ -447,16 +447,6 @@ export function parseTimeToMinutes(hhmm: string): number | null {
   return total <= 24 * 60 ? total : null;
 }
 
-/**
- * 시간 칸에 숫자 네 자리를 치면 콜론을 넣어 준다. (0930 → 09:30)
- * 글자를 지우는 중에는 그대로 둔다. 안 그러면 콜론을 지울 때마다 다시 생긴다.
- */
-export function formatTimeInput(next: string, prev: string): string {
-  const isTyping = next.length > prev.length;
-  if (!isTyping || !/^\d{4}$/.test(next) || parseTimeToMinutes(next) === null) return next;
-  return `${next.slice(0, 2)}:${next.slice(2)}`;
-}
-
 export function totalSemesterCredits(courses: readonly TimetableCourse[]): number {
   return Math.round(courses.reduce((sum, c) => sum + (Number(c.credits) || 0), 0) * 10) / 10;
 }
@@ -486,9 +476,16 @@ function normalizeSlots(raw: unknown): TimetableSlot[] {
   for (const s of raw) {
     if (!s || typeof s !== 'object') continue;
     const obj = s as Record<string, unknown>;
-    const day = Math.max(0, Math.min(6, Math.round(Number(obj.day ?? 0))));
-    const startMin = Math.max(0, Math.min(23 * 60 + 45, Math.round(Number(obj.startMin ?? 540))));
-    const endMin = Math.max(startMin + 15, Math.min(24 * 60, Math.round(Number(obj.endMin ?? startMin + 75))));
+    const rawDay = Number(obj.day ?? 0);
+    const rawStart = Number(obj.startMin ?? 540);
+    const rawEnd = Number(obj.endMin ?? (Number.isFinite(rawStart) ? rawStart + 75 : 615));
+    const day = Number.isFinite(rawDay) ? Math.max(0, Math.min(6, Math.round(rawDay))) : 0;
+    const startMin = Number.isFinite(rawStart)
+      ? Math.max(0, Math.min(23 * 60 + 45, Math.round(rawStart)))
+      : 540;
+    const endMin = Number.isFinite(rawEnd)
+      ? Math.max(startMin + 15, Math.min(24 * 60, Math.round(rawEnd)))
+      : Math.min(24 * 60, startMin + 75);
     out.push({ day, startMin, endMin });
   }
   return out;
@@ -525,9 +522,13 @@ function keepOneActive(store: TimetableStore): TimetableStore {
     (a, b) =>
       Number(hasCourse.has(b.id)) - Number(hasCourse.has(a.id)) || timeOf(b) - timeOf(a),
   );
+  const nowIso = new Date().toISOString();
   return {
     ...store,
-    semesters: store.semesters.map((s) => ({ ...s, isActive: s.id === chosen.id })),
+    semesters: store.semesters.map((s) => {
+      const nextActive = s.id === chosen.id;
+      return s.isActive === nextActive ? s : { ...s, isActive: nextActive, updatedAt: nowIso };
+    }),
   };
 }
 
@@ -610,8 +611,12 @@ function uploadCourses(userId: string, courses: TimetableCourse[]) {
     );
   return uploadRows(courses, async (batch) => {
     const result = await upsert(batch, true);
-    // 연결해 둔 공부 과목이 서버에 없으면(23503) 연결만 비우고 올린다.
-    return result.error?.code === '23503' ? upsert(batch, false) : result;
+    if (result.error?.code !== '23503') return result;
+    // 단건 실패 시에만 해당 행의 subject_id 를 비우고 재시도해, 정상 과목의 연결이 일괄 해제되지 않게 한다.
+    if (batch.length === 1 && batch[0].subjectId) {
+      return upsert(batch, false);
+    }
+    return result;
   });
 }
 
@@ -762,6 +767,81 @@ export async function loadTimetableStore(userId: string | null): Promise<Timetab
   return (await syncTimetable(userId)).store;
 }
 
+/**
+ * 시간표와 성적이 함께 쓰는 통합 학기 추가 함수.
+ * 같은 이름의 학기가 이미 있으면 중복 생성하지 않고 필요 시 활성화만 반영한다.
+ */
+export async function addTimetableSemester(
+  userId: string | null,
+  rawName: string,
+  options?: { activate?: boolean },
+): Promise<{ store: TimetableStore; semester: TimetableSemester; created: boolean }> {
+  const name = rawName.trim().slice(0, 40);
+  if (!name) {
+    throw new Error('학기 이름을 입력해 주세요.');
+  }
+  const activate = options?.activate ?? false;
+  const key = storageKey(userId);
+  const now = new Date().toISOString();
+
+  const result = await withStoreLock(key, async () => {
+    const { store: stored, meta } = await readDevice(userId);
+    const baseSemesters =
+      stored.semesters.length > 0 ? stored.semesters : [createDefaultSemester()];
+    const existing = baseSemesters.find((s) => s.name.trim() === name);
+
+    if (existing) {
+      if (activate && !existing.isActive) {
+        const nextSemesters = baseSemesters.map((s) => ({
+          ...s,
+          isActive: s.id === existing.id,
+          updatedAt: now,
+        }));
+        const nextStore: TimetableStore = {
+          ...stored,
+          semesters: nextSemesters,
+        };
+        await writeWithMeta(key, nextStore, meta);
+        return {
+          store: nextStore,
+          semester: { ...existing, isActive: true, updatedAt: now },
+          created: false,
+        };
+      }
+      const nextStore: TimetableStore = { ...stored, semesters: baseSemesters };
+      if (stored.semesters.length === 0) {
+        await writeWithMeta(key, nextStore, meta);
+      }
+      return { store: nextStore, semester: existing, created: false };
+    }
+
+    const shouldActivate = activate || !baseSemesters.some((s) => s.isActive);
+    const created: TimetableSemester = {
+      id: createTimetableId(),
+      name,
+      isActive: shouldActivate,
+      startHour: 9,
+      endHour: 18,
+      showWeekend: false,
+      updatedAt: now,
+    };
+    const nextSemesters = shouldActivate
+      ? [created, ...baseSemesters.map((s) => ({ ...s, isActive: false, updatedAt: now }))]
+      : [...baseSemesters, created];
+    const nextStore: TimetableStore = {
+      ...stored,
+      semesters: nextSemesters,
+    };
+    await writeWithMeta(key, nextStore, meta);
+    return { store: nextStore, semester: created, created: true };
+  });
+
+  if (userId && !isDevMode()) {
+    void runTimetableSync(userId);
+  }
+  return result;
+}
+
 // ───────────────────────── 오프라인 모드 ↔ 로그인 ─────────────────────────
 
 /** 오프라인 모드에서 만든 시간표가 있는지. 자동으로 생긴 빈 학기 하나뿐이면 없는 것으로 본다. */
@@ -797,6 +877,15 @@ export async function copyTimetableToOffline(userId: string): Promise<void> {
       keepOffline ? mergeIntoStore(offline.store, store, new Set()) : store,
       emptySyncMeta(),
     );
+  });
+}
+
+/** 해당 계정의 기기 내 시간표 저장소 및 동기화 메타데이터를 삭제한다. */
+export async function clearTimetableDeviceData(userId: string | null): Promise<void> {
+  if (!userId) return;
+  const key = storageKey(userId);
+  await withStoreLock(key, async () => {
+    await removeWithMeta(key);
   });
 }
 

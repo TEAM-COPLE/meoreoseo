@@ -523,6 +523,7 @@ export default function TodosScreen() {
 
       {activeEditing ? (
         <TodoForm
+          key={activeEditing === 'new' ? 'new' : activeEditing.id}
           todo={activeEditing === 'new' ? null : activeEditing}
           onClose={closeForm}
         />

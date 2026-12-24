@@ -93,12 +93,31 @@ function key(): Promise<CryptoKey> {
   return signingKey;
 }
 
+const ALLOW_DEV_REDIRECTS = Deno.env.get('ALLOW_DEV_REDIRECTS') === 'true';
+
+/** 우리 앱(공개용 apikey)에서 온 요청인지 확인한다. (fail-closed) */
+function isFromOurApp(request: Request): boolean {
+  const sent = request.headers.get('apikey');
+  const allowed: string[] = [];
+  try {
+    const keys = JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') ?? '{}');
+    allowed.push(...Object.values(keys).filter((k): k is string => typeof k === 'string'));
+  } catch {
+    // 무시
+  }
+  const legacy = Deno.env.get('SUPABASE_ANON_KEY');
+  if (legacy) allowed.push(legacy);
+  if (allowed.length === 0) return false;
+  return sent !== null && allowed.includes(sent);
+}
+
 const PRIVATE_EXP_CALLBACK_RE =
   /^exp:\/\/(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?\/--\/auth-callback$/;
 
 /**
  * 로그인을 마치고 돌아갈 주소로 허락된 곳인지.
  * 여기로 구글 신분증이 가므로, 남이 만든 사이트(미리보기 주소 포함)는 절대 허락하지 않는다.
+ * localhost / exp:// 는 ALLOW_DEV_REDIRECTS=true 인 개발 환경에서만 허용한다.
  */
 function isAllowedReturn(url: unknown): url is string {
   if (typeof url !== 'string' || url.length > 500) return false;
@@ -113,17 +132,17 @@ function isAllowedReturn(url: unknown): url is string {
     return parsed.host === 'meoreoseo.vercel.app' && parsed.pathname === '/auth-callback';
   }
   if (parsed.protocol === 'http:') {
-    // 내 컴퓨터에서 개발할 때 (npx expo start)
+    if (!ALLOW_DEV_REDIRECTS) return false;
     return (
       (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') &&
       parsed.pathname === '/auth-callback'
     );
   }
-  // 설치된 앱(meoreoseo://auth-callback), 로컬 Expo Go(exp://<사설IP>/--/auth-callback)
+  // 설치된 앱(meoreoseo://auth-callback), 로컬 Expo Go(ALLOW_DEV_REDIRECTS=true 일 때만)
   if (parsed.protocol === 'meoreoseo:') {
     return url === 'meoreoseo://auth-callback' || url === 'meoreoseo:///auth-callback';
   }
-  if (parsed.protocol === 'exp:') return PRIVATE_EXP_CALLBACK_RE.test(url);
+  if (parsed.protocol === 'exp:') return ALLOW_DEV_REDIRECTS && PRIVATE_EXP_CALLBACK_RE.test(url);
   return false;
 }
 
@@ -165,6 +184,9 @@ function withFragment(url: string, values: Record<string, string>): string {
 // ───────────────────────── 요청 처리 ─────────────────────────
 
 async function handleStart(request: Request): Promise<Response> {
+  if (!isFromOurApp(request)) {
+    return json({ error: 'forbidden', message: '허용되지 않은 요청입니다.' }, 403);
+  }
   let body: Record<string, unknown> = {};
   try {
     body = await request.json();

@@ -108,7 +108,6 @@ export const GlassColors: Record<"light" | "dark", ThemePalette> = {
 
 /** 하위 호환 별칭 (웹·앱 공통 팔레트로 통합) */
 export const WebColors = Colors;
-export const WebGlassColors = GlassColors;
 
 export type ThemeColor = keyof ThemePalette;
 

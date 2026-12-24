@@ -17,7 +17,7 @@ import {
   useSaveGradeSettings,
 } from '@/hooks/use-grades';
 import { useTheme } from '@/hooks/use-theme';
-import { useTimetable } from '@/hooks/use-timetable';
+import { useAddTimetableSemester, useTimetable } from '@/hooks/use-timetable';
 import { errorMessage } from '@/lib/format';
 import {
   formatAverage,
@@ -48,7 +48,7 @@ const FOOTNOTES: Record<GradeLevel, string> = {
     'P는 취득 학점에만 들어가고 평점에서는 빠져요. F는 0점으로 평점에 들어가고 취득 학점에서는 빠져요.',
 };
 
-/** 시간표의 "평점" 버튼으로 들어왔을 때 바로 보여 줄 대학교 학기 */
+/** 시간표의 "성적" 버튼으로 들어왔을 때 바로 보여 줄 대학교 학기 */
 export type GradesRequest = { semester: string };
 
 /**
@@ -130,6 +130,7 @@ function LevelGrades({
 }) {
   const theme = useTheme();
   const timetable = useTimetable();
+  const addSemester = useAddTimetableSemester();
   const add = useAddGradeCourses();
   const [pickedSemester, setPickedSemester] = useState<string | null>(initialSemester);
   const [editing, setEditing] = useState<GradeCourse | 'new' | null>(null);
@@ -289,7 +290,10 @@ function LevelGrades({
       ) : null}
       {addingSemester ? (
         <GradeSemesterForm
-          onAdd={(name) => {
+          existingSemesters={semesters}
+          submitting={addSemester.isPending}
+          onAdd={async (name) => {
+            await addSemester.mutateAsync({ name, activate: false });
             setPickedSemester(name);
             setAddingSemester(false);
           }}

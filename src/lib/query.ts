@@ -46,7 +46,6 @@ const PERSISTABLE_ROOTS = new Set([
   'workouts',
   'body-profile',
   'notes',
-  'note',
   'weather-city',
   'weather',
 ]);
@@ -60,7 +59,7 @@ type SerializedEntry = {
 let activeCacheUserId: string | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 let unsubscribeCache: (() => void) | null = null;
-let warmCacheLoaded = false;
+const restoredTimestamps = new Map<string, number>();
 
 /** "날짜 모음" 지도(Map<id, Set<날짜>>)로 저장하는 데이터들 */
 const DATE_SET_MAP_ROOTS = new Set(['habit-logs', 'routine-logs']);
@@ -100,11 +99,15 @@ function schedulePersist(userId: string) {
     for (const query of queryClient.getQueryCache().getAll()) {
       if (query.state.status !== 'success' || query.state.data === undefined) continue;
       if (!PERSISTABLE_ROOTS.has(sourceOf(query.queryKey))) continue;
-      if (now - query.state.dataUpdatedAt > CACHE_TTL_MS) continue;
+      const effectiveUpdatedAt =
+        query.state.dataUpdatedAt > 0
+          ? query.state.dataUpdatedAt
+          : (restoredTimestamps.get(query.queryHash) ?? 0);
+      if (effectiveUpdatedAt <= 0 || now - effectiveUpdatedAt > CACHE_TTL_MS) continue;
       entries.push({
         queryKey: query.queryKey,
         data: serializeData(query.queryKey, query.state.data),
-        dataUpdatedAt: query.state.dataUpdatedAt,
+        dataUpdatedAt: effectiveUpdatedAt,
       });
     }
     AsyncStorage.setItem(`${CACHE_PREFIX}${userId}`, JSON.stringify(entries)).catch(() => {});
@@ -119,7 +122,6 @@ export async function startQueryPersistence(userId: string): Promise<void> {
   if (activeCacheUserId === userId) return;
   stopQueryPersistence();
   activeCacheUserId = userId;
-  warmCacheLoaded = false;
 
   try {
     const raw = await AsyncStorage.getItem(`${CACHE_PREFIX}${userId}`);
@@ -127,16 +129,22 @@ export async function startQueryPersistence(userId: string): Promise<void> {
     if (raw) {
       const entries = JSON.parse(raw) as SerializedEntry[];
       const now = Date.now();
-      let restored = 0;
       for (const entry of entries) {
+        if (!PERSISTABLE_ROOTS.has(sourceOf(entry.queryKey))) continue;
         if (now - entry.dataUpdatedAt > CACHE_TTL_MS) continue;
-        // updatedAt 을 0 으로 두어 화면에는 즉시 표시하되 백그라운드 재요청(stale)이 바로 돌게 한다.
+        // 이미 서버에서 더 최신 데이터를 받아온 쿼리는 옛 디스크 캐시로 덮어쓰지 않는다.
+        const existing = queryClient.getQueryState(entry.queryKey);
+        if (existing && existing.dataUpdatedAt >= entry.dataUpdatedAt) continue;
+        // updatedAt 을 0 으로 두어 화면에는 즉시 표시하되 백그라운드 재요청(stale)이 바로 돌게 하고,
+        // 오프라인 실행 중에도 캐시가 증발하지 않도록 원래 시각을 restoredTimestamps 에 기억한다.
         queryClient.setQueryData(entry.queryKey, deserializeData(entry.data), {
           updatedAt: 0,
         });
-        restored += 1;
+        const cachedQuery = queryClient.getQueryCache().find({ queryKey: entry.queryKey, exact: true });
+        if (cachedQuery) {
+          restoredTimestamps.set(cachedQuery.queryHash, entry.dataUpdatedAt);
+        }
       }
-      warmCacheLoaded = restored > 0;
     }
   } catch {
     // 저장된 캐시 파싱에 실패해도 앱 동작에는 영향이 없도록 무시한다.
@@ -151,7 +159,7 @@ export async function startQueryPersistence(userId: string): Promise<void> {
 
 export function stopQueryPersistence() {
   activeCacheUserId = null;
-  warmCacheLoaded = false;
+  restoredTimestamps.clear();
   if (persistTimer) {
     clearTimeout(persistTimer);
     persistTimer = null;
@@ -169,10 +177,6 @@ export async function clearPersistedQueryCache(userId: string | null | undefined
     stopQueryPersistence();
   }
   await AsyncStorage.removeItem(`${CACHE_PREFIX}${userId}`).catch(() => {});
-}
-
-export function hasWarmQueryCache(): boolean {
-  return warmCacheLoaded;
 }
 
 /** Supabase 가 돌려준 오류가 있으면 예외로 바꾼다. */

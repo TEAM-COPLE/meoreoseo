@@ -3,10 +3,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Database } from './database.types';
 import {
   clearLocalDb,
+  clearLocalTables,
   DEV_USER_ID,
   readLocalSnapshot,
   replaceLocalSnapshot,
   type LocalDbSnapshot,
+  type LocalTableName,
 } from './local-db';
 import { reportError } from './error-report';
 import {
@@ -94,9 +96,11 @@ export async function migrateOfflineDataToCloud(
   }
 
   const failedTables: string[] = [];
+  const succeededTables: LocalTableName[] = [];
 
   // 1. 태그 (todos, events 의 tag_id 가 참조)
   if (snapshot.tags.length > 0) {
+    let ok = true;
     const rows: Database['public']['Tables']['tags']['Insert'][] = snapshot.tags.map((t) => ({
       id: t.id,
       user_id: userId,
@@ -108,13 +112,16 @@ export async function migrateOfflineDataToCloud(
       const { error } = await supabase.from('tags').upsert(batch, { onConflict: 'id' });
       if (error) {
         failedTables.push('tags');
+        ok = false;
         break;
       }
     }
+    if (ok) succeededTables.push('tags');
   }
 
   // 2. 할 일 (previous_id 자기 참조를 위해 created_at 오름차순 정렬)
-  if (snapshot.todos.length > 0) {
+  if (snapshot.todos.length > 0 && !failedTables.includes('tags')) {
+    let ok = true;
     const todoIds = new Set(snapshot.todos.map((t) => t.id));
     const sorted = [...snapshot.todos].sort((a, b) =>
       a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0,
@@ -143,15 +150,19 @@ export async function migrateOfflineDataToCloud(
         const retry = await supabase.from('todos').upsert(fallback, { onConflict: 'id' });
         if (retry.error) {
           failedTables.push('todos');
+          ok = false;
           break;
         }
       }
     }
+    if (ok) succeededTables.push('todos');
   }
 
-  // 3. 일정 (구글 캘린더 서버 전용 컬럼은 제외하고 사용자 편집 컬럼만 반영)
-  if (snapshot.events.length > 0) {
-    const rows: Database['public']['Tables']['events']['Insert'][] = snapshot.events.map((e) => ({
+  // 3. 일정 (구글 읽기 전용 일정은 건너뛰고 사용자 편집 컬럼만 반영; 기존 클라우드 읽기 전용 충돌(42501)도 건너뛴다)
+  if (snapshot.events.length > 0 && !failedTables.includes('tags')) {
+    let ok = true;
+    const editableEvents = snapshot.events.filter((e) => !e.google_readonly);
+    const rows: Database['public']['Tables']['events']['Insert'][] = editableEvents.map((e) => ({
       id: e.id,
       user_id: userId,
       title: e.title,
@@ -166,17 +177,26 @@ export async function migrateOfflineDataToCloud(
       color: e.color ?? null,
       excluded_dates: e.excluded_dates,
     }));
-    for (const batch of chunked(rows)) {
+    outerEvents: for (const batch of chunked(rows)) {
       const { error } = await supabase.from('events').upsert(batch, { onConflict: 'id' });
       if (error) {
-        failedTables.push('events');
-        break;
+        for (const row of batch) {
+          const single = await supabase.from('events').upsert(row, { onConflict: 'id' });
+          // 클라우드의 google_readonly 일정 충돌(42501)은 덮어쓰지 않고 건너뛴다.
+          if (single.error && single.error.code !== '42501') {
+            failedTables.push('events');
+            ok = false;
+            break outerEvents;
+          }
+        }
       }
     }
+    if (ok) succeededTables.push('events');
   }
 
   // 4. 습관 + 습관 기록
   if (snapshot.habits.length > 0) {
+    let ok = true;
     const rows: Database['public']['Tables']['habits']['Insert'][] = snapshot.habits.map((h) => ({
       id: h.id,
       user_id: userId,
@@ -188,11 +208,14 @@ export async function migrateOfflineDataToCloud(
       const { error } = await supabase.from('habits').upsert(batch, { onConflict: 'id' });
       if (error) {
         failedTables.push('habits');
+        ok = false;
         break;
       }
     }
+    if (ok) succeededTables.push('habits');
   }
   if (snapshot.habitLogs.length > 0 && !failedTables.includes('habits')) {
+    let ok = true;
     const rows: Database['public']['Tables']['habit_logs']['Insert'][] = snapshot.habitLogs.map(
       (l) => ({
         id: l.id,
@@ -208,13 +231,16 @@ export async function migrateOfflineDataToCloud(
         .upsert(batch, { onConflict: 'habit_id,log_date', ignoreDuplicates: true });
       if (error) {
         failedTables.push('habit_logs');
+        ok = false;
         break;
       }
     }
+    if (ok) succeededTables.push('habit_logs');
   }
 
   // 5. 하루 루틴 + 루틴 기록
   if (snapshot.routines.length > 0) {
+    let ok = true;
     const rows: Database['public']['Tables']['routines']['Insert'][] = snapshot.routines.map(
       (r) => ({
         id: r.id,
@@ -231,11 +257,14 @@ export async function migrateOfflineDataToCloud(
       const { error } = await supabase.from('routines').upsert(batch, { onConflict: 'id' });
       if (error) {
         failedTables.push('routines');
+        ok = false;
         break;
       }
     }
+    if (ok) succeededTables.push('routines');
   }
   if (snapshot.routineLogs.length > 0 && !failedTables.includes('routines')) {
+    let ok = true;
     const rows: Database['public']['Tables']['routine_logs']['Insert'][] =
       snapshot.routineLogs.map((l) => ({
         id: l.id,
@@ -250,22 +279,27 @@ export async function migrateOfflineDataToCloud(
         .upsert(batch, { onConflict: 'routine_id,log_date', ignoreDuplicates: true });
       if (error) {
         failedTables.push('routine_logs');
+        ok = false;
         break;
       }
     }
+    if (ok) succeededTables.push('routine_logs');
   }
 
   // 5-1. 성적 + 성적 화면 설정 (설정은 더 최근에 고친 쪽을 남긴다)
   if (snapshot.gradeCourses.length > 0) {
+    let ok = true;
     const rows: Database['public']['Tables']['grade_courses']['Insert'][] =
       snapshot.gradeCourses.map((g) => ({ ...g, user_id: userId }));
     for (const batch of chunked(rows)) {
       const { error } = await supabase.from('grade_courses').upsert(batch, { onConflict: 'id' });
       if (error) {
         failedTables.push('grade_courses');
+        ok = false;
         break;
       }
     }
+    if (ok) succeededTables.push('grade_courses');
   }
   if (snapshot.gradeSettings) {
     const local = snapshot.gradeSettings;
@@ -281,31 +315,15 @@ export async function migrateOfflineDataToCloud(
         .from('grade_settings')
         .upsert({ ...local, user_id: userId }, { onConflict: 'user_id' });
       if (error) failedTables.push('grade_settings');
+      else succeededTables.push('grade_settings');
+    } else {
+      succeededTables.push('grade_settings');
     }
   }
 
-  // 6. 메모
-  if (snapshot.notes.length > 0) {
-    const rows: Database['public']['Tables']['notes']['Insert'][] = snapshot.notes.map((n) => ({
-      id: n.id,
-      user_id: userId,
-      title: n.title,
-      body: n.body,
-      pinned: n.pinned,
-      created_at: n.created_at,
-      updated_at: n.updated_at,
-    }));
-    for (const batch of chunked(rows)) {
-      const { error } = await supabase.from('notes').upsert(batch, { onConflict: 'id' });
-      if (error) {
-        failedTables.push('notes');
-        break;
-      }
-    }
-  }
-
-  // 7. 공부 과목 + 공부 기록 (시간 겹침 제약 study_sessions_no_overlap 대응)
+  // 6. 공부 과목 (notes.subject_id, study_sessions.subject_id 보다 먼저 반영)
   if (snapshot.studySubjects.length > 0) {
+    let ok = true;
     const rows: Database['public']['Tables']['study_subjects']['Insert'][] =
       snapshot.studySubjects.map((s) => ({
         id: s.id,
@@ -319,11 +337,50 @@ export async function migrateOfflineDataToCloud(
       const { error } = await supabase.from('study_subjects').upsert(batch, { onConflict: 'id' });
       if (error) {
         failedTables.push('study_subjects');
+        ok = false;
         break;
       }
     }
+    if (ok) succeededTables.push('study_subjects');
   }
+
+  // 7. 메모 (subject_id 연결 보존; 과목 FK 충돌 시 해당 행만 subject_id 를 비우고 재시도)
+  if (snapshot.notes.length > 0 && !failedTables.includes('study_subjects')) {
+    let ok = true;
+    const rows: Database['public']['Tables']['notes']['Insert'][] = snapshot.notes.map((n) => ({
+      id: n.id,
+      user_id: userId,
+      title: n.title,
+      body: n.body,
+      pinned: n.pinned,
+      subject_id: n.subject_id ?? null,
+      created_at: n.created_at,
+      updated_at: n.updated_at,
+    }));
+    outerNotes: for (const batch of chunked(rows)) {
+      const { error } = await supabase.from('notes').upsert(batch, { onConflict: 'id' });
+      if (error) {
+        for (const row of batch) {
+          let single = await supabase.from('notes').upsert(row, { onConflict: 'id' });
+          if (single.error?.code === '23503' && row.subject_id) {
+            single = await supabase
+              .from('notes')
+              .upsert({ ...row, subject_id: null }, { onConflict: 'id' });
+          }
+          if (single.error) {
+            failedTables.push('notes');
+            ok = false;
+            break outerNotes;
+          }
+        }
+      }
+    }
+    if (ok) succeededTables.push('notes');
+  }
+
+  // 7-1. 공부 기록 (시간 겹침 23P01 · 중복 23505 · 13시간 경과 RLS 42501 대응)
   if (snapshot.studySessions.length > 0 && !failedTables.includes('study_subjects')) {
+    let ok = true;
     const rows: Database['public']['Tables']['study_sessions']['Insert'][] =
       snapshot.studySessions.map((s) => ({
         id: s.id,
@@ -335,12 +392,12 @@ export async function migrateOfflineDataToCloud(
         seconds: s.seconds,
         created_at: s.created_at,
       }));
-    for (const batch of chunked(rows)) {
+    outerSessions: for (const batch of chunked(rows)) {
       const { error } = await supabase
         .from('study_sessions')
         .upsert(batch, { onConflict: 'id', ignoreDuplicates: true });
       if (error) {
-        // 기존 클라우드 기록과 시간이 겹치는 항목만 건너뛰고 나머지는 정상 저장한다.
+        // 기존 클라우드 기록과 겹치거나(23P01) 중복(23505) 또는 13시간 제한을 넘긴 항목(42501)만 건너뛴다.
         for (const row of batch) {
           const single = await supabase
             .from('study_sessions')
@@ -348,14 +405,17 @@ export async function migrateOfflineDataToCloud(
           if (
             single.error &&
             single.error.code !== '23P01' &&
-            single.error.code !== '23505'
+            single.error.code !== '23505' &&
+            single.error.code !== '42501'
           ) {
             failedTables.push('study_sessions');
-            break;
+            ok = false;
+            break outerSessions;
           }
         }
       }
     }
+    if (ok) succeededTables.push('study_sessions');
   }
 
   // 8. 공부 프로필 (클라우드에 이미 프로필이 있으면 유지, 닉네임 중복 시 조용히 건너뜀)
@@ -376,7 +436,11 @@ export async function migrateOfflineDataToCloud(
       });
       if (error && error.code !== '23505') {
         failedTables.push('study_profiles');
+      } else {
+        succeededTables.push('study_profiles');
       }
+    } else {
+      succeededTables.push('study_profiles');
     }
   }
 
@@ -403,12 +467,17 @@ export async function migrateOfflineDataToCloud(
       );
       if (error) {
         failedTables.push('user_settings');
+      } else {
+        succeededTables.push('weather_city');
       }
+    } else {
+      succeededTables.push('weather_city');
     }
   }
 
   // 10. 운동 기록 + 신체 정보 (신체 정보는 더 최근에 고친 쪽을 남긴다)
   if (snapshot.workouts.length > 0) {
+    let ok = true;
     const rows: Database['public']['Tables']['workouts']['Insert'][] = snapshot.workouts.map(
       (w) => ({ ...w, user_id: userId }),
     );
@@ -416,9 +485,11 @@ export async function migrateOfflineDataToCloud(
       const { error } = await supabase.from('workouts').upsert(batch, { onConflict: 'id' });
       if (error) {
         failedTables.push('workouts');
+        ok = false;
         break;
       }
     }
+    if (ok) succeededTables.push('workouts');
   }
   if (snapshot.bodyProfile) {
     const local = snapshot.bodyProfile;
@@ -434,6 +505,9 @@ export async function migrateOfflineDataToCloud(
         .from('body_profiles')
         .upsert({ ...local, user_id: userId }, { onConflict: 'user_id' });
       if (error) failedTables.push('body_profiles');
+      else succeededTables.push('body_profiles');
+    } else {
+      succeededTables.push('body_profiles');
     }
   }
 
@@ -452,6 +526,9 @@ export async function migrateOfflineDataToCloud(
 
   if (failedTables.length === 0) {
     await clearLocalDb();
+  } else if (succeededTables.length > 0) {
+    // 일부 테이블이 실패해도 성공한 테이블은 즉시 비워, 다음 실행 시 옛 데이터 덮어쓰기 루프를 막는다.
+    await clearLocalTables(succeededTables);
   }
 
   return { migrated: true, failedTables };
@@ -546,7 +623,7 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
       user_id: DEV_USER_ID,
       google_event_id: null,
       google_calendar_id: null,
-      google_readonly: false,
+      google_readonly: r.google_readonly,
       google_dirty: false,
       local_version: 0,
       google_original: null,

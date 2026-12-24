@@ -256,6 +256,7 @@ function buildWebViewHtml({
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none';" />
 <style>
   :root {
     --bg: ${bg};
@@ -2116,16 +2117,25 @@ export function NoteRichEditor({
         ) : (
           <NativeWebView
             ref={webViewRef}
-            originWhitelist={['*']}
+            originWhitelist={['about:blank']}
             source={{ html: webViewSourceHtml }}
             onMessage={handleWebViewMessage}
             onShouldStartLoadWithRequest={(req) => {
+              if (req.url === 'about:blank' || req.url.startsWith('about:blank#')) {
+                return true;
+              }
               if (/^https?:\/\//i.test(req.url)) {
                 openExternalLink(req.url);
                 return false;
               }
-              return true;
+              return false;
             }}
+            allowFileAccess={false}
+            allowFileAccessFromFileURLs={false}
+            allowUniversalAccessFromFileURLs={false}
+            javaScriptCanOpenWindowsAutomatically={false}
+            domStorageEnabled={false}
+            mixedContentMode="never"
             keyboardDisplayRequiresUserAction={false}
             hideKeyboardAccessoryView
             scrollEnabled

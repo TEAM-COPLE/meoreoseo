@@ -63,12 +63,12 @@ export default function StudyScreen() {
       : null;
   const [section, setSection] = useState<Section>(parsedParamSection ?? 'timer');
   const [lastParamSection, setLastParamSection] = useState<Section | null>(parsedParamSection);
-  if (parsedParamSection && parsedParamSection !== lastParamSection) {
+  if (parsedParamSection !== lastParamSection) {
     setLastParamSection(parsedParamSection);
-    setSection(parsedParamSection);
+    if (parsedParamSection) setSection(parsedParamSection);
   }
   const [initialTimerSubjectId, setInitialTimerSubjectId] = useState<string | null>(null);
-  // 시간표의 "평점" 버튼으로 성적 화면에 들어왔을 때 보여 줄 학기
+  // 시간표의 "성적" 버튼으로 성적 화면에 들어왔을 때 보여 줄 학기
   const [gradesRequest, setGradesRequest] = useState<GradesRequest | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
 

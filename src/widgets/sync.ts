@@ -1,9 +1,12 @@
+import { Platform } from 'react-native';
+
 import type { WeatherKind } from '@/components/weather-backdrop';
 import { timeLabel, type CalendarEvent } from '@/hooks/use-events';
 import { streakOf, type Habit } from '@/hooks/use-habits';
 import type { Note } from '@/hooks/use-notes';
 import type { Routine } from '@/hooks/use-routines';
 import type { Todo } from '@/hooks/use-todos';
+import { formatMinutesClock, type ClockFormat } from '@/lib/clock-format';
 import { formatDate, todayISO, toISODate } from '@/lib/dates';
 import { notePlainText } from '@/lib/note-rich-text';
 import { isWaitingRepeat } from '@/lib/repeat';
@@ -17,12 +20,23 @@ import {
   type StudySession,
   type StudySubject,
 } from '@/lib/study';
-import { DAY_LABELS, formatMinutes, type TimetableStore } from '@/lib/timetable';
+import { DAY_LABELS, type TimetableStore } from '@/lib/timetable';
 import {
   DEFAULT_WIDGET_DESIGN_SETTINGS,
   resolveWidgetThemeProps,
   type WidgetDesignSettings,
 } from '@/lib/widget-settings';
+import {
+  CATEGORY_LABELS,
+  effectiveMinutes,
+  formatKcal,
+  formatMinutes as formatWorkoutMinutes,
+  sumWorkouts,
+  workoutCalories,
+  workoutSummary,
+  type BodyProfile,
+  type Workout,
+} from '@/lib/workouts';
 
 import DashboardMediumWidget from './DashboardMediumWidget';
 import DashboardWidget from './DashboardWidget';
@@ -34,6 +48,7 @@ import StudyWidget from './StudyWidget';
 import TimetableWidget from './TimetableWidget';
 import TodoWidget from './TodoWidget';
 import WeeklyTimetableWidget from './WeeklyTimetableWidget';
+import WorkoutsWidget from './WorkoutsWidget';
 import type {
   DashboardWidgetProps,
   EventsWidgetProps,
@@ -48,10 +63,12 @@ import type {
   WeeklyTimetableWidgetProps,
   WidgetColorScheme,
   WidgetThemeProps,
+  WorkoutsWidgetProps,
 } from './types';
 
 export type WidgetSyncInput = {
   colorScheme: WidgetColorScheme;
+  clockFormat?: ClockFormat;
   widgetSettings?: WidgetDesignSettings;
   weatherKind?: WeatherKind;
   routines?: Routine[];
@@ -65,6 +82,8 @@ export type WidgetSyncInput = {
   studySubjects?: StudySubject[];
   studyProfile?: StudyProfile | null;
   timetable?: TimetableStore;
+  workouts?: Workout[];
+  bodyProfile?: BodyProfile | null;
 };
 
 /** 이전 스냅샷과 동일한 위젯은 네이티브 브리지를 다시 호출하지 않도록 직렬화 값을 기억한다. */
@@ -96,7 +115,8 @@ function shortDueLabel(dueDate: string | null, today: string): { label: string; 
 }
 
 function shortUpdatedLabel(isoTimestamp: string, today: string): string {
-  const datePart = isoTimestamp.slice(0, 10);
+  const parsed = new Date(isoTimestamp);
+  const datePart = Number.isNaN(parsed.getTime()) ? isoTimestamp.slice(0, 10) : toISODate(parsed);
   if (datePart === today) return '오늘';
   const parts = datePart.split('-');
   if (parts.length === 3) return `${Number(parts[1])}/${Number(parts[2])}`;
@@ -150,7 +170,7 @@ export function buildEventsWidgetProps(
     items: todayEvents.slice(0, 5).map((e) => ({
       id: e.key,
       title: e.title.slice(0, 120),
-      timeLabel: timeLabel(e),
+      timeLabel: timeLabel(e, input.clockFormat),
       isAllDay: !e.start_time,
     })),
   };
@@ -256,6 +276,53 @@ export function buildStudyWidgetProps(
   };
 }
 
+export function buildWorkoutsWidgetProps(
+  input: WidgetSyncInput,
+  today = todayISO(),
+): WorkoutsWidgetProps {
+  const all = input.workouts ?? [];
+  const weight = input.bodyProfile?.weight_kg ?? null;
+  const todayList = all.filter((w) => w.workout_date === today);
+  const todayTotals = sumWorkouts(todayList, weight);
+  const weekTotals = sumWorkouts(all, weight);
+  const weeklyDays = new Set(all.map((w) => w.workout_date)).size;
+
+  const weeklySummaryLabel =
+    weeklyDays > 0
+      ? `이번 주 ${weeklyDays}일 · ${formatWorkoutMinutes(weekTotals.minutes)}${
+          weekTotals.calories > 0 ? ` · ${formatKcal(weekTotals.calories)}` : ''
+        }`
+      : '이번 주 아직 운동 기록이 없어요';
+
+  return {
+    ...resolveTheme(input),
+    colorScheme: input.colorScheme,
+    dateLabel: formatDate(today),
+    todayCount: todayList.length,
+    todayDurationLabel:
+      todayTotals.minutes > 0 ? formatWorkoutMinutes(todayTotals.minutes) : '0분',
+    todayCaloriesLabel: todayTotals.calories > 0 ? formatKcal(todayTotals.calories) : '',
+    weeklyDays,
+    weeklySummaryLabel,
+    items: todayList.slice(0, 5).map((w) => {
+      const kcal = workoutCalories(w, weight);
+      const mins = effectiveMinutes(w);
+      return {
+        id: w.id,
+        title: w.title.slice(0, 60),
+        categoryLabel: CATEGORY_LABELS[w.category],
+        summary: workoutSummary(w).slice(0, 80),
+        metricLabel:
+          kcal !== null
+            ? formatKcal(kcal)
+            : mins !== null
+              ? formatWorkoutMinutes(mins)
+              : '',
+      };
+    }),
+  };
+}
+
 export function buildRoutinesWidgetProps(
   input: WidgetSyncInput,
   today = todayISO(),
@@ -269,7 +336,7 @@ export function buildRoutinesWidgetProps(
     return {
       id: r.id,
       title: r.title.slice(0, 100),
-      timeLabel: routineTimeLabel(r),
+      timeLabel: routineTimeLabel(r, input.clockFormat),
       done,
     };
   });
@@ -292,25 +359,28 @@ export function buildRoutinesWidgetProps(
 export function buildTimetableWidgetProps(
   input: WidgetSyncInput,
   today = todayISO(),
+  now = new Date(),
 ): TimetableWidgetProps {
   const parts = today.split('-').map(Number);
   const dateObj =
     parts.length === 3 ? new Date(parts[0], parts[1] - 1, parts[2]) : new Date();
   const ttDay = (dateObj.getDay() + 6) % 7; // 0=월 .. 6=일
   const dayLabel = `${DAY_LABELS[ttDay]}요일`;
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const isNowToday = toISODate(now) === today;
 
   const store = input.timetable;
   const activeSemester =
     store?.semesters.find((s) => s.isActive) ?? store?.semesters[0] ?? null;
 
-  const entries: (TimetableWidgetItem & { startMin: number })[] = [];
+  const entries: TimetableWidgetItem[] = [];
   if (store && activeSemester) {
     for (const course of store.courses) {
       if (course.semesterId !== activeSemester.id) continue;
       for (const slot of course.slots) {
         if (slot.day !== ttDay) continue;
-        const startLabel = formatMinutes(slot.startMin);
-        const endLabel = formatMinutes(slot.endMin);
+        const startLabel = formatMinutesClock(slot.startMin, input.clockFormat);
+        const endLabel = formatMinutesClock(slot.endMin, input.clockFormat);
         entries.push({
           id: `${course.id}-${slot.day}-${slot.startMin}`,
           name: course.name.slice(0, 60),
@@ -320,6 +390,8 @@ export function buildTimetableWidgetProps(
           room: course.room.slice(0, 32),
           color: course.color || '#4C6EF5',
           startMin: slot.startMin,
+          endMin: slot.endMin,
+          isOngoing: isNowToday && nowMin >= slot.startMin && nowMin < slot.endMin,
         });
       }
     }
@@ -329,27 +401,31 @@ export function buildTimetableWidgetProps(
   return {
     ...resolveTheme(input),
     colorScheme: input.colorScheme,
+    todayDate: today,
     dayLabel,
     semesterName: (activeSemester?.name ?? '시간표').slice(0, 32),
     totalCount: entries.length,
-    items: entries.slice(0, 12).map(({ startMin: _startMin, ...rest }) => rest),
+    items: entries.slice(0, 12),
   };
 }
 
 export function buildWeeklyTimetableWidgetProps(
   input: WidgetSyncInput,
   today = todayISO(),
+  now = new Date(),
 ): WeeklyTimetableWidgetProps {
   const parts = today.split('-').map(Number);
   const dateObj =
     parts.length === 3 ? new Date(parts[0], parts[1] - 1, parts[2]) : new Date();
   const ttDay = (dateObj.getDay() + 6) % 7; // 0=월 .. 6=일
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const isNowToday = toISODate(now) === today;
 
   const store = input.timetable;
   const activeSemester =
     store?.semesters.find((s) => s.isActive) ?? store?.semesters[0] ?? null;
 
-  const byDay: (TimetableWidgetItem & { startMin: number })[][] = Array.from(
+  const byDay: TimetableWidgetItem[][] = Array.from(
     { length: 7 },
     () => [],
   );
@@ -360,8 +436,9 @@ export function buildWeeklyTimetableWidgetProps(
       if (course.semesterId !== activeSemester.id) continue;
       for (const slot of course.slots) {
         if (slot.day < 0 || slot.day > 6) continue;
-        const startLabel = formatMinutes(slot.startMin);
-        const endLabel = formatMinutes(slot.endMin);
+        const startLabel = formatMinutesClock(slot.startMin, input.clockFormat);
+        const endLabel = formatMinutesClock(slot.endMin, input.clockFormat);
+        const isTodaySlot = slot.day === ttDay;
         byDay[slot.day].push({
           id: `${course.id}-${slot.day}-${slot.startMin}`,
           name: course.name.slice(0, 50),
@@ -371,6 +448,9 @@ export function buildWeeklyTimetableWidgetProps(
           room: course.room.slice(0, 28),
           color: course.color || '#4C6EF5',
           startMin: slot.startMin,
+          endMin: slot.endMin,
+          isOngoing:
+            isTodaySlot && isNowToday && nowMin >= slot.startMin && nowMin < slot.endMin,
         });
         totalCount += 1;
       }
@@ -387,18 +467,44 @@ export function buildWeeklyTimetableWidgetProps(
       day: d,
       dayLabel: DAY_LABELS[d],
       isToday: d === ttDay,
-      items: byDay[d].slice(0, 8).map(({ startMin: _startMin, ...rest }) => rest),
+      items: byDay[d].slice(0, 8),
     });
   }
 
   return {
     ...resolveTheme(input),
     colorScheme: input.colorScheme,
+    todayDate: today,
     semesterName: (activeSemester?.name ?? '시간표').slice(0, 32),
     todayDay: ttDay,
     totalCount,
     days,
   };
+}
+
+/** 오늘 남은 수업 시작·종료 시각과 다음 날 자정의 타임라인 갱신 시점을 계산한다. */
+function collectTimetableTransitionDates(
+  items: readonly TimetableWidgetItem[],
+  today: string,
+  now: Date,
+): Date[] {
+  const parts = today.split('-').map(Number);
+  if (parts.length !== 3) return [now];
+  const [y, m, d] = parts;
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const minuteSet = new Set<number>();
+  for (const item of items) {
+    if (item.startMin > nowMin && item.startMin < 24 * 60) minuteSet.add(item.startMin);
+    if (item.endMin > nowMin && item.endMin < 24 * 60) minuteSet.add(item.endMin);
+  }
+  const sortedMins = [...minuteSet].sort((a, b) => a - b);
+  const dates: Date[] = [now];
+  for (const min of sortedMins) {
+    dates.push(new Date(y, m - 1, d, Math.floor(min / 60), min % 60, 0, 0));
+  }
+  // 자정에 진행 중 강조가 넘어가지 않도록 다음 날 00:00 엔트리 추가
+  dates.push(new Date(y, m - 1, d + 1, 0, 0, 0, 0));
+  return dates;
 }
 
 function composeDashboardProps(
@@ -472,9 +578,22 @@ export function buildDashboardWidgetProps(
   );
 }
 
+let lastDashboardParts: {
+  today: string;
+  routines?: RoutinesWidgetProps;
+  todo?: TodoWidgetProps;
+  events?: EventsWidgetProps;
+  study?: StudyWidgetProps;
+  habits?: HabitsWidgetProps;
+  notes?: NotesWidgetProps;
+} = { today: '' };
+
 export function syncAllWidgets(input: WidgetSyncInput): void {
   const today = todayISO();
   const themeProps = resolveTheme(input);
+  if (lastDashboardParts.today !== today) {
+    lastDashboardParts = { today };
+  }
 
   // 로딩 전(undefined) 데이터로 기존 위젯 내용을 덮어쓰지 않고, 준비된 위젯부터 즉시 반영한다.
   const routineProps =
@@ -490,6 +609,8 @@ export function syncAllWidgets(input: WidgetSyncInput): void {
       : undefined;
   const studyProps =
     input.studySessions !== undefined ? buildStudyWidgetProps(input, today) : undefined;
+  const workoutsProps =
+    input.workouts !== undefined ? buildWorkoutsWidgetProps(input, today) : undefined;
   const timetableProps =
     input.timetable !== undefined ? buildTimetableWidgetProps(input, today) : undefined;
   const weeklyTimetableProps =
@@ -514,29 +635,69 @@ export function syncAllWidgets(input: WidgetSyncInput): void {
   if (studyProps) {
     jobs.push(() => pushIfChanged('study', studyProps, (p) => StudyWidget.updateSnapshot(p)));
   }
-  if (timetableProps) {
+  if (workoutsProps) {
     jobs.push(() =>
-      pushIfChanged('timetable', timetableProps, (p) => TimetableWidget.updateSnapshot(p)),
+      pushIfChanged('workouts', workoutsProps, (p) => WorkoutsWidget.updateSnapshot(p)),
     );
+  }
+  if (timetableProps) {
+    if (Platform.OS === 'ios') {
+      const now = new Date();
+      const dates = collectTimetableTransitionDates(timetableProps.items, today, now);
+      const entries = dates.map((date) => ({
+        date,
+        props: buildTimetableWidgetProps(input, toISODate(date), date),
+      }));
+      jobs.push(() =>
+        pushIfChanged('timetable', entries, (list) => TimetableWidget.updateTimeline(list)),
+      );
+    } else {
+      jobs.push(() =>
+        pushIfChanged('timetable', timetableProps, (p) => TimetableWidget.updateSnapshot(p)),
+      );
+    }
   }
   if (weeklyTimetableProps) {
-    jobs.push(() =>
-      pushIfChanged('weeklyTimetable', weeklyTimetableProps, (p) =>
-        WeeklyTimetableWidget.updateSnapshot(p),
-      ),
-    );
+    if (Platform.OS === 'ios') {
+      const now = new Date();
+      const todayDayItems =
+        weeklyTimetableProps.days.find((d) => d.isToday)?.items ?? [];
+      const dates = collectTimetableTransitionDates(todayDayItems, today, now);
+      const entries = dates.map((date) => ({
+        date,
+        props: buildWeeklyTimetableWidgetProps(input, toISODate(date), date),
+      }));
+      jobs.push(() =>
+        pushIfChanged('weeklyTimetable', entries, (list) =>
+          WeeklyTimetableWidget.updateTimeline(list),
+        ),
+      );
+    } else {
+      jobs.push(() =>
+        pushIfChanged('weeklyTimetable', weeklyTimetableProps, (p) =>
+          WeeklyTimetableWidget.updateSnapshot(p),
+        ),
+      );
+    }
   }
+  if (routineProps) lastDashboardParts.routines = routineProps;
+  if (todoProps) lastDashboardParts.todo = todoProps;
+  if (eventProps) lastDashboardParts.events = eventProps;
+  if (studyProps) lastDashboardParts.study = studyProps;
+  if (habitProps) lastDashboardParts.habits = habitProps;
+  if (noteProps) lastDashboardParts.notes = noteProps;
+
   if (routineProps || todoProps || eventProps || studyProps || habitProps) {
     const dashboardProps = composeDashboardProps(
       themeProps,
       input.colorScheme,
       today,
-      routineProps ?? buildRoutinesWidgetProps(input, today),
-      todoProps ?? buildTodoWidgetProps(input, today),
-      eventProps ?? buildEventsWidgetProps(input, today),
-      studyProps ?? buildStudyWidgetProps(input, today),
-      habitProps ?? buildHabitsWidgetProps(input, today),
-      noteProps ?? buildNotesWidgetProps(input, today),
+      lastDashboardParts.routines ?? buildRoutinesWidgetProps(input, today),
+      lastDashboardParts.todo ?? buildTodoWidgetProps(input, today),
+      lastDashboardParts.events ?? buildEventsWidgetProps(input, today),
+      lastDashboardParts.study ?? buildStudyWidgetProps(input, today),
+      lastDashboardParts.habits ?? buildHabitsWidgetProps(input, today),
+      lastDashboardParts.notes ?? buildNotesWidgetProps(input, today),
     );
     jobs.push(() =>
       pushIfChanged('dashboard', dashboardProps, (p) => DashboardWidget.updateSnapshot(p)),
@@ -560,6 +721,7 @@ export function syncAllWidgets(input: WidgetSyncInput): void {
 /** 로그아웃·개발 데이터 초기화 시 홈/잠금 화면 위젯에 남은 개인 데이터를 비운다. */
 export function clearAllWidgets(colorScheme: WidgetColorScheme = 'dark'): void {
   lastSnapshotJson.clear();
+  lastDashboardParts = { today: '' };
   const emptyInput: WidgetSyncInput = {
     colorScheme,
     routines: [],
@@ -573,6 +735,8 @@ export function clearAllWidgets(colorScheme: WidgetColorScheme = 'dark'): void {
     studySubjects: [],
     studyProfile: null,
     timetable: { semesters: [], courses: [] },
+    workouts: [],
+    bodyProfile: null,
   };
   syncAllWidgets(emptyInput);
   // 다음 로그인 후 첫 동기화가 반드시 실행되도록 직렬화 캐시를 다시 비운다.

@@ -1,14 +1,25 @@
-import { Plus, X } from 'lucide-react-native';
+import {
+  Activity,
+  Clock,
+  Dumbbell,
+  Flame,
+  Pencil,
+  Plus,
+  Sparkles,
+  Trophy,
+  X,
+  type LucideIcon,
+} from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, TextInput, View, type ColorValue } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Button } from '@/components/ui/button';
 import { DateField } from '@/components/ui/date-field';
 import { FormModal } from '@/components/ui/form-modal';
 import { getGlassSurfaceStyle } from '@/components/ui/glass-surface';
 import { Segmented } from '@/components/ui/segmented';
 import { TextField } from '@/components/ui/text-field';
+import { openTimePicker } from '@/components/ui/time-picker-modal';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import { useDeleteWorkout, useSaveWorkout, type WorkoutValues } from '@/hooks/use-workouts';
@@ -21,8 +32,10 @@ import {
   CUSTOM_ACTIVITY,
   effectiveMinutes,
   formatKcal,
+  formatMinutes,
   INTENSITY_OPTIONS,
   parseNumber,
+  totalVolume,
   workoutCalories,
   type Workout,
   type WorkoutCategory,
@@ -31,6 +44,20 @@ import {
 } from '@/lib/workouts';
 
 const MAX_SETS = 30;
+const DURATION_PRESETS = [15, 30, 45, 60] as const;
+
+const CATEGORY_ICONS: Record<WorkoutCategory, LucideIcon> = {
+  strength: Dumbbell,
+  cardio: Activity,
+  sports: Trophy,
+  other: Sparkles,
+};
+
+const INTENSITY_LEVEL: Record<WorkoutIntensity, 1 | 2 | 3> = {
+  light: 1,
+  moderate: 2,
+  vigorous: 3,
+};
 
 /** 입력 중인 세트 한 줄. 다 쓰기 전에는 숫자가 아닐 수 있어서 글자로 들고 있는다. */
 type SetDraft = { key: number; weight: string; reps: string };
@@ -58,6 +85,15 @@ type Props = {
 
 /** 운동 기록 추가·수정 양식 */
 export function WorkoutForm({ workout, date, bodyWeight, onClose }: Props) {
+  const theme = useTheme();
+  const { resolvedScheme, isGlass } = useThemeMode();
+  const glassInput = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'input') : null;
+  const sectionBg = isGlass
+    ? (glassInput?.backgroundColor ?? theme.backgroundSelected)
+    : theme.backgroundSelected;
+  const sectionBorder = glassInput?.borderColor ?? theme.border;
+  const inputBg = glassInput?.backgroundColor ?? theme.backgroundElement;
+
   const save = useSaveWorkout();
   const remove = useDeleteWorkout();
   const [day, setDay] = useState(workout?.workout_date ?? date);
@@ -71,15 +107,17 @@ export function WorkoutForm({ workout, date, bodyWeight, onClose }: Props) {
   const [distance, setDistance] = useState(textOf(workout?.distance_km));
   const [intensity, setIntensity] = useState<WorkoutIntensity>(workout?.intensity ?? 'moderate');
   const [calories, setCalories] = useState(textOf(workout?.calories));
+  const [customKcalOpen, setCustomKcalOpen] = useState(workout?.calories != null);
   const [memo, setMemo] = useState(workout?.memo ?? '');
   const [error, setError] = useState<string | null>(null);
 
   const isStrength = category === 'strength';
   const isCustom = !activityOf(activity);
-  const activityOptions = [
-    ...activitiesOf(category).map((a) => ({ value: a.key, label: a.label })),
-    { value: CUSTOM_ACTIVITY, label: '직접 쓰기' },
-  ];
+  const categoryOptionsWithIcons = CATEGORY_OPTIONS.map((opt) => ({
+    ...opt,
+    icon: CATEGORY_ICONS[opt.value],
+  }));
+  const activityList = activitiesOf(category);
 
   function changeCategory(next: WorkoutCategory) {
     if (next === category) return;
@@ -147,8 +185,37 @@ export function WorkoutForm({ workout, date, bodyWeight, onClose }: Props) {
   const current = readValues();
   const values = 'values' in current ? current.values : null;
   const estimate = values ? workoutCalories({ ...values, calories: null }, bodyWeight) : null;
+  const manualKcal = parseNumber(calories, 0, 20000);
+  const displayKcal =
+    manualKcal !== undefined && manualKcal !== null ? Math.round(manualKcal) : estimate;
   const guessedMinutes =
     values && values.duration_minutes === null ? effectiveMinutes(values) : null;
+
+  const durationValue = parseNumber(minutes, 1, 1440);
+  const parsedDuration =
+    durationValue !== undefined && durationValue !== null && Number.isInteger(durationValue)
+      ? durationValue
+      : null;
+
+  async function pickDuration() {
+    const initialTotal = parsedDuration ?? 30;
+    const res = await openTimePicker({
+      title: '운동 시간',
+      mode: 'duration',
+      initialHour: Math.min(23, Math.floor(initialTotal / 60)),
+      initialMinute: initialTotal % 60,
+      allowClear: parsedDuration !== null,
+      clearLabel: '비우기',
+    });
+    if (res.kind === 'select') {
+      const total = res.hour * 60 + res.minute;
+      setMinutes(total > 0 ? String(total) : '');
+      setError(null);
+    } else if (res.kind === 'clear') {
+      setMinutes('');
+      setError(null);
+    }
+  }
 
   async function submit() {
     const result = readValues();
@@ -191,33 +258,103 @@ export function WorkoutForm({ workout, date, bodyWeight, onClose }: Props) {
       submitting={save.isPending || remove.isPending}
       onDelete={workout ? deleteWorkout : undefined}
       error={error}>
-      <Segmented options={CATEGORY_OPTIONS} value={category} onChange={changeCategory} />
-
-      <Segmented
-        label="운동"
-        options={activityOptions}
-        value={isCustom ? CUSTOM_ACTIVITY : activity}
-        onChange={(next) => {
-          setActivity(next);
-          setError(null);
-        }}
-      />
-      {isCustom ? (
-        <TextField
-          label="운동 이름"
-          value={customTitle}
-          onChangeText={(text) => {
-            setCustomTitle(text);
-            setError(null);
-          }}
-          placeholder="예: 스쿼시, 케틀벨 스윙"
-          maxLength={60}
+      {/* 1. 종목 선택 카드 */}
+      <View
+        style={[
+          styles.sectionCard,
+          { backgroundColor: sectionBg, borderColor: sectionBorder },
+        ]}>
+        <Segmented
+          options={categoryOptionsWithIcons}
+          value={category}
+          onChange={changeCategory}
+          singleLine
         />
-      ) : null}
 
+        <View style={styles.chipGrid} accessibilityRole="radiogroup">
+          {activityList.map((item) => {
+            const selected = !isCustom && activity === item.key;
+            return (
+              <Pressable
+                key={item.key}
+                accessibilityRole="radio"
+                accessibilityState={{ selected }}
+                onPress={() => {
+                  setActivity(item.key);
+                  setError(null);
+                }}
+                style={({ pressed }) => [
+                  styles.activityChip,
+                  {
+                    backgroundColor: selected ? theme.tint : inputBg,
+                    borderColor: selected ? theme.tint : sectionBorder,
+                    opacity: pressed ? 0.76 : 1,
+                  },
+                ]}>
+                <ThemedText
+                  type={selected ? 'smallBold' : 'small'}
+                  style={{
+                    fontSize: 12,
+                    color: selected ? theme.onTint : theme.text,
+                  }}>
+                  {item.label}
+                </ThemedText>
+              </Pressable>
+            );
+          })}
+          <Pressable
+            accessibilityRole="radio"
+            accessibilityState={{ selected: isCustom }}
+            onPress={() => {
+              setActivity(CUSTOM_ACTIVITY);
+              setError(null);
+            }}
+            style={({ pressed }) => [
+              styles.activityChip,
+              {
+                backgroundColor: isCustom ? theme.tint : inputBg,
+                borderColor: isCustom ? theme.tint : sectionBorder,
+                borderStyle: isCustom ? 'solid' : 'dashed',
+                opacity: pressed ? 0.76 : 1,
+              },
+            ]}>
+            <Pencil
+              size={11}
+              color={isCustom ? theme.onTint : theme.textSecondary}
+              strokeWidth={2}
+            />
+            <ThemedText
+              type={isCustom ? 'smallBold' : 'small'}
+              style={{
+                fontSize: 12,
+                color: isCustom ? theme.onTint : theme.textSecondary,
+              }}>
+              직접 쓰기
+            </ThemedText>
+          </Pressable>
+        </View>
+
+        {isCustom ? (
+          <TextField
+            label="운동 이름"
+            value={customTitle}
+            onChangeText={(text) => {
+              setCustomTitle(text);
+              setError(null);
+            }}
+            placeholder="예: 스쿼시, 케틀벨 스윙"
+            maxLength={60}
+          />
+        ) : null}
+      </View>
+
+      {/* 2. 근력 세트 기록 카드 */}
       {isStrength ? (
         <SetEditor
           sets={sets}
+          sectionBg={sectionBg}
+          sectionBorder={sectionBorder}
+          inputBg={inputBg}
           onChange={(next) => {
             setSets(next);
             setError(null);
@@ -225,44 +362,288 @@ export function WorkoutForm({ workout, date, bodyWeight, onClose }: Props) {
         />
       ) : null}
 
-      <View style={styles.pair}>
-        <View style={styles.pairItem}>
-          <TextField
-            label={isStrength ? '시간(분, 선택)' : '시간(분)'}
-            value={minutes}
-            onChangeText={(text) => {
-              setMinutes(text);
-              setError(null);
-            }}
-            placeholder="예: 30"
-            keyboardType="number-pad"
-            maxLength={4}
-          />
-        </View>
-        {category === 'cardio' ? (
+      {/* 3. 시간 · 거리 · 운동 강도 카드 */}
+      <View
+        style={[
+          styles.sectionCard,
+          { backgroundColor: sectionBg, borderColor: sectionBorder },
+        ]}>
+        <View style={styles.pair}>
           <View style={styles.pairItem}>
-            <TextField
-              label="거리(km, 선택)"
-              value={distance}
+            <View style={styles.durationField}>
+              <ThemedText type="smallBold" themeColor="textSecondary" style={styles.fieldLabel}>
+                {isStrength ? '운동 시간 (선택)' : '운동 시간'}
+              </ThemedText>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="운동 시간 선택"
+                onPress={() => {
+                  void pickDuration();
+                }}
+                style={({ pressed }) => [
+                  styles.durationBtn,
+                  {
+                    backgroundColor: inputBg,
+                    borderColor: parsedDuration !== null ? theme.tint : sectionBorder,
+                    opacity: pressed ? 0.78 : 1,
+                  },
+                ]}>
+                <Clock
+                  size={15}
+                  color={parsedDuration !== null ? theme.tint : theme.textSecondary}
+                  strokeWidth={2}
+                />
+                <ThemedText
+                  type={parsedDuration !== null ? 'smallBold' : 'default'}
+                  numberOfLines={1}
+                  style={[
+                    styles.durationBtnText,
+                    { color: parsedDuration !== null ? theme.text : theme.textSecondary },
+                  ]}>
+                  {parsedDuration !== null ? formatMinutes(parsedDuration) : '다이얼로 선택'}
+                </ThemedText>
+                {parsedDuration !== null ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="운동 시간 비우기"
+                    hitSlop={8}
+                    onPress={(e) => {
+                      e.stopPropagation?.();
+                      setMinutes('');
+                      setError(null);
+                    }}
+                    style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
+                    <X size={15} color={theme.textSecondary} strokeWidth={2} />
+                  </Pressable>
+                ) : null}
+              </Pressable>
+            </View>
+          </View>
+
+          {category === 'cardio' ? (
+            <View style={styles.pairItem}>
+              <View style={styles.durationField}>
+                <ThemedText type="smallBold" themeColor="textSecondary" style={styles.fieldLabel}>
+                  거리 (선택)
+                </ThemedText>
+                <View
+                  style={[
+                    styles.unitInputBox,
+                    { backgroundColor: inputBg, borderColor: sectionBorder },
+                  ]}>
+                  <TextInput
+                    accessibilityLabel="거리"
+                    value={distance}
+                    onChangeText={(text) => {
+                      setDistance(text);
+                      setError(null);
+                    }}
+                    placeholder="5"
+                    placeholderTextColor={theme.textSecondary}
+                    keyboardType="decimal-pad"
+                    maxLength={7}
+                    style={[styles.unitInput, { color: theme.text }]}
+                  />
+                  <ThemedText type="small" themeColor="textSecondary">
+                    km
+                  </ThemedText>
+                </View>
+              </View>
+            </View>
+          ) : null}
+        </View>
+
+        {/* 빠른 시간 선택 칩 */}
+        <View style={styles.presetRow}>
+          {DURATION_PRESETS.map((preset) => {
+            const active = parsedDuration === preset;
+            return (
+              <Pressable
+                key={preset}
+                accessibilityRole="button"
+                onPress={() => {
+                  setMinutes(String(preset));
+                  setError(null);
+                }}
+                style={({ pressed }) => [
+                  styles.presetChip,
+                  {
+                    backgroundColor: active ? theme.tintSoft : inputBg,
+                    borderColor: active ? theme.tint : sectionBorder,
+                    opacity: pressed ? 0.72 : 1,
+                  },
+                ]}>
+                <ThemedText
+                  type="smallBold"
+                  style={{
+                    fontSize: 11,
+                    color: active ? theme.tint : theme.textSecondary,
+                  }}>
+                  {formatMinutes(preset)}
+                </ThemedText>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View style={[styles.divider, { backgroundColor: sectionBorder }]} />
+
+        {/* 운동 강도 카드형 선택 */}
+        <View style={styles.durationField}>
+          <ThemedText type="smallBold" themeColor="textSecondary" style={styles.fieldLabel}>
+            운동 강도
+          </ThemedText>
+          <View style={styles.intensityRow} accessibilityRole="radiogroup">
+            {INTENSITY_OPTIONS.map((opt) => {
+              const selected = intensity === opt.value;
+              const bars = INTENSITY_LEVEL[opt.value];
+              return (
+                <Pressable
+                  key={opt.value}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  onPress={() => setIntensity(opt.value)}
+                  style={({ pressed }) => [
+                    styles.intensityBtn,
+                    {
+                      backgroundColor: selected ? theme.tint : inputBg,
+                      borderColor: selected ? theme.tint : sectionBorder,
+                      opacity: pressed ? 0.78 : 1,
+                    },
+                  ]}>
+                  <View style={styles.intensityBars}>
+                    {[1, 2, 3].map((lvl) => (
+                      <View
+                        key={lvl}
+                        style={[
+                          styles.intensityBar,
+                          {
+                            height: 4 + lvl * 3,
+                            backgroundColor:
+                              lvl <= bars
+                                ? selected
+                                  ? theme.onTint
+                                  : theme.tint
+                                : selected
+                                  ? 'rgba(255,255,255,0.25)'
+                                  : theme.border,
+                          },
+                        ]}
+                      />
+                    ))}
+                  </View>
+                  <ThemedText
+                    type={selected ? 'smallBold' : 'small'}
+                    style={{
+                      fontSize: 12,
+                      color: selected ? theme.onTint : theme.text,
+                    }}>
+                    {opt.label}
+                  </ThemedText>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      </View>
+
+      {/* 4. 칼로리 요약 & 직접 입력 카드 */}
+      <View
+        style={[
+          styles.sectionCard,
+          { backgroundColor: sectionBg, borderColor: sectionBorder },
+        ]}>
+        <View style={styles.kcalHeader}>
+          <View style={styles.kcalLeft}>
+            <View style={[styles.kcalIconWrap, { backgroundColor: theme.tintSoft }]}>
+              <Flame size={15} color={theme.tint} strokeWidth={2} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+              <ThemedText type="smallBold" style={{ fontSize: 13 }}>
+                {manualKcal !== undefined && manualKcal !== null
+                  ? '직접 입력 칼로리'
+                  : '예상 소모 칼로리'}
+              </ThemedText>
+              <ThemedText type="small" themeColor="textSecondary" style={{ fontSize: 11 }}>
+                {displayKcal !== null
+                  ? guessedMinutes
+                    ? `세트당 3분(약 ${guessedMinutes}분) 기준 계산`
+                    : '운동 강도와 시간 기준 자동 계산'
+                  : bodyWeight === null && !workout?.weight_kg
+                    ? '몸무게를 적으면 자동 계산돼요'
+                    : '운동 내용을 입력하면 자동 계산돼요'}
+              </ThemedText>
+            </View>
+          </View>
+
+          <View style={styles.kcalRight}>
+            {displayKcal !== null ? (
+              <ThemedText type="smallBold" themeColor="tint" style={styles.kcalValue}>
+                {formatKcal(displayKcal)}
+              </ThemedText>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setCustomKcalOpen((prev) => !prev)}
+              style={({ pressed }) => [
+                styles.kcalToggleChip,
+                {
+                  backgroundColor: customKcalOpen ? theme.tintSoft : inputBg,
+                  borderColor: customKcalOpen ? theme.tint : sectionBorder,
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}>
+              <ThemedText
+                type="smallBold"
+                style={{
+                  fontSize: 11,
+                  color: customKcalOpen ? theme.tint : theme.textSecondary,
+                }}>
+                {customKcalOpen ? '접기' : '직접 입력'}
+              </ThemedText>
+            </Pressable>
+          </View>
+        </View>
+
+        {customKcalOpen ? (
+          <View
+            style={[
+              styles.unitInputBox,
+              { backgroundColor: inputBg, borderColor: sectionBorder },
+            ]}>
+            <TextInput
+              accessibilityLabel="칼로리 직접 입력"
+              value={calories}
               onChangeText={(text) => {
-                setDistance(text);
+                setCalories(text);
                 setError(null);
               }}
-              placeholder="예: 5"
-              keyboardType="decimal-pad"
-              maxLength={7}
+              placeholder={estimate !== null ? `비워 두면 약 ${estimate}` : '워치 측정값 입력'}
+              placeholderTextColor={theme.textSecondary}
+              keyboardType="number-pad"
+              maxLength={5}
+              style={[styles.unitInput, { color: theme.text }]}
             />
+            <ThemedText type="small" themeColor="textSecondary">
+              kcal
+            </ThemedText>
+            {calories.trim() ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="칼로리 입력 비우기"
+                hitSlop={8}
+                onPress={() => {
+                  setCalories('');
+                  setError(null);
+                }}>
+                <X size={14} color={theme.textSecondary} strokeWidth={2} />
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
       </View>
 
-      <Segmented
-        label="얼마나 힘들었나요?"
-        options={INTENSITY_OPTIONS}
-        value={intensity}
-        onChange={setIntensity}
-      />
-
+      {/* 5. 날짜 & 메모 */}
       <DateField
         label="날짜"
         value={day}
@@ -272,48 +653,31 @@ export function WorkoutForm({ workout, date, bodyWeight, onClose }: Props) {
         }}
       />
 
-      <View style={styles.field}>
-        <TextField
-          label="칼로리(kcal, 워치 값이 있으면)"
-          value={calories}
-          onChangeText={(text) => {
-            setCalories(text);
-            setError(null);
-          }}
-          placeholder={estimate !== null ? `비워 두면 약 ${estimate}` : '비워 두면 자동 계산'}
-          keyboardType="number-pad"
-          maxLength={5}
-        />
-        <ThemedText type="small" themeColor="textSecondary">
-          {estimate !== null
-            ? `예상 소모 칼로리 약 ${formatKcal(estimate)}${
-                guessedMinutes ? ` (세트당 3분, 약 ${guessedMinutes}분으로 계산)` : ''
-              }`
-            : bodyWeight === null && !workout?.weight_kg
-              ? '신체 정보에 몸무게를 적으면 칼로리를 자동으로 계산해요.'
-              : '운동 내용을 적으면 칼로리를 자동으로 계산해요.'}
-        </ThemedText>
-      </View>
-
       <TextField
-        label="메모(선택)"
+        label="메모 (선택)"
         value={memo}
         onChangeText={setMemo}
-        placeholder="예: 컨디션 좋았음"
+        placeholder="예: 컨디션 좋았음, 다음엔 5kg 증량"
         maxLength={500}
         multiline
-        minHeight={64}
+        minHeight={60}
       />
     </FormModal>
   );
 }
 
-/** 세트마다 무게와 횟수를 적는 표 */
+/** 세트마다 무게와 횟수를 적는 구조화된 카드 */
 function SetEditor({
   sets,
+  sectionBg,
+  sectionBorder,
+  inputBg,
   onChange,
 }: {
   sets: SetDraft[];
+  sectionBg: ColorValue;
+  sectionBorder: ColorValue;
+  inputBg: ColorValue;
   onChange: (next: SetDraft[]) => void;
 }) {
   const theme = useTheme();
@@ -329,108 +693,151 @@ function SetEditor({
     onChange([...sets, { key, weight: last?.weight ?? '', reps: last?.reps ?? '' }]);
   }
 
+  const validSets: WorkoutSet[] = [];
+  for (const draft of sets) {
+    const w = parseNumber(draft.weight, 0, 1000);
+    const r = parseNumber(draft.reps, 1, 1000);
+    if (w !== undefined && r && Number.isInteger(r)) {
+      validSets.push({ weight: w || null, reps: r });
+    }
+  }
+  const volume = totalVolume(validSets);
+
   return (
-    <View style={styles.field}>
-      <View style={styles.setRow}>
-        <ThemedText type="small" themeColor="textSecondary" style={styles.setNumber}>
-          세트
+    <View
+      style={[
+        styles.sectionCard,
+        { backgroundColor: sectionBg, borderColor: sectionBorder },
+      ]}>
+      <View style={styles.setCardHeader}>
+        <ThemedText type="smallBold" themeColor="textSecondary" style={styles.fieldLabel}>
+          세트 기록
         </ThemedText>
-        <ThemedText type="small" themeColor="textSecondary" style={styles.setCell}>
-          무게(kg)
-        </ThemedText>
-        <ThemedText type="small" themeColor="textSecondary" style={styles.setCell}>
-          횟수
-        </ThemedText>
-        <View style={styles.setRemove} />
+        {validSets.length > 0 ? (
+          <View style={[styles.setSummaryBadge, { backgroundColor: theme.tintSoft }]}>
+            <ThemedText type="smallBold" style={{ fontSize: 11, color: theme.tint }}>
+              {validSets.length}세트
+              {volume > 0 ? ` · 총 ${Math.round(volume).toLocaleString('ko-KR')}kg` : ''}
+            </ThemedText>
+          </View>
+        ) : null}
       </View>
-      {sets.map((set, index) => (
-        <View key={set.key} style={styles.setRow}>
-          <ThemedText type="smallBold" style={styles.setNumber}>
-            {index + 1}
-          </ThemedText>
-          <SetInput
-            label={`${index + 1}세트 무게`}
-            value={set.weight}
-            placeholder="맨몸"
-            decimal
-            onChange={(weight) => edit(set.key, { weight })}
-          />
-          <SetInput
-            label={`${index + 1}세트 횟수`}
-            value={set.reps}
-            placeholder="10"
-            onChange={(reps) => edit(set.key, { reps })}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${index + 1}세트 지우기`}
-            hitSlop={8}
-            disabled={sets.length === 1}
-            onPress={() => onChange(sets.filter((item) => item.key !== set.key))}
-            style={({ pressed }) => [
-              styles.setRemove,
-              { opacity: sets.length === 1 ? 0.25 : pressed ? 0.6 : 1 },
-            ]}>
-            <X size={16} color={theme.textSecondary} strokeWidth={2} />
-          </Pressable>
-        </View>
-      ))}
-      <View style={styles.addRow}>
-        <Button
-          label="세트 추가"
-          variant="secondary"
-          size="small"
-          disabled={sets.length >= MAX_SETS}
-          icon={(color) => <Plus size={14} color={color} strokeWidth={2.2} />}
-          onPress={add}
-        />
+
+      <View style={styles.setList}>
+        {sets.map((set, index) => (
+          <View key={set.key} style={styles.setRow}>
+            <View style={[styles.setIndexBadge, { backgroundColor: theme.tintSoft }]}>
+              <ThemedText type="smallBold" style={{ fontSize: 11, color: theme.tint }}>
+                {index + 1}
+              </ThemedText>
+            </View>
+
+            <View
+              style={[
+                styles.setInputWrap,
+                { backgroundColor: inputBg, borderColor: sectionBorder },
+              ]}>
+              <TextInput
+                accessibilityLabel={`${index + 1}세트 무게`}
+                value={set.weight}
+                onChangeText={(weight) => edit(set.key, { weight })}
+                placeholder="맨몸"
+                placeholderTextColor={theme.textSecondary}
+                keyboardType="decimal-pad"
+                maxLength={6}
+                style={[styles.setInputText, { color: theme.text }]}
+              />
+              <ThemedText type="small" themeColor="textSecondary" style={styles.setUnit}>
+                kg
+              </ThemedText>
+            </View>
+
+            <ThemedText type="smallBold" themeColor="textSecondary" style={styles.setTimes}>
+              ×
+            </ThemedText>
+
+            <View
+              style={[
+                styles.setInputWrap,
+                { backgroundColor: inputBg, borderColor: sectionBorder },
+              ]}>
+              <TextInput
+                accessibilityLabel={`${index + 1}세트 횟수`}
+                value={set.reps}
+                onChangeText={(reps) => edit(set.key, { reps })}
+                placeholder="10"
+                placeholderTextColor={theme.textSecondary}
+                keyboardType="number-pad"
+                maxLength={4}
+                style={[styles.setInputText, { color: theme.text }]}
+              />
+              <ThemedText type="small" themeColor="textSecondary" style={styles.setUnit}>
+                회
+              </ThemedText>
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${index + 1}세트 지우기`}
+              hitSlop={8}
+              disabled={sets.length === 1}
+              onPress={() => onChange(sets.filter((item) => item.key !== set.key))}
+              style={({ pressed }) => [
+                styles.setRemoveBtn,
+                { opacity: sets.length === 1 ? 0.22 : pressed ? 0.6 : 1 },
+              ]}>
+              <X size={15} color={theme.textSecondary} strokeWidth={2} />
+            </Pressable>
+          </View>
+        ))}
       </View>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="세트 추가"
+        disabled={sets.length >= MAX_SETS}
+        onPress={add}
+        style={({ pressed }) => [
+          styles.addSetBtn,
+          {
+            backgroundColor: inputBg,
+            borderColor: sectionBorder,
+            opacity: sets.length >= MAX_SETS ? 0.4 : pressed ? 0.72 : 1,
+          },
+        ]}>
+        <Plus size={14} color={theme.tint} strokeWidth={2.3} />
+        <ThemedText type="smallBold" style={{ fontSize: 12, color: theme.tint }}>
+          세트 추가
+        </ThemedText>
+      </Pressable>
     </View>
   );
 }
 
-function SetInput({
-  label,
-  value,
-  placeholder,
-  decimal = false,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  placeholder: string;
-  decimal?: boolean;
-  onChange: (text: string) => void;
-}) {
-  const theme = useTheme();
-  const { resolvedScheme, isGlass } = useThemeMode();
-  const glass = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'input') : null;
-  return (
-    <TextInput
-      accessibilityLabel={label}
-      value={value}
-      onChangeText={onChange}
-      placeholder={placeholder}
-      placeholderTextColor={theme.textSecondary}
-      keyboardType={decimal ? 'decimal-pad' : 'number-pad'}
-      maxLength={6}
-      style={[
-        styles.setCell,
-        styles.setInput,
-        glass,
-        {
-          color: theme.text,
-          backgroundColor: glass?.backgroundColor ?? theme.backgroundElement,
-          borderColor: glass?.borderColor ?? theme.border,
-        },
-      ]}
-    />
-  );
-}
-
 const styles = StyleSheet.create({
-  field: {
-    gap: Spacing.two,
+  sectionCard: {
+    borderRadius: Radius.large,
+    borderWidth: 1,
+    padding: Spacing.three,
+    gap: Spacing.two + 2,
+  },
+  fieldLabel: {
+    fontSize: 12,
+  },
+  chipGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  activityChip: {
+    minHeight: 32,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   pair: {
     flexDirection: 'row',
@@ -440,31 +847,179 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
+  durationField: {
+    gap: 6,
+  },
+  durationBtn: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: Radius.medium,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  durationBtnText: {
+    flex: 1,
+    fontSize: 14,
+    fontVariant: ['tabular-nums'],
+  },
+  unitInputBox: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: Radius.medium,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  unitInput: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 14,
+    paddingVertical: 6,
+    fontVariant: ['tabular-nums'],
+  },
+  presetRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  presetChip: {
+    flex: 1,
+    minHeight: 30,
+    borderRadius: Radius.small + 2,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    width: '100%',
+  },
+  intensityRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  intensityBtn: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: Radius.medium,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 8,
+  },
+  intensityBars: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 2,
+  },
+  intensityBar: {
+    width: 3,
+    borderRadius: 2,
+  },
+  kcalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  kcalLeft: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  kcalIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: Radius.small + 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  kcalRight: {
+    alignItems: 'flex-end',
+    gap: 4,
+    flexShrink: 0,
+  },
+  kcalValue: {
+    fontSize: 15,
+    fontVariant: ['tabular-nums'],
+  },
+  kcalToggleChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+  },
+  setCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  setSummaryBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: Radius.full,
+  },
+  setList: {
+    gap: 8,
+  },
   setRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.two,
+    gap: 6,
   },
-  setNumber: {
-    width: 28,
-    textAlign: 'center',
+  setIndexBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: Radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  setCell: {
+  setInputWrap: {
     flex: 1,
     minWidth: 0,
-  },
-  setInput: {
     height: 40,
-    paddingHorizontal: Spacing.two + 2,
+    paddingHorizontal: 10,
     borderRadius: Radius.small + 2,
     borderWidth: 1,
-    fontSize: 16,
-  },
-  setRemove: {
-    width: 24,
-    alignItems: 'center',
-  },
-  addRow: {
     flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  setInputText: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 14,
+    fontVariant: ['tabular-nums'],
+    paddingVertical: 0,
+  },
+  setUnit: {
+    fontSize: 11,
+  },
+  setTimes: {
+    fontSize: 13,
+  },
+  setRemoveBtn: {
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addSetBtn: {
+    height: 36,
+    borderRadius: Radius.medium,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
   },
 });

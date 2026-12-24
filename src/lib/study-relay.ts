@@ -304,6 +304,15 @@ export async function moveOfflineRelayCoursesTo(userId: string): Promise<boolean
   return true;
 }
 
+/** 해당 계정의 기기 내 릴레이 코스 저장소 및 동기화 메타데이터를 삭제한다. */
+export async function clearRelayCoursesDeviceData(userId: string | null): Promise<void> {
+  if (!userId) return;
+  const key = storageKey(userId);
+  await withStoreLock(key, async () => {
+    await removeWithMeta(key);
+  });
+}
+
 /** 로그인한 계정의 코스를 오프라인 모드 저장소로 복사한다. */
 export async function copyRelayCoursesToOffline(userId: string): Promise<void> {
   await syncRelayCourses(userId);

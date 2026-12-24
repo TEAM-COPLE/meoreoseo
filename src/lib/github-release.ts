@@ -79,8 +79,16 @@ export async function fetchLatestGithubRelease(): Promise<GithubReleaseInfo | nu
   }
 }
 
+const ALLOWED_RELEASE_PREFIX = 'https://github.com/TEAM-COPLE/meoreoseo/releases/';
+
+function safeReleaseUrl(raw?: string | null): string {
+  if (typeof raw === 'string' && raw.startsWith(ALLOWED_RELEASE_PREFIX)) {
+    return raw;
+  }
+  return GITHUB_LATEST_RELEASE_URL;
+}
+
 /** 최신 GitHub 릴리즈 페이지를 기본 브라우저로 연다. */
 export async function openGithubReleasePage(release?: GithubReleaseInfo | null): Promise<void> {
-  const url = release?.htmlUrl || GITHUB_LATEST_RELEASE_URL;
-  await Linking.openURL(url);
+  await Linking.openURL(safeReleaseUrl(release?.htmlUrl));
 }

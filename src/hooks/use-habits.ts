@@ -75,6 +75,20 @@ export function useHabitLogs(enabled = true) {
         dates.add(log.log_date);
         byHabit.set(log.habit_id, dates);
       }
+      // 아직 서버에 반영 대기 중인 낙관적 토글이 백그라운드 refetch 에 덮이지 않도록 덧씌운다.
+      const prefix = `${userId}:`;
+      for (const [key, desiredDone] of optimisticHabitDoneMap.entries()) {
+        if (!key.startsWith(prefix)) continue;
+        const rest = key.slice(prefix.length);
+        const sep = rest.lastIndexOf(":");
+        if (sep <= 0) continue;
+        const habitId = rest.slice(0, sep);
+        const date = rest.slice(sep + 1);
+        const dates = byHabit.get(habitId) ?? new Set<string>();
+        if (desiredDone) dates.add(date);
+        else dates.delete(date);
+        byHabit.set(habitId, dates);
+      }
       return byHabit;
     },
   });
@@ -350,23 +364,6 @@ export function toggleHabitLogCoalesced(
       flushHabitEntry(key).catch(() => {});
     }, delayMs);
   });
-}
-
-/** 현재 대기 중이거나 캐시된 습관 실천 여부를 돌려준다(없으면 undefined). */
-export function getKnownHabitLogDone(
-  habitId: string,
-  date: string,
-): boolean | undefined {
-  const scope = currentScope();
-  if (!scope) return undefined;
-  const key = `${scope}:${habitId}:${date}`;
-  if (optimisticHabitDoneMap.has(key)) return optimisticHabitDoneMap.get(key);
-  if (confirmedHabitDoneMap.has(key)) return confirmedHabitDoneMap.get(key);
-  const cached = queryClient.getQueryData<Map<string, Set<string>>>([
-    ...LOGS_KEY,
-    scope,
-  ]);
-  return cached ? (cached.get(habitId)?.has(date) ?? false) : undefined;
 }
 
 /** 삭제·초기화 직전에 대기 중인 습관 실천 토글을 취소해 외래 키 오류와 유령 기록을 막는다. */

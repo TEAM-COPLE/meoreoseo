@@ -8,7 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card } from "@/components/ui/screen";
 import { Radius, Spacing } from "@/constants/theme";
+import { useClockFormat } from "@/hooks/use-clock-format";
 import { useAuth } from "@/lib/auth";
+import { formatMonthDayClock } from "@/lib/clock-format";
 import { errorMessage } from "@/lib/format";
 import {
     connectGoogleCalendar,
@@ -16,22 +18,12 @@ import {
     disconnectGoogleCalendar,
     fetchGoogleCalendars,
     fetchGoogleStatus,
+    finishGoogleCalendar,
     googleStatusKey,
     requestGoogleSync,
     selectGoogleCalendars,
     type GoogleCalendarStatus,
 } from "@/lib/google-calendar";
-
-/** '2026-11-18T05:00:00Z' → '11월 18일 오후 2:00' */
-function formatSynced(iso: string): string {
-  const date = new Date(iso);
-  return date.toLocaleString("ko-KR", {
-    month: "long",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
 
 /** 구글에서 돌아올 때 받은 결과(google=…). 화면이 다시 만들어져도 안내를 보여주려고 잠깐 기억한다. */
 let rememberedResult: string | null = null;
@@ -39,6 +31,7 @@ let rememberedResult: string | null = null;
 /** 계정 화면의 "구글 캘린더 연동" 카드 */
 export function GoogleCalendarCard() {
   const { session, isDevMode } = useAuth();
+  const { format: clockFormat } = useClockFormat();
   const userId = session?.user.id ?? null;
   const client = useQueryClient();
   const key = googleStatusKey(userId);
@@ -60,12 +53,15 @@ export function GoogleCalendarCard() {
     };
   }, []);
 
-  // 웹: 구글 로그인을 마치고 /account?google=connected 로 돌아왔을 때 안내를 띄운다.
+  // 웹: 구글 로그인을 마치고 /settings?google=finish&google_ticket=… 또는 ?google=… 로 돌아왔을 때 처리한다.
   // 화면이 처음 열릴 때의 값만 기억해 두고, 주소에서는 바로 지운다.
-  const { google } = useLocalSearchParams<{ google?: string }>();
+  const { google, google_ticket: googleTicket } = useLocalSearchParams<{
+    google?: string;
+    google_ticket?: string;
+  }>();
   // (로그인 상태를 확인하는 동안 화면이 한 번 다시 만들어질 수 있어 밖에도 적어 둔다.)
   const [arrival] = useState(() => {
-    const value = google ?? rememberedResult;
+    const value = google && google !== "finish" ? google : rememberedResult;
     rememberedResult = null;
     return value;
   });
@@ -76,9 +72,45 @@ export function GoogleCalendarCard() {
     arrival !== "connected" ? describeGoogleResult(arrival) : null,
   );
   useEffect(() => {
+    if (google === "finish" && googleTicket) {
+      let active = true;
+      router.setParams({ google: undefined, google_ticket: undefined });
+      void Promise.resolve()
+        .then(() => {
+          if (!active) return null;
+          setBusy("connect");
+          setError(null);
+          setMessage(null);
+          return finishGoogleCalendar(googleTicket);
+        })
+        .then((res) => {
+          if (!active || !res) return;
+          rememberedResult = res;
+          const text = describeGoogleResult(res);
+          if (res === "connected") {
+            setMessage(text);
+            if (connectedTimerRef.current)
+              clearTimeout(connectedTimerRef.current);
+            connectedTimerRef.current = setTimeout(() => {
+              connectedTimerRef.current = null;
+              client.invalidateQueries({ queryKey: ["events"] });
+              client.invalidateQueries({ queryKey: key });
+            }, 8000);
+          } else if (text) {
+            setError(text);
+          }
+          client.invalidateQueries({ queryKey: key });
+        })
+        .finally(() => {
+          if (active) setBusy(null);
+        });
+      return () => {
+        active = false;
+      };
+    }
     if (!describeGoogleResult(google)) return;
     rememberedResult = google ?? null;
-    router.setParams({ google: undefined });
+    router.setParams({ google: undefined, google_ticket: undefined });
     client.invalidateQueries({ queryKey: key });
     // 첫 동기화가 서버에서 도는 동안 잠시 뒤에 일정을 다시 불러온다.
     if (google === "connected") {
@@ -90,7 +122,7 @@ export function GoogleCalendarCard() {
       }, 8000);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [google]);
+  }, [google, googleTicket]);
 
   async function connect() {
     setBusy("connect");
@@ -190,7 +222,7 @@ export function GoogleCalendarCard() {
             {needsReauth
               ? "구글 연결이 끊어졌어요. 다시 연결해 주세요."
               : data?.lastSyncedAt
-                ? `마지막으로 맞춘 때: ${formatSynced(data.lastSyncedAt)}`
+                ? `마지막으로 맞춘 때: ${formatMonthDayClock(data.lastSyncedAt, clockFormat)}`
                 : "처음 맞추는 중이에요…"}
           </ThemedText>
           {!needsReauth && data?.lastError ? (

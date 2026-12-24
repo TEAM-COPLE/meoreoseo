@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useContext, useEffect, useState, type PropsWithChildren } from 'react';
 
+import { showConfirm } from '@/components/ui/confirm-modal';
 import { DEV_USER_ID } from './local-db';
 import {
   downloadCloudDataToOffline,
@@ -40,13 +41,12 @@ let activeSession: Session | null = null;
 let devModeActive = false;
 let authStateListener: ((next: AuthState) => void) | null = null;
 let pendingMigration: Promise<void> | null = null;
+const migrationPromptedForUser = new Set<string>();
 
 /** 현재 오프라인 모드(기기 내 데이터 전용)인지 알려준다. */
 export function isDevMode(): boolean {
   return devModeActive;
 }
-
-export const isOfflineMode = isDevMode;
 
 /** 현재 계정에 로그인되어 있거나 오프라인 모드여서 데이터를 쓸 수 있는지 알려준다. */
 export function hasActiveSession(): boolean {
@@ -63,18 +63,6 @@ export function requireUserId(): string {
   const userId = activeUserId();
   if (!userId) throw new Error('로그인이 필요합니다.');
   return userId;
-}
-
-/**
- * 현재 세션을 확인한다. 위젯 백그라운드 실행 등 초기 로드 직후에는
- * 저장된 세션을 한 번 더 읽어 로그인 상태를 확보한다.
- */
-export async function ensureActiveSession(): Promise<Session | null> {
-  if (activeSession) return activeSession;
-  if (devModeActive || !hasSupabaseConfig) return null;
-  const { data } = await supabase.auth.getSession();
-  activeSession = data.session;
-  return activeSession;
 }
 
 /** 로그인 없이 기기 내 데이터만 사용하는 오프라인 모드로 전환한다. */
@@ -145,14 +133,29 @@ async function runOfflineMigrationIfNeeded(userId: string): Promise<boolean> {
     await pendingMigration;
     return false;
   }
+  if (migrationPromptedForUser.has(userId)) return false;
+
   let migrated = false;
   const task = (async () => {
     try {
       if (!(await hasOfflineData())) return;
+      migrationPromptedForUser.add(userId);
+      const ok = await showConfirm({
+        title: '오프라인 데이터를 옮길까요?',
+        message:
+          '이 기기에 저장된 오프라인 데이터가 있습니다. 지금 로그인한 계정으로 합칠까요?\n취소하면 로컬에만 남겨둡니다.',
+        confirmLabel: '계정으로 옮기기',
+        cancelLabel: '나중에',
+        destructive: false,
+      });
+      if (!ok) return;
+      // 확인 창 대기 중 다른 계정으로 바뀌었거나 로그아웃했으면 중단한다.
+      if (activeSession?.user.id !== userId || devModeActive) return;
       const result = await migrateOfflineDataToCloud(userId);
       migrated = result.migrated;
       if (result.migrated) {
         await clearPersistedQueryCache(DEV_USER_ID).catch(() => {});
+        void queryClient.invalidateQueries();
       }
     } catch (e) {
       console.warn('[오프라인 동기화] 로컬 데이터를 DB 로 옮기지 못했습니다.', e);
@@ -180,51 +183,63 @@ export function AuthProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     let currentUserId: string | undefined;
     let alive = true;
+    let applySeq = 0;
+    let applyQueue: Promise<void> = Promise.resolve();
+
     authStateListener = (next) => {
+      applySeq += 1;
       currentUserId = next.userId ?? undefined;
       if (alive) setState(next);
     };
 
-    const applySession = async (session: Session | null) => {
+    const runApplySession = async (session: Session | null, seq: number) => {
+      if (!alive || seq !== applySeq) return;
       // 오프라인 모드가 켜져 있는 동안은 Supabase 미로그인 상태를 덮어쓰지 않는다.
       if (devModeActive && !session) {
-        if (!alive) return;
         setState({ session: null, isDevMode: true, userId: DEV_USER_ID, loading: false });
         return;
       }
       if (session && devModeActive) {
         await AsyncStorage.removeItem(DEV_MODE_KEY).catch(() => {});
+        if (!alive || seq !== applySeq) return;
         devModeActive = false;
       }
       activeSession = session;
       const nextUserId = session?.user.id;
-      let migrated = false;
-      if (nextUserId) {
-        migrated = await runOfflineMigrationIfNeeded(nextUserId);
-      }
-      // 사용자가 바뀌면(로그인·로그아웃 포함) 이전 데이터를 화면과 저장소에 남기지 않게 비운다.
-      if (currentUserId !== nextUserId || migrated) {
+      // 사용자가 바뀌면(로그인·로그아웃·계정 전환 포함) 이전 데이터를 화면과 저장소에 남기지 않게 비운다.
+      if (currentUserId !== nextUserId) {
         const prevUserId = currentUserId;
         stopQueryPersistence();
         queryClient.clear();
-        if (prevUserId && prevUserId !== DEV_USER_ID && !nextUserId) {
-          await clearPersistedQueryCache(prevUserId);
+        if (prevUserId && prevUserId !== DEV_USER_ID) {
+          await clearPersistedQueryCache(prevUserId).catch(() => {});
+          migrationPromptedForUser.delete(prevUserId);
         }
+        if (!alive || seq !== applySeq) return;
         currentUserId = nextUserId;
         if (nextUserId) {
           await startQueryPersistence(nextUserId);
-          if (migrated) {
-            void queryClient.invalidateQueries();
-          }
+          if (!alive || seq !== applySeq) return;
         }
       }
-      if (!alive) return;
       setState({
         session,
         isDevMode: false,
         userId: nextUserId ?? null,
         loading: false,
       });
+      // 로그인 완료 후 UI가 열린 상태에서 오프라인 데이터 이관 여부를 사용자에게 확인한다.
+      if (nextUserId) {
+        void runOfflineMigrationIfNeeded(nextUserId);
+      }
+    };
+
+    const applySession = (session: Session | null): Promise<void> => {
+      const seq = ++applySeq;
+      applyQueue = applyQueue
+        .catch(() => {})
+        .then(() => runApplySession(session, seq));
+      return applyQueue;
     };
 
     let unsubscribe: (() => void) | undefined;

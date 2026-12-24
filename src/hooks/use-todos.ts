@@ -365,18 +365,6 @@ export function toggleTodoCoalesced(
   });
 }
 
-/** 현재 대기 중이거나 진행 중인 할 일의 낙관적 상태를 돌려준다(없으면 undefined). */
-export function getKnownTodo(todoId: string): Todo | undefined {
-  const scope = currentScope();
-  if (!scope) return undefined;
-  const key = `${scope}:${todoId}`;
-  return (
-    optimisticTodoMap.get(key) ??
-    confirmedTodoMap.get(key) ??
-    queryClient.getQueryData<Todo[]>([...KEY, scope])?.find((item) => item.id === todoId)
-  );
-}
-
 /** 삭제·초기화 직전에 대기 중인 할 일 토글을 취소해 지운 반복 할 일이 되살아나는 문제를 막는다. */
 export function cancelPendingTodoToggles(todoIds?: readonly string[]): void {
   const idSet = todoIds ? new Set(todoIds) : null;

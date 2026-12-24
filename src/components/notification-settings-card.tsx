@@ -24,11 +24,13 @@ import { Segmented } from '@/components/ui/segmented';
 import { ModalHeader, ThemedModal } from '@/components/ui/themed-modal';
 import { TimeDialPicker } from '@/components/ui/time-dial-picker';
 import { Radius, Spacing } from '@/constants/theme';
+import { useClockFormat } from '@/hooks/use-clock-format';
 import {
   useNotificationSettings,
   useSaveNotificationSettings,
 } from '@/hooks/use-notification-settings';
 import { useColorScheme, useTheme, useThemeMode } from '@/hooks/use-theme';
+import { formatClockTime } from '@/lib/clock-format';
 import { notificationsSupported, requestNotificationPermission } from '@/lib/notifications';
 import { type NotificationSettings } from '@/lib/reminders';
 
@@ -64,18 +66,13 @@ function lectureLeadLabel(minutes: number): string {
   return `강의 ${minutes}분 전`;
 }
 
-/** (7, 30) → '오전 7:30', (21, 0) → '오후 9:00' */
-function timeLabel(hour: number, minute: number): string {
-  const period = hour < 12 ? '오전' : '오후';
-  const h12 = hour === 0 ? 12 : hour > 12 ? hour - 12 : hour;
-  const mm = String(minute).padStart(2, '0');
-  return `${period} ${h12}:${mm}`;
-}
-
 /** 설정 화면에 놓이는 알림 설정 상자. 실제 예약은 notification-sync.tsx 가 한다. */
 export function NotificationSettingsCard() {
   const theme = useTheme();
   const { resolvedScheme, isGlass } = useThemeMode();
+  const { format: clockFormat } = useClockFormat();
+  const formatTimeLabel = (hour: number, minute: number) =>
+    formatClockTime(hour, minute, clockFormat);
   const insetSurface = isGlass
     ? getGlassSurfaceStyle(resolvedScheme, 'input')
     : { backgroundColor: theme.backgroundSelected, borderColor: theme.border };
@@ -207,7 +204,7 @@ export function NotificationSettingsCard() {
               description="날씨·할 일·일정을 매일 한 번에 요약"
               value={settings.briefing}
               onChange={(briefing) => update({ briefing })}
-              timeText={`매일 ${timeLabel(settings.briefingHour, settings.briefingMinute)}`}
+              timeText={`매일 ${formatTimeLabel(settings.briefingHour, settings.briefingMinute)}`}
               onEditTime={() => setEditing('briefing')}
               isFirst
             />
@@ -217,7 +214,7 @@ export function NotificationSettingsCard() {
               description="오늘의 이슈 뉴스 알림, 누르면 최신 뉴스 보기"
               value={settings.news}
               onChange={(news) => update({ news })}
-              timeText={`매일 ${timeLabel(settings.newsHour, settings.newsMinute)}`}
+              timeText={`매일 ${formatTimeLabel(settings.newsHour, settings.newsMinute)}`}
               onEditTime={() => setEditing('news')}
             />
             <Row
@@ -236,7 +233,7 @@ export function NotificationSettingsCard() {
               description="마감일 당일 지정 시각에 알림"
               value={settings.todos}
               onChange={(todos) => update({ todos })}
-              timeText={`마감일 ${timeLabel(settings.todoHour, settings.todoMinute)}`}
+              timeText={`마감일 ${formatTimeLabel(settings.todoHour, settings.todoMinute)}`}
               onEditTime={() => setEditing('todos')}
             />
             <Row
@@ -245,7 +242,7 @@ export function NotificationSettingsCard() {
               description="시간 지정 일정 및 하루 종일 일정 알림"
               value={settings.events}
               onChange={(events) => update({ events })}
-              timeText={`${settings.eventLeadMinutes === 0 ? '정각' : `${settings.eventLeadMinutes}분 전`} · 종일 ${timeLabel(settings.allDayEventHour, settings.allDayEventMinute)}`}
+              timeText={`${settings.eventLeadMinutes === 0 ? '정각' : `${settings.eventLeadMinutes}분 전`} · 종일 ${formatTimeLabel(settings.allDayEventHour, settings.allDayEventMinute)}`}
               onEditTime={() => setEditing('events')}
             />
             <Row
@@ -254,7 +251,7 @@ export function NotificationSettingsCard() {
               description="그날 아직 체크하지 않은 습관 리마인드"
               value={settings.habits}
               onChange={(habits) => update({ habits })}
-              timeText={`매일 ${timeLabel(settings.habitHour, settings.habitMinute)}`}
+              timeText={`매일 ${formatTimeLabel(settings.habitHour, settings.habitMinute)}`}
               onEditTime={() => setEditing('habits')}
               isLast
             />
@@ -273,7 +270,7 @@ export function NotificationSettingsCard() {
               description="오늘 있는 강의를 매일 한 번에 알림"
               value={settings.timetableDaily}
               onChange={(timetableDaily) => update({ timetableDaily })}
-              timeText={`매일 ${timeLabel(settings.timetableDailyHour, settings.timetableDailyMinute)}`}
+              timeText={`매일 ${formatTimeLabel(settings.timetableDailyHour, settings.timetableDailyMinute)}`}
               onEditTime={() => setEditing('timetableDaily')}
               isFirst
             />
@@ -510,6 +507,7 @@ function NotificationTimeModal({
 
   const [hour, setHour] = useState(initialHour);
   const [minute, setMinute] = useState(initialMinute);
+  const { format: clockFormat } = useClockFormat();
   const [leadMinutes, setLeadMinutes] = useState(settings.eventLeadMinutes);
   const [lectureLeadMinutes, setLectureLeadMinutes] = useState(settings.timetableBeforeMinutes);
 
@@ -562,7 +560,7 @@ function NotificationTimeModal({
               {target === 'events' ? '하루 종일 일정 알림 시각' : '알림 시각'}
             </ThemedText>
             <ThemedText type="smallBold" themeColor="tint">
-              {timeLabel(hour, minute)}
+              {formatClockTime(hour, minute, clockFormat)}
             </ThemedText>
           </View>
           <TimeDialPicker

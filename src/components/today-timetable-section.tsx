@@ -8,13 +8,14 @@ import { ThemedText } from '@/components/themed-text';
 import { SectionSkeleton } from '@/components/ui/loading-animation';
 import { PanelTransition } from '@/components/ui/panel-transition';
 import { Radius, Spacing } from '@/constants/theme';
+import { useClockFormat } from '@/hooks/use-clock-format';
 import { useStudySubjects } from '@/hooks/use-study';
 import { useColorScheme, useTheme } from '@/hooks/use-theme';
 import { useTimetable } from '@/hooks/use-timetable';
+import { formatMinutesRange, formatTimetableAxisHour } from '@/lib/clock-format';
 import { ensureVisibleColor } from '@/lib/tags';
 import {
   DAY_LABELS,
-  formatMinutes,
   type TimetableCourse,
   type TimetableSlot,
 } from '@/lib/timetable';
@@ -44,6 +45,7 @@ const MINI_HOUR_HEIGHT = 26;
 export function TodayTimetableBody() {
   const theme = useTheme();
   const scheme = useColorScheme();
+  const { format: clockFormat } = useClockFormat();
   const timetable = useTimetable();
   const subjects = useStudySubjects();
   const nowMs = useNow(true, 30_000);
@@ -266,7 +268,7 @@ export function TodayTimetableBody() {
                     </View>
                     <View style={styles.classMetaRow}>
                       <ThemedText type="small" themeColor="textSecondary" style={styles.timeText}>
-                        {formatMinutes(slot.startMin)}–{formatMinutes(slot.endMin)}
+                        {formatMinutesRange(slot.startMin, slot.endMin, clockFormat)}
                       </ThemedText>
                       {course.room ? (
                         <View style={styles.inlineMeta}>
@@ -377,7 +379,7 @@ export function TodayTimetableBody() {
                     themeColor="textSecondary"
                     style={{ fontSize: 9, lineHeight: 11 }}
                   >
-                    {h}
+                    {formatTimetableAxisHour(h, clockFormat)}
                   </ThemedText>
                 </View>
               ))}

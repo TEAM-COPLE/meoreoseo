@@ -1,8 +1,14 @@
+import {
+  formatMinutesClock,
+  formatMinutesRange,
+  formatTimeString,
+  type ClockFormat,
+} from './clock-format';
 import type { Tables } from './database.types';
-import { addDays, formatDate, formatTime, parseISODate, toISODate } from './dates';
+import { addDays, formatDate, parseISODate, toISODate } from './dates';
 import { todoStartOf } from './repeat';
 import { routineHourMinute, routinesForDate, routineTimeLabel, type Routine } from './routines';
-import { formatMinutes, type TimetableCourse } from './timetable';
+import type { TimetableCourse } from './timetable';
 import type { DayForecast } from './weather';
 import { describeWeather, formatTemperature } from './weather-format';
 
@@ -160,6 +166,7 @@ function briefingFor(
   minute: number,
   title = '좋은 아침이에요',
   extraLine?: string,
+  clockFormat?: ClockFormat,
 ): Reminder {
   const lines: string[] = [];
 
@@ -182,7 +189,7 @@ function briefingFor(
     .sort((a, b) => (a.start_time ?? '').localeCompare(b.start_time ?? ''));
   if (events.length > 0) {
     const first = events[0];
-    const when = first.start_time ? `${formatTime(first.start_time)} ` : '';
+    const when = first.start_time ? `${formatTimeString(first.start_time, clockFormat)} ` : '';
     const more = events.length > 1 ? ` 외 ${events.length - 1}개` : '';
     lines.push(`📅 ${when}${first.title}${more}`);
   }
@@ -212,6 +219,7 @@ export function buildReminders(
   settings: NotificationSettings,
   data: ReminderData,
   now: Date = new Date(),
+  clockFormat?: ClockFormat,
 ): Reminder[] {
   if (!settings.enabled) return [];
 
@@ -247,7 +255,7 @@ export function buildReminders(
         reminders.push({
           at: new Date(start.getTime() - leadMinutes * 60_000),
           title: event.title,
-          body: `${formatTime(event.start_time)}에 시작합니다.`,
+          body: `${formatTimeString(event.start_time, clockFormat)}에 시작합니다.`,
         });
       } else {
         reminders.push({
@@ -271,7 +279,9 @@ export function buildReminders(
     for (let offset = 0; offset < BRIEFING_DAYS_AHEAD; offset++) {
       const date = addDays(today, offset);
       if (hasRoutineBriefing(date)) continue;
-      reminders.push(briefingFor(date, data, briefingHour, briefingMinute));
+      reminders.push(
+        briefingFor(date, data, briefingHour, briefingMinute, undefined, undefined, clockFormat),
+      );
     }
   }
 
@@ -311,8 +321,15 @@ export function buildReminders(
       .sort((a, b) => a.at.getTime() - b.at.getTime())
       .slice(0, max);
 
-  const routineReminders = settings.routines ? buildRoutineReminders(data, today) : [];
-  const timetableReminders = buildTimetableReminders(settings, data.timetableCourses ?? [], today);
+  const routineReminders = settings.routines
+    ? buildRoutineReminders(data, today, clockFormat)
+    : [];
+  const timetableReminders = buildTimetableReminders(
+    settings,
+    data.timetableCourses ?? [],
+    today,
+    clockFormat,
+  );
   return [
     ...upcoming(reminders, MAX_REMINDERS),
     ...upcoming(routineReminders, MAX_ROUTINE_REMINDERS),
@@ -340,6 +357,7 @@ function buildTimetableReminders(
   settings: NotificationSettings,
   courses: readonly Pick<TimetableCourse, 'name' | 'room' | 'slots'>[],
   today: string,
+  clockFormat?: ClockFormat,
 ): Reminder[] {
   const dailyOn = settings.timetableDaily ?? true;
   const beforeOn = settings.timetableBefore ?? true;
@@ -371,7 +389,7 @@ function buildTimetableReminders(
     if (dailyOn) {
       const lines = dayLectures.map(({ course, slot }) => {
         const roomPart = course.room ? ` (${course.room})` : '';
-        return `${formatMinutes(slot.startMin)} ${course.name}${roomPart}`;
+        return `${formatMinutesClock(slot.startMin, clockFormat)} ${course.name}${roomPart}`;
       });
       reminders.push({
         at: at(date, dailyHour, dailyMinute),
@@ -390,7 +408,7 @@ function buildTimetableReminders(
         reminders.push({
           at: fireAt,
           title: `🎓 ${course.name} (${leadText})`,
-          body: `${formatMinutes(slot.startMin)}~${formatMinutes(slot.endMin)}${roomPart} 강의가 곧 시작해요.`,
+          body: `${formatMinutesRange(slot.startMin, slot.endMin, clockFormat, '~')}${roomPart} 강의가 곧 시작해요.`,
         });
       }
     }
@@ -400,7 +418,11 @@ function buildTimetableReminders(
 }
 
 /** 하루 루틴 알림. 오늘부터 며칠 치, 루틴마다 정한 요일·시각에 하나씩 만든다. */
-function buildRoutineReminders(data: ReminderData, today: string): Reminder[] {
+function buildRoutineReminders(
+  data: ReminderData,
+  today: string,
+  clockFormat?: ClockFormat,
+): Reminder[] {
   const all = data.routines ?? [];
   const reminders: Reminder[] = [];
 
@@ -415,18 +437,22 @@ function buildRoutineReminders(data: ReminderData, today: string): Reminder[] {
 
       const { hour, minute } = routineHourMinute(routine);
       const next = dayList[index + 1];
-      const nextLine = next ? `다음 루틴: ${routineTimeLabel(next)} ${next.title}` : undefined;
+      const nextLine = next
+        ? `다음 루틴: ${routineTimeLabel(next, clockFormat)} ${next.title}`
+        : undefined;
 
       if (routine.kind === 'briefing') {
         // 날씨 예보가 며칠 치뿐이라, 브리핑은 아침 브리핑과 같은 날수만큼만 미리 만든다.
         if (offset >= BRIEFING_DAYS_AHEAD) return;
-        reminders.push(briefingFor(date, data, hour, minute, `☀️ ${routine.title}`, nextLine));
+        reminders.push(
+          briefingFor(date, data, hour, minute, `☀️ ${routine.title}`, nextLine, clockFormat),
+        );
         return;
       }
 
       reminders.push({
         at: at(date, hour, minute),
-        title: `⏰ ${routineTimeLabel(routine)} ${routine.title}`,
+        title: `⏰ ${routineTimeLabel(routine, clockFormat)} ${routine.title}`,
         body: ['지금 시작할 시간이에요.', nextLine].filter(Boolean).join('\n'),
       });
     });

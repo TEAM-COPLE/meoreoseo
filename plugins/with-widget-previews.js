@@ -481,6 +481,45 @@ const PREVIEW_LAYOUTS = {
   </LinearLayout>
 </LinearLayout>
 `,
+  WorkoutsWidget: `<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:orientation="vertical"
+  android:background="@drawable/widget_preview_bg"
+  android:padding="12dp">
+
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+    <ImageView android:layout_width="8dp" android:layout_height="8dp" android:background="@drawable/widget_preview_dot_success" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="운동" android:textColor="@color/widget_text" android:textSize="14sp" android:textStyle="bold" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:background="@drawable/widget_preview_tint_pill" android:paddingHorizontal="7dp" android:paddingVertical="2dp" android:text="50분 · 360 kcal" android:textColor="@color/widget_success" android:textSize="11sp" android:textStyle="bold" />
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/widget_preview_action_btn" android:paddingHorizontal="8dp" android:paddingVertical="4dp" android:text="+ 기록" android:textColor="@color/widget_tint" android:textSize="11sp" android:textStyle="bold" />
+  </LinearLayout>
+
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:background="@drawable/widget_preview_surface" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="10dp" android:paddingVertical="7dp">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/widget_preview_tint_pill" android:paddingHorizontal="6dp" android:paddingVertical="2dp" android:text="근력" android:textColor="@color/widget_tint" android:textSize="10sp" android:textStyle="bold" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:orientation="vertical">
+      <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:maxLines="1" android:text="벤치프레스" android:textColor="@color/widget_text" android:textSize="12sp" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="140 kcal" android:textColor="@color/widget_success" android:textSize="11sp" android:textStyle="bold" />
+      </LinearLayout>
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:text="4세트 · 총 2,400kg · 보통" android:textColor="@color/widget_text_secondary" android:textSize="10sp" />
+    </LinearLayout>
+  </LinearLayout>
+
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:background="@drawable/widget_preview_surface" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="10dp" android:paddingVertical="7dp">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/widget_preview_tint_pill" android:paddingHorizontal="6dp" android:paddingVertical="2dp" android:text="유산소" android:textColor="@color/widget_tint" android:textSize="10sp" android:textStyle="bold" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:orientation="vertical">
+      <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:maxLines="1" android:text="러닝" android:textColor="@color/widget_text" android:textSize="12sp" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="220 kcal" android:textColor="@color/widget_success" android:textSize="11sp" android:textStyle="bold" />
+      </LinearLayout>
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:text="30분 · 5km · 보통" android:textColor="@color/widget_text_secondary" android:textSize="10sp" />
+    </LinearLayout>
+  </LinearLayout>
+</LinearLayout>
+`,
 };
 
 function createBaseWidgetProviderKt(androidPackage, scheme) {
@@ -573,6 +612,7 @@ open class MeoreoseoWidgetProvider(
       "/habits",
       "/study",
       "/routines",
+      "/workouts",
       "/settings",
       "/widget-settings"
     )
@@ -644,6 +684,7 @@ module.exports = function withWidgetPreviews(config) {
       // 공통 베이스 Provider(MeoreoseoWidgetProvider)를 생성하고 모든 *WidgetProvider.kt에 적용한다.
       const androidPackage =
         (modConfig.android && modConfig.android.package) || 'com.meoreoseo.app';
+      const appName = (modConfig.name || '멀어서').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
       const schemeRaw = modConfig.scheme;
       const scheme = Array.isArray(schemeRaw)
         ? schemeRaw[0] || 'meoreoseo'
@@ -655,24 +696,129 @@ module.exports = function withWidgetPreviews(config) {
         'app/src/main/java',
         ...androidPackage.split('.'),
       );
+      const shouldSplitDebugVariant = !androidPackage.endsWith('.debug');
+
       if (fs.existsSync(packageDir)) {
         fs.writeFileSync(
           path.join(packageDir, 'MeoreoseoWidgetProvider.kt'),
           createBaseWidgetProviderKt(androidPackage, scheme),
         );
+
+        const releasePkgDir = path.join(
+          platformRoot,
+          'app/src/release/java',
+          ...androidPackage.split('.'),
+        );
+        const debugPkg = `${androidPackage}.debug`;
+        const debugPkgDir = path.join(
+          platformRoot,
+          'app/src/debug/java',
+          ...debugPkg.split('.'),
+        );
+        if (shouldSplitDebugVariant) {
+          fs.mkdirSync(releasePkgDir, { recursive: true });
+          fs.mkdirSync(debugPkgDir, { recursive: true });
+        }
+
         for (const entry of fs.readdirSync(packageDir)) {
           if (!entry.endsWith('WidgetProvider.kt') || entry === 'MeoreoseoWidgetProvider.kt') {
             continue;
           }
           const providerPath = path.join(packageDir, entry);
           const content = fs.readFileSync(providerPath, 'utf8');
-          if (content.includes('ExpoWidgetsAppWidgetProvider(')) {
-            const updated = content
-              .replace(/import expo\.modules\.widgets\.ExpoWidgetsAppWidgetProvider\r?\n\r?\n?/, '')
-              .replace(/ExpoWidgetsAppWidgetProvider\(/g, 'MeoreoseoWidgetProvider(');
+          const updated = content.includes('ExpoWidgetsAppWidgetProvider(')
+            ? content
+                .replace(/import expo\.modules\.widgets\.ExpoWidgetsAppWidgetProvider\r?\n\r?\n?/, '')
+                .replace(/ExpoWidgetsAppWidgetProvider\(/g, 'MeoreoseoWidgetProvider(')
+            : content;
+
+          if (shouldSplitDebugVariant) {
+            // Release sourceSet: 기존 패키지(com.meoreoseo.app)
+            fs.writeFileSync(path.join(releasePkgDir, entry), updated);
+            // Debug sourceSet: 독립 패키지(com.meoreoseo.app.debug)로 분리해
+            // expo prebuild --clean 없이 단일 android/ 폴더에서 Debug/Release 를 모두 빌드할 수 있게 한다.
+            const debugContent = updated.replace(
+              `package ${androidPackage}`,
+              `package ${debugPkg}\n\nimport ${androidPackage}.MeoreoseoWidgetProvider`,
+            );
+            fs.writeFileSync(path.join(debugPkgDir, entry), debugContent);
+            fs.unlinkSync(providerPath);
+          } else {
             fs.writeFileSync(providerPath, updated);
           }
         }
+      }
+
+      // Debug/Release sourceSet 매니페스트 및 Debug 앱 이름 오버라이드 구성
+      const mainManifestPath = path.join(platformRoot, 'app/src/main/AndroidManifest.xml');
+      if (shouldSplitDebugVariant && fs.existsSync(mainManifestPath)) {
+        const mainManifest = fs.readFileSync(mainManifestPath, 'utf8');
+        const receiverRegex = /[ \t]*<receiver\s+android:name="\.([A-Za-z0-9_]+WidgetProvider)"[\s\S]*?<\/receiver>\r?\n?/g;
+        const releaseReceivers = [];
+        const debugReceivers = [];
+        const strippedManifest = mainManifest.replace(receiverRegex, (block, className) => {
+          releaseReceivers.push(
+            block.replace(`android:name=".${className}"`, `android:name="${androidPackage}.${className}"`).trimEnd(),
+          );
+          debugReceivers.push(
+            block.replace(`android:name=".${className}"`, `android:name="${androidPackage}.debug.${className}"`).trimEnd(),
+          );
+          return '';
+        });
+
+        if (releaseReceivers.length > 0) {
+          fs.writeFileSync(mainManifestPath, strippedManifest);
+
+          const releaseDir = path.join(platformRoot, 'app/src/release');
+          const debugDir = path.join(platformRoot, 'app/src/debug');
+          const debugValuesDir = path.join(debugDir, 'res/values');
+          fs.mkdirSync(releaseDir, { recursive: true });
+          fs.mkdirSync(debugValuesDir, { recursive: true });
+
+          // Release 에서는 개발 전용 SYSTEM_ALERT_WINDOW 권한도 함께 제거한다.
+          const releaseManifest = `<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">\n  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" tools:node="remove"/>\n  <application>\n${releaseReceivers.join('\n')}\n  </application>\n</manifest>\n`;
+          const debugManifest = `<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n  <application>\n${debugReceivers.join('\n')}\n  </application>\n</manifest>\n`;
+          fs.writeFileSync(path.join(releaseDir, 'AndroidManifest.xml'), releaseManifest);
+          fs.writeFileSync(path.join(debugDir, 'AndroidManifest.xml'), debugManifest);
+
+          const debugStrings = `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n  <string name="app_name">${appName} (Debug)</string>\n</resources>\n`;
+          fs.writeFileSync(path.join(debugValuesDir, 'strings.xml'), debugStrings);
+        }
+      }
+
+      // android/app/build.gradle 최적화:
+      // 1) Debug 독립 applicationIdSuffix ".debug" (prebuild --clean 없이 Debug/Release 공존)
+      // 2) 미사용 Hermes 소스맵 합성 생략(hermesFlags = ["-O"])으로 Release 빌드 단축
+      const appBuildGradlePath = path.join(platformRoot, 'app/build.gradle');
+      if (fs.existsSync(appBuildGradlePath)) {
+        let gradle = fs.readFileSync(appBuildGradlePath, 'utf8');
+        if (!gradle.includes('hermesFlags = ["-O"]')) {
+          gradle = gradle.replace(
+            /(\s*autolinkLibrariesWithApp\(\))/,
+            '\n    hermesFlags = ["-O"]$1',
+          );
+        }
+        if (shouldSplitDebugVariant && !gradle.includes('applicationIdSuffix ".debug"')) {
+          gradle = gradle.replace(
+            /(buildTypes\s*\{\s*\r?\n\s*debug\s*\{\s*\r?\n)/,
+            '$1            applicationIdSuffix ".debug"\n',
+          );
+        }
+        fs.writeFileSync(appBuildGradlePath, gradle);
+      }
+
+      // android/gradle.properties 최적화: JVM 힙 통일(이중 데몬 방지) + 빌드 캐시 활성화
+      const gradlePropsPath = path.join(platformRoot, 'gradle.properties');
+      if (fs.existsSync(gradlePropsPath)) {
+        let props = fs.readFileSync(gradlePropsPath, 'utf8');
+        props = props.replace(
+          /^org\.gradle\.jvmargs=.*$/m,
+          'org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m',
+        );
+        if (!/^org\.gradle\.caching=/m.test(props)) {
+          props = `${props.trimEnd()}\n\n# Enable Gradle build cache across local and CI builds\norg.gradle.caching=true\n`;
+        }
+        fs.writeFileSync(gradlePropsPath, props);
       }
 
       return modConfig;

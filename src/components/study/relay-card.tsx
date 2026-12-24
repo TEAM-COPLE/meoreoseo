@@ -189,9 +189,11 @@ export function StudyRelayCard({ subjects }: { subjects: readonly StudySubject[]
       resumeStudy().catch(() => {});
       return;
     }
-    const subj = step.subjectId
-      ? { id: step.subjectId, name: step.label, color: step.subjectColor ?? '#4C6EF5' }
-      : { id: step.id, name: step.label, color: step.subjectColor ?? '#4C6EF5' };
+    const subj = {
+      id: step.subjectId ?? null,
+      name: step.label,
+      color: step.subjectColor ?? '#4C6EF5',
+    };
     startStudy(uid, subj, 'relay').catch(() => {});
   }
 

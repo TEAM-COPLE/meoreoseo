@@ -1,14 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 
+import { useTodayISO } from "@/hooks/use-today";
 import { isDevMode, requireUserId, useAuth } from "@/lib/auth";
+import { formatTimeString, type ClockFormat } from "@/lib/clock-format";
 import type { Tables } from "@/lib/database.types";
-import {
-  addDays,
-  formatTime,
-  monthRange,
-  todayISO,
-  type YearMonth,
-} from "@/lib/dates";
+import { addDays, monthRange, type YearMonth } from "@/lib/dates";
 import { requestGoogleSync } from "@/lib/google-calendar";
 import {
   localDeleteEvent,
@@ -54,13 +50,16 @@ export type EventInput = {
 const KEY = ["events"];
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** 일정의 시간을 보여줄 글자로 바꾼다. 예: '하루 종일', '14:30', '14:30 – 16:00' */
+/** 일정의 시간을 보여줄 글자로 바꾼다. 예: '하루 종일', '오후 2:30', '14:30 – 16:00' */
 export function timeLabel(
   event: Pick<EventRow, "start_time" | "end_time">,
+  clockFormat?: ClockFormat,
 ): string {
   if (!event.start_time) return "하루 종일";
-  const start = formatTime(event.start_time);
-  return event.end_time ? `${start} – ${formatTime(event.end_time)}` : start;
+  const start = formatTimeString(event.start_time, clockFormat);
+  return event.end_time
+    ? `${start} – ${formatTimeString(event.end_time, clockFormat)}`
+    : start;
 }
 
 /** 저장된 일정 줄들을 start ~ end 기간의 날짜별 일정으로 펼친다. 날짜순, 같은 날이면 시작 시간순. */
@@ -152,7 +151,7 @@ export function useEvents(month: YearMonth) {
 /** 오늘부터 `days` 일 뒤까지의 일정. 알림을 예약할 때 쓴다. */
 export function useUpcomingEvents(days: number, enabled = true) {
   const { userId } = useAuth();
-  const start = todayISO();
+  const start = useTodayISO();
   const end = addDays(start, days);
 
   return useQuery({
@@ -185,7 +184,11 @@ export function useSaveEvent() {
       return;
     }
     const { error } = id
-      ? await supabase.from("events").update(row).eq("id", id).eq("user_id", uid)
+      ? await supabase
+          .from("events")
+          .update(row)
+          .eq("id", id)
+          .eq("user_id", uid)
       : await supabase.from("events").insert(row);
     check(error);
     afterChange();

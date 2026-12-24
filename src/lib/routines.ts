@@ -1,5 +1,6 @@
+import { formatTimeString, type ClockFormat } from './clock-format';
 import type { Tables } from './database.types';
-import { formatTime, parseISODate, WEEKDAY_LABELS } from './dates';
+import { parseISODate, WEEKDAY_LABELS } from './dates';
 
 /**
  * 하루 루틴 도우미.
@@ -34,9 +35,12 @@ export function toTimeOfDay(hour: number, minute: number): string {
   return `${pad(hour)}:${pad(minute)}:00`;
 }
 
-/** 루틴 시각을 보기 좋게. 예: '06:10:00' → '06:10' */
-export function routineTimeLabel(routine: Pick<Routine, 'time_of_day'>): string {
-  return formatTime(routine.time_of_day);
+/** 루틴 시각을 보기 좋게. 설정된 12/24시간제를 따른다. */
+export function routineTimeLabel(
+  routine: Pick<Routine, 'time_of_day'>,
+  clockFormat?: ClockFormat,
+): string {
+  return formatTimeString(routine.time_of_day, clockFormat);
 }
 
 /** 시각 순서로 정렬한다(같은 시각이면 먼저 만든 것이 앞). */

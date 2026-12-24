@@ -39,6 +39,7 @@ function sortNotes(items: NoteRow[]): NoteRow[] {
 function upsertNotesCache(saved: NoteRow): boolean {
   const scope = activeUserId();
   if (!scope) return false;
+  queryClient.setQueryData<NoteRow | null>(['note', scope, saved.id], saved);
   const key = ['notes', scope];
   if (queryClient.getQueryData<NoteRow[]>(key) === undefined) return false;
   queryClient.setQueryData<NoteRow[]>(key, (old) => {
@@ -55,6 +56,7 @@ function upsertNotesCache(saved: NoteRow): boolean {
 function removeFromNotesCache(id: string): boolean {
   const scope = activeUserId();
   if (!scope) return false;
+  queryClient.removeQueries({ queryKey: ['note', scope, id], exact: true });
   const key = ['notes', scope];
   if (queryClient.getQueryData<NoteRow[]>(key) === undefined) return false;
   queryClient.setQueryData<NoteRow[]>(key, (old) =>
@@ -150,7 +152,12 @@ export function createNoteAutosaver(
       }
 
       onStatus('saving');
-      const saved = await save(draft);
+      let saved: NoteRow | null = null;
+      try {
+        saved = await save(draft);
+      } catch {
+        saved = null;
+      }
       if (!saved) {
         // 실패한 내용을 버리지 않고 남겨 두었다가 다음 저장 때 다시 보낸다.
         pending = pending ?? draft;
@@ -179,7 +186,8 @@ export function createNoteAutosaver(
     /** 고친 내용을 알려준다. 입력이 멈추면 저장된다. */
     schedule(draft: NoteDraft) {
       if (stopped) return;
-      if (noteId && draftSignature(draft) === lastSavedSig) {
+      // 저장 요청이 진행 중일 때는 DB 가 이전 내용으로 덮일 수 있으므로 되돌리기(Undo)도 반드시 재저장한다.
+      if (noteId && running === null && draftSignature(draft) === lastSavedSig) {
         pending = null;
         if (timer) {
           clearTimeout(timer);

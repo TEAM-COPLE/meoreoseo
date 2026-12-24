@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AppState,
   KeyboardAvoidingView,
+  Platform,
   Pressable,
   StyleSheet,
   TextInput,
@@ -142,8 +143,19 @@ function NoteEditor({
         saver.flush();
       }
     });
+    const onWebHide = () => {
+      saver.flush();
+    };
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.addEventListener('pagehide', onWebHide);
+      window.addEventListener('beforeunload', onWebHide);
+    }
     return () => {
       sub.remove();
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        window.removeEventListener('pagehide', onWebHide);
+        window.removeEventListener('beforeunload', onWebHide);
+      }
       saver.flush();
     };
   }, [saver]);

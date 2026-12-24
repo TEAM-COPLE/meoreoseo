@@ -34,6 +34,7 @@ import {
 import { TextField } from "@/components/ui/text-field";
 import { TimeRangeField } from "@/components/ui/time-range-field";
 import { Radius, Spacing } from "@/constants/theme";
+import { useClockFormat } from "@/hooks/use-clock-format";
 import {
     timeLabel,
     useDeleteEvent,
@@ -95,6 +96,7 @@ export default function CalendarScreen() {
   const isWideWeb = width >= 960;
   const theme = useTheme();
   const scheme = useColorScheme();
+  const { format: clockFormat } = useClockFormat();
   const tagMap = useTagMap();
   const tagColorOf = useTagColorOf();
 
@@ -343,7 +345,7 @@ export default function CalendarScreen() {
                     themeColor="text"
                     style={styles.time}
                   >
-                    {timeLabel(event)}
+                    {timeLabel(event, clockFormat)}
                   </ThemedText>
                   <View style={styles.eventBody}>
                     <ThemedText type="default">{event.title}</ThemedText>
@@ -458,6 +460,7 @@ export default function CalendarScreen() {
 
       {activeEditing ? (
         <EventForm
+          key={activeEditing === "new" ? "new" : activeEditing.id}
           event={activeEditing === "new" ? null : activeEditing}
           defaultDate={add ? todayISO() : selected}
           onClose={closeForm}
@@ -770,7 +773,8 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   time: {
-    width: 92,
+    width: 108,
+    fontVariant: ["tabular-nums"],
   },
   eventBody: {
     flex: 1,

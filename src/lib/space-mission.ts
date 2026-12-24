@@ -323,19 +323,6 @@ export function computeSpacecraftVelocityKmS(
   return Math.max(2.4, lateCruise - ((p - 0.88) / 0.12) * (lateCruise - 2.4));
 }
 
-export function currentMilestoneFor(
-  spec: InterplanetaryRouteSpec,
-  progress: number,
-): MissionMilestone {
-  let latest = spec.milestones[0];
-  for (const m of spec.milestones) {
-    if (progress + 0.0001 >= m.at) {
-      latest = m;
-    }
-  }
-  return latest;
-}
-
 export type RouteProgress = {
   accumulatedSeconds: number;
   sessionsCount: number;

@@ -41,9 +41,9 @@ export default function NotesScreen() {
     paramSubjectId || 'all',
   );
   const [lastParamSubjectId, setLastParamSubjectId] = useState<string | undefined>(paramSubjectId);
-  if (paramSubjectId && paramSubjectId !== lastParamSubjectId) {
+  if (paramSubjectId !== lastParamSubjectId) {
     setLastParamSubjectId(paramSubjectId);
-    setSubjectFilter(paramSubjectId);
+    if (paramSubjectId) setSubjectFilter(paramSubjectId);
   }
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [bulkError, setBulkError] = useState<string | null>(null);

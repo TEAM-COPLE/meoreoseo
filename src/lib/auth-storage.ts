@@ -61,14 +61,22 @@ export const authStorage = {
   },
 
   async setItem(key: string, value: string): Promise<void> {
-    await clearChunks(key);
+    const prevCountRaw = await SecureStore.getItemAsync(`${key}${CHUNK_COUNT_SUFFIX}`).catch(
+      () => null,
+    );
+    const prevCount = prevCountRaw ? Number.parseInt(prevCountRaw, 10) : 0;
+    const safePrevCount = Number.isFinite(prevCount) && prevCount > 0 && prevCount <= 64 ? prevCount : 0;
+
     if (value.length <= CHUNK_SIZE) {
+      // 새 값을 먼저 기록한 뒤 기존 청크를 지워, 중간 실패 시 세션이 영구 삭제되지 않게 한다.
       await SecureStore.setItemAsync(key, value);
+      if (safePrevCount > 0 || prevCountRaw !== null) {
+        await clearChunks(key);
+      }
       await AsyncStorage.removeItem(key).catch(() => {});
       return;
     }
 
-    await SecureStore.deleteItemAsync(key).catch(() => {});
     const count = Math.ceil(value.length / CHUNK_SIZE);
     await Promise.all(
       Array.from({ length: count }, (_, i) => {
@@ -77,6 +85,14 @@ export const authStorage = {
       }),
     );
     await SecureStore.setItemAsync(`${key}${CHUNK_COUNT_SUFFIX}`, String(count));
+    await SecureStore.deleteItemAsync(key).catch(() => {});
+    if (safePrevCount > count) {
+      await Promise.all(
+        Array.from({ length: safePrevCount - count }, (_, i) =>
+          SecureStore.deleteItemAsync(chunkKey(key, count + i)).catch(() => {}),
+        ),
+      );
+    }
     await AsyncStorage.removeItem(key).catch(() => {});
   },
 

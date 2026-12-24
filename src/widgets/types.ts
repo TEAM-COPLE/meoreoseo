@@ -136,6 +136,25 @@ export type StudyWidgetProps = WidgetThemeProps & {
   topSubjects: StudyWidgetSubject[];
 };
 
+export type WorkoutWidgetItem = {
+  id: string;
+  title: string;
+  categoryLabel: string;
+  summary: string;
+  metricLabel: string;
+};
+
+export type WorkoutsWidgetProps = WidgetThemeProps & {
+  colorScheme: WidgetColorScheme;
+  dateLabel: string;
+  todayCount: number;
+  todayDurationLabel: string;
+  todayCaloriesLabel: string;
+  weeklyDays: number;
+  weeklySummaryLabel: string;
+  items: WorkoutWidgetItem[];
+};
+
 export type RoutineWidgetItem = {
   id: string;
   title: string;
@@ -159,10 +178,15 @@ export type TimetableWidgetItem = {
   timeLabel: string;
   room: string;
   color: string;
+  /** 00:00 기준 시작·종료 분 (실시간 진행 중 강조용, 미리보기는 -1) */
+  startMin: number;
+  endMin: number;
+  isOngoing: boolean;
 };
 
 export type TimetableWidgetProps = WidgetThemeProps & {
   colorScheme: WidgetColorScheme;
+  todayDate: string;
   dayLabel: string;
   semesterName: string;
   totalCount: number;
@@ -179,6 +203,7 @@ export type WeeklyTimetableDay = {
 
 export type WeeklyTimetableWidgetProps = WidgetThemeProps & {
   colorScheme: WidgetColorScheme;
+  todayDate: string;
   semesterName: string;
   todayDay: number;
   totalCount: number;
@@ -286,6 +311,7 @@ export const INITIAL_ROUTINES_WIDGET_PROPS: RoutinesWidgetProps = {
 export const INITIAL_TIMETABLE_WIDGET_PROPS: TimetableWidgetProps = {
   ...DEFAULT_WIDGET_THEME_PROPS,
   colorScheme: 'dark',
+  todayDate: '',
   dayLabel: '화요일',
   semesterName: '2026년 2학기',
   totalCount: 3,
@@ -298,6 +324,9 @@ export const INITIAL_TIMETABLE_WIDGET_PROPS: TimetableWidgetProps = {
       timeLabel: '09:00 – 10:30',
       room: '조형관 302',
       color: '#4C6EF5',
+      startMin: -1,
+      endMin: -1,
+      isOngoing: false,
     },
     {
       id: 'preview-2',
@@ -307,6 +336,9 @@ export const INITIAL_TIMETABLE_WIDGET_PROPS: TimetableWidgetProps = {
       timeLabel: '13:00 – 14:30',
       room: '공학관 410',
       color: '#0CA678',
+      startMin: -1,
+      endMin: -1,
+      isOngoing: false,
     },
     {
       id: 'preview-3',
@@ -316,6 +348,9 @@ export const INITIAL_TIMETABLE_WIDGET_PROPS: TimetableWidgetProps = {
       timeLabel: '15:00 – 16:30',
       room: '창의관 205',
       color: '#F76707',
+      startMin: -1,
+      endMin: -1,
+      isOngoing: false,
     },
   ],
 };
@@ -323,6 +358,7 @@ export const INITIAL_TIMETABLE_WIDGET_PROPS: TimetableWidgetProps = {
 export const INITIAL_WEEKLY_TIMETABLE_WIDGET_PROPS: WeeklyTimetableWidgetProps = {
   ...DEFAULT_WIDGET_THEME_PROPS,
   colorScheme: 'dark',
+  todayDate: '',
   semesterName: '2026년 2학기',
   todayDay: 1,
   totalCount: 6,
@@ -340,6 +376,9 @@ export const INITIAL_WEEKLY_TIMETABLE_WIDGET_PROPS: WeeklyTimetableWidgetProps =
           timeLabel: '09:00 – 10:30',
           room: '조형관 302',
           color: '#4C6EF5',
+          startMin: -1,
+          endMin: -1,
+          isOngoing: false,
         },
         {
           id: 'wk-mon-2',
@@ -349,6 +388,9 @@ export const INITIAL_WEEKLY_TIMETABLE_WIDGET_PROPS: WeeklyTimetableWidgetProps =
           timeLabel: '13:00 – 14:30',
           room: '공학관 410',
           color: '#0CA678',
+          startMin: -1,
+          endMin: -1,
+          isOngoing: false,
         },
       ],
     },
@@ -365,6 +407,9 @@ export const INITIAL_WEEKLY_TIMETABLE_WIDGET_PROPS: WeeklyTimetableWidgetProps =
           timeLabel: '10:30 – 12:00',
           room: '창의관 205',
           color: '#F76707',
+          startMin: -1,
+          endMin: -1,
+          isOngoing: false,
         },
       ],
     },
@@ -381,6 +426,9 @@ export const INITIAL_WEEKLY_TIMETABLE_WIDGET_PROPS: WeeklyTimetableWidgetProps =
           timeLabel: '09:00 – 10:30',
           room: '조형관 302',
           color: '#4C6EF5',
+          startMin: -1,
+          endMin: -1,
+          isOngoing: false,
         },
       ],
     },
@@ -397,6 +445,9 @@ export const INITIAL_WEEKLY_TIMETABLE_WIDGET_PROPS: WeeklyTimetableWidgetProps =
           timeLabel: '14:00 – 15:30',
           room: '공학관 301',
           color: '#7048E8',
+          startMin: -1,
+          endMin: -1,
+          isOngoing: false,
         },
       ],
     },
@@ -413,6 +464,9 @@ export const INITIAL_WEEKLY_TIMETABLE_WIDGET_PROPS: WeeklyTimetableWidgetProps =
           timeLabel: '10:00 – 12:00',
           room: '창의관 102',
           color: '#37B24D',
+          startMin: -1,
+          endMin: -1,
+          isOngoing: false,
         },
       ],
     },
@@ -471,5 +525,32 @@ export const INITIAL_STUDY_WIDGET_PROPS: StudyWidgetProps = {
     { name: '영어 독해', durationLabel: '1시간 10분' },
     { name: '알고리즘', durationLabel: '45분' },
     { name: '한국사', durationLabel: '20분' },
+  ],
+};
+
+export const INITIAL_WORKOUTS_WIDGET_PROPS: WorkoutsWidgetProps = {
+  ...DEFAULT_WIDGET_THEME_PROPS,
+  colorScheme: 'dark',
+  dateLabel: '오늘',
+  todayCount: 2,
+  todayDurationLabel: '50분',
+  todayCaloriesLabel: '360 kcal',
+  weeklyDays: 3,
+  weeklySummaryLabel: '이번 주 3일 · 2시간 15분',
+  items: [
+    {
+      id: 'preview-1',
+      title: '벤치프레스',
+      categoryLabel: '근력',
+      summary: '4세트 · 총 2,400kg · 보통',
+      metricLabel: '140 kcal',
+    },
+    {
+      id: 'preview-2',
+      title: '러닝',
+      categoryLabel: '유산소',
+      summary: '30분 · 5km · 보통',
+      metricLabel: '220 kcal',
+    },
   ],
 };

@@ -470,6 +470,7 @@ export default function HabitsScreen() {
 
       {activeEditing ? (
         <HabitForm
+          key={activeEditing === "new" ? "new" : activeEditing.id}
           habit={activeEditing === "new" ? null : activeEditing}
           onClose={closeForm}
         />
