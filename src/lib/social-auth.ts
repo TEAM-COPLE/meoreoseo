@@ -30,8 +30,8 @@ const PROVIDER_NAMES: Record<SocialProvider, string> = {
 
 /** 로그인 후 돌아올 화면 이름. src/app/auth-callback.tsx 와 맞춰야 한다. */
 const CALLBACK_PATH = 'auth-callback';
-const OAUTH_WINDOW_MS = 10 * 60_000;
-const OAUTH_PENDING_KEY = 'meoreoseo.oauth-pending-until';
+const REDIRECT_FLOW_WINDOW_MS = 10 * 60_000;
+const REDIRECT_DEADLINE_STORAGE = 'meoreoseo.redirect-deadline-ms';
 
 /** 웹에서 로그인 창이 팝업으로 열렸을 때 마무리해 준다. 다른 경우에는 아무 일도 하지 않는다. */
 WebBrowser.maybeCompleteAuthSession();
@@ -85,32 +85,33 @@ function isAllowedCallbackUrl(url: string): boolean {
 }
 
 /** 사용자가 직접 로그인을 시작했음을 기록해 외부 링크를 통한 세션 주입(Login CSRF)을 막는다. */
-let oauthPendingUntil = 0;
+let pendingRedirectDeadline = 0;
 
-function markOAuthStarted(): void {
-  oauthPendingUntil = Date.now() + OAUTH_WINDOW_MS;
+function markSignInRedirectStarted(): void {
+  const deadlineMs = Date.now() + REDIRECT_FLOW_WINDOW_MS;
+  pendingRedirectDeadline = deadlineMs;
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
     try {
-      window.sessionStorage.setItem(OAUTH_PENDING_KEY, String(oauthPendingUntil));
+      window.sessionStorage.setItem(REDIRECT_DEADLINE_STORAGE, String(deadlineMs));
     } catch {
       // 무시
     }
   }
 }
 
-function consumeOAuthStarted(): boolean {
-  let until = oauthPendingUntil;
-  oauthPendingUntil = 0;
+function consumeSignInRedirectStarted(): boolean {
+  let deadlineMs = pendingRedirectDeadline;
+  pendingRedirectDeadline = 0;
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
     try {
-      const saved = Number(window.sessionStorage.getItem(OAUTH_PENDING_KEY) ?? '0');
-      window.sessionStorage.removeItem(OAUTH_PENDING_KEY);
-      if (Number.isFinite(saved) && saved > until) until = saved;
+      const saved = Number(window.sessionStorage.getItem(REDIRECT_DEADLINE_STORAGE) ?? '0');
+      window.sessionStorage.removeItem(REDIRECT_DEADLINE_STORAGE);
+      if (Number.isFinite(saved) && saved > deadlineMs) deadlineMs = saved;
     } catch {
       // 무시
     }
   }
-  return until > Date.now();
+  return deadlineMs > Date.now();
 }
 
 /**
@@ -248,7 +249,7 @@ export async function completeSignInFromUrl(url: string): Promise<string | null>
       // 구글: 우리 서버 함수(google-login)가 돌려준 구글 신분증 + 로컬 일회용 nonce 검증
       const googleIdToken = params.get('google_id_token');
       if (googleIdToken) {
-        consumeOAuthStarted();
+        consumeSignInRedirectStarted();
         const nonce = takeGoogleNonce();
         if (!nonce) return '로그인을 시작한 창에서 다시 시도해 주세요.';
         const { error } = await supabase.auth.signInWithIdToken({
@@ -262,7 +263,7 @@ export async function completeSignInFromUrl(url: string): Promise<string | null>
       // PKCE 코드 교환 (로컬 저장소의 code_verifier 와 일치해야만 성공)
       const code = params.get('code');
       if (code) {
-        consumeOAuthStarted();
+        consumeSignInRedirectStarted();
         const { error } = await supabase.auth.exchangeCodeForSession(code);
         return error ? describeError(error.message) : null;
       }
@@ -271,7 +272,7 @@ export async function completeSignInFromUrl(url: string): Promise<string | null>
       const accessToken = params.get('access_token');
       const refreshToken = params.get('refresh_token');
       if (!accessToken || !refreshToken) return null;
-      if (!consumeOAuthStarted()) {
+      if (!consumeSignInRedirectStarted()) {
         return '로그인을 시작한 창에서 다시 시도해 주세요.';
       }
 
@@ -312,7 +313,7 @@ export async function signInWith(provider: SocialProvider): Promise<string | nul
   }
 
   const redirectTo = callbackUrl();
-  markOAuthStarted();
+  markSignInRedirectStarted();
 
   if (provider === 'google') {
     const started = await startGoogleLogin(redirectTo);

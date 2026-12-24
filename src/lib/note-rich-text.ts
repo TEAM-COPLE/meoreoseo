@@ -55,15 +55,21 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
+const HTML_ENTITY_MAP: Record<string, string> = {
+  '&nbsp;': ' ',
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#39;': "'",
+  '&#x27;': "'",
+};
+
 function decodeHtmlEntities(text: string): string {
-  return text
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/&#x27;/gi, "'");
+  return text.replace(
+    /&(?:nbsp|amp|lt|gt|quot|#39|#x27);/gi,
+    (entity) => HTML_ENTITY_MAP[entity.toLowerCase()] ?? entity,
+  );
 }
 
 const ALLOWED_TAGS = new Set([
@@ -156,52 +162,291 @@ function sanitizeStyle(rawStyle: string): string {
   return safeParts.join(';');
 }
 
-/** 위험한 태그·이벤트 핸들러를 제거하고 허용된 서식 태그만 남긴다. */
-export function sanitizeNoteHtml(html: string): string {
-  // script / style / iframe 등 위험한 블록 통째로 제거
-  const withoutDangerous = html
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<(script|style|iframe|object|embed|svg|math)[^>]*>[\s\S]*?<\/\1>/gi, '');
+const DANGEROUS_BLOCK_TAGS = new Set([
+  'script',
+  'style',
+  'iframe',
+  'object',
+  'embed',
+  'svg',
+  'math',
+  'noscript',
+  'template',
+]);
 
-  return withoutDangerous.replace(/<(\/?)([a-zA-Z0-9]+)([^>]*)>/g, (_match, slash, rawTag, attrs) => {
-    const tag = String(rawTag).toLowerCase();
-    if (!ALLOWED_TAGS.has(tag)) return '';
-    if (slash === '/') {
-      return tag === 'br' ? '' : `</${tag}>`;
+const NESTABLE_DANGEROUS_TAGS = new Set(['svg', 'math', 'template']);
+const BLOCK_NEWLINE_TAGS = new Set(['div', 'p', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote']);
+
+type HtmlToken =
+  | { type: 'text'; value: string }
+  | { type: 'tag'; name: string; closing: boolean; attrs: Map<string, string> };
+
+function isAsciiLetter(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
+function isTagNameChar(code: number): boolean {
+  return isAsciiLetter(code) || (code >= 48 && code <= 57) || code === 45 || code === 58;
+}
+
+function isHtmlSpace(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13 || code === 12;
+}
+
+/** 위험한 블록 태그(script/style/iframe 등)의 닫는 태그 끝 인덱스를 찾는다. 못 찾으면 끝까지 건너뛴다. */
+function skipDangerousBlock(input: string, start: number, tagName: string): number {
+  const len = input.length;
+  const trackNesting = NESTABLE_DANGEROUS_TAGS.has(tagName);
+  let depth = 1;
+  let pos = start;
+
+  while (pos < len) {
+    const lt = input.indexOf('<', pos);
+    if (lt === -1) return len;
+
+    let cur = lt + 1;
+    let isClose = false;
+    if (cur < len && input[cur] === '/') {
+      isClose = true;
+      cur++;
     }
-    if (tag === 'br') return '<br>';
 
-    let safeAttr = '';
-    if (attrs) {
-      if (tag === 'a') {
-        const hrefMatch = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
-        const rawHref = hrefMatch?.[1] ?? hrefMatch?.[2] ?? '';
-        const safeHref = normalizeSafeUrl(decodeHtmlEntities(rawHref));
-        if (!safeHref) return '';
-        safeAttr += ` href="${escapeHtml(safeHref)}"`;
+    const nameStart = cur;
+    while (cur < len && isTagNameChar(input.charCodeAt(cur))) cur++;
+    const foundName = input.slice(nameStart, cur).toLowerCase();
+
+    if (foundName !== tagName) {
+      pos = lt + 1;
+      continue;
+    }
+
+    if (isClose) {
+      while (cur < len && isHtmlSpace(input.charCodeAt(cur))) cur++;
+      if (cur < len && input[cur] === '>') {
+        depth--;
+        if (depth <= 0) return cur + 1;
+        pos = cur + 1;
+        continue;
       }
-      if (tag === 'ul' && /\bdata-checklist\s*=\s*(?:"true"|'true')/i.test(attrs)) {
-        safeAttr += ' data-checklist="true"';
+    } else if (trackNesting && cur < len && (isHtmlSpace(input.charCodeAt(cur)) || input[cur] === '>' || input[cur] === '/')) {
+      const gt = input.indexOf('>', cur);
+      if (gt === -1) return len;
+      if (input[gt - 1] !== '/') depth++;
+      pos = gt + 1;
+      continue;
+    }
+
+    pos = lt + 1;
+  }
+
+  return len;
+}
+
+/** 정규식 치환 대신 문자 단위 상태 머신으로 HTML 을 안전하게 토큰화한다. */
+function tokenizeHtml(input: string): HtmlToken[] {
+  const tokens: HtmlToken[] = [];
+  const len = input.length;
+  let i = 0;
+
+  const pushText = (chunk: string) => {
+    if (chunk) tokens.push({ type: 'text', value: chunk });
+  };
+
+  while (i < len) {
+    const lt = input.indexOf('<', i);
+    if (lt === -1) {
+      pushText(input.slice(i));
+      break;
+    }
+    if (lt > i) {
+      pushText(input.slice(i, lt));
+      i = lt;
+    }
+
+    // HTML 주석 제거 (닫히지 않은 주석은 끝까지 버린다)
+    if (input.startsWith('<!--', i)) {
+      const end = input.indexOf('-->', i + 4);
+      if (end === -1) break;
+      i = end + 3;
+      continue;
+    }
+
+    // DOCTYPE / 처리 명령 등 제거
+    if (i + 1 < len && (input[i + 1] === '!' || input[i + 1] === '?')) {
+      const gt = input.indexOf('>', i + 2);
+      if (gt === -1) break;
+      i = gt + 1;
+      continue;
+    }
+
+    let pos = i + 1;
+    let closing = false;
+    if (pos < len && input[pos] === '/') {
+      closing = true;
+      pos++;
+    }
+
+    if (pos >= len || !isAsciiLetter(input.charCodeAt(pos))) {
+      pushText('<');
+      i++;
+      continue;
+    }
+
+    const nameStart = pos;
+    while (pos < len && isTagNameChar(input.charCodeAt(pos))) pos++;
+    const name = input.slice(nameStart, pos).toLowerCase();
+
+    if (pos < len && !isHtmlSpace(input.charCodeAt(pos)) && input[pos] !== '>' && input[pos] !== '/') {
+      pushText('<');
+      i++;
+      continue;
+    }
+
+    const attrs = new Map<string, string>();
+    let selfClosing = false;
+    let closed = false;
+
+    while (pos < len) {
+      while (pos < len && isHtmlSpace(input.charCodeAt(pos))) pos++;
+      if (pos >= len) break;
+
+      const ch = input[pos];
+      if (ch === '>') {
+        pos++;
+        closed = true;
+        break;
       }
-      if (tag === 'li') {
-        const checkedMatch = /\bdata-checked\s*=\s*(?:"(true|false)"|'(true|false)')/i.exec(attrs);
-        const checkedVal = (checkedMatch?.[1] ?? checkedMatch?.[2] ?? '').toLowerCase();
-        if (checkedVal === 'true' || checkedVal === 'false') {
-          safeAttr += ` data-checked="${checkedVal}"`;
+      if (ch === '/') {
+        if (pos + 1 < len && input[pos + 1] === '>') {
+          selfClosing = true;
+          pos += 2;
+          closed = true;
+          break;
+        }
+        pos++;
+        continue;
+      }
+      if (ch === '<') {
+        break;
+      }
+
+      const attrStart = pos;
+      while (
+        pos < len &&
+        !isHtmlSpace(input.charCodeAt(pos)) &&
+        input[pos] !== '=' &&
+        input[pos] !== '>' &&
+        input[pos] !== '/' &&
+        input[pos] !== '<'
+      ) {
+        pos++;
+      }
+
+      if (pos === attrStart) {
+        pos++;
+        continue;
+      }
+
+      const attrName = input.slice(attrStart, pos).toLowerCase();
+      while (pos < len && isHtmlSpace(input.charCodeAt(pos))) pos++;
+
+      let attrVal = '';
+      if (pos < len && input[pos] === '=') {
+        pos++;
+        while (pos < len && isHtmlSpace(input.charCodeAt(pos))) pos++;
+        if (pos < len && (input[pos] === '"' || input[pos] === "'")) {
+          const quote = input[pos++];
+          const quoteEnd = input.indexOf(quote, pos);
+          if (quoteEnd === -1) break;
+          attrVal = input.slice(pos, quoteEnd);
+          pos = quoteEnd + 1;
+        } else {
+          const valStart = pos;
+          while (pos < len && !isHtmlSpace(input.charCodeAt(pos)) && input[pos] !== '>' && input[pos] !== '<') {
+            pos++;
+          }
+          attrVal = input.slice(valStart, pos);
         }
       }
-      if (tag === 'div' && /\bdata-textbox\s*=\s*(?:"true"|'true')/i.test(attrs)) {
-        safeAttr += ' data-textbox="true"';
+
+      if (!attrs.has(attrName)) {
+        attrs.set(attrName, attrVal);
       }
-      const styleMatch = /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
-      const rawStyle = styleMatch?.[1] ?? styleMatch?.[2] ?? '';
-      const cleanedStyle = rawStyle ? sanitizeStyle(rawStyle) : '';
+    }
+
+    if (!closed) {
+      pushText('<');
+      i++;
+      continue;
+    }
+
+    i = pos;
+    if (!closing && !selfClosing && DANGEROUS_BLOCK_TAGS.has(name)) {
+      i = skipDangerousBlock(input, i, name);
+      continue;
+    }
+    if (DANGEROUS_BLOCK_TAGS.has(name)) {
+      continue;
+    }
+
+    tokens.push({ type: 'tag', name, closing, attrs });
+  }
+
+  return tokens;
+}
+
+/** 위험한 태그·이벤트 핸들러를 제거하고 허용된 서식 태그만 남긴다. */
+export function sanitizeNoteHtml(html: string): string {
+  const out: string[] = [];
+
+  for (const token of tokenizeHtml(html)) {
+    if (token.type === 'text') {
+      out.push(token.value.replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+      continue;
+    }
+
+    const { name: tag, closing, attrs } = token;
+    if (!ALLOWED_TAGS.has(tag)) continue;
+    if (closing) {
+      if (tag !== 'br') out.push(`</${tag}>`);
+      continue;
+    }
+    if (tag === 'br') {
+      out.push('<br>');
+      continue;
+    }
+
+    let safeAttr = '';
+    if (tag === 'a') {
+      const rawHref = attrs.get('href') ?? '';
+      const safeHref = normalizeSafeUrl(decodeHtmlEntities(rawHref));
+      if (!safeHref) continue;
+      safeAttr += ` href="${escapeHtml(safeHref)}"`;
+    }
+    if (tag === 'ul' && attrs.get('data-checklist')?.toLowerCase() === 'true') {
+      safeAttr += ' data-checklist="true"';
+    }
+    if (tag === 'li') {
+      const checkedVal = attrs.get('data-checked')?.toLowerCase();
+      if (checkedVal === 'true' || checkedVal === 'false') {
+        safeAttr += ` data-checked="${checkedVal}"`;
+      }
+    }
+    if (tag === 'div' && attrs.get('data-textbox')?.toLowerCase() === 'true') {
+      safeAttr += ' data-textbox="true"';
+    }
+    const rawStyle = attrs.get('style');
+    if (rawStyle) {
+      const cleanedStyle = sanitizeStyle(rawStyle);
       if (cleanedStyle) {
         safeAttr += ` style="${cleanedStyle}"`;
       }
     }
-    return `<${tag}${safeAttr}>`;
-  });
+
+    out.push(`<${tag}${safeAttr}>`);
+  }
+
+  return out.join('');
 }
 
 /** 저장된 메모 본문(평문 또는 리치 HTML)을 에디터 초기 HTML 로 바꾼다. */
@@ -230,15 +475,28 @@ export function notePlainText(body: string): string {
   if (!isRichNoteBody(body)) return body;
 
   const raw = body.slice(RICH_MARKER.length);
-  const withNewlines = raw
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(div|p|li|h[1-6]|blockquote)>/gi, '\n')
-    .replace(/<li[^>]*data-checked="true"[^>]*>/gi, '☑ ')
-    .replace(/<li[^>]*data-checked="false"[^>]*>/gi, '☐ ')
-    .replace(/<li[^>]*>/gi, '• ')
-    .replace(/<[^>]+>/g, '');
+  const parts: string[] = [];
 
-  return decodeHtmlEntities(withNewlines)
+  for (const token of tokenizeHtml(raw)) {
+    if (token.type === 'text') {
+      parts.push(token.value);
+      continue;
+    }
+
+    const { name, closing, attrs } = token;
+    if (!closing && name === 'br') {
+      parts.push('\n');
+    } else if (closing && BLOCK_NEWLINE_TAGS.has(name)) {
+      parts.push('\n');
+    } else if (!closing && name === 'li') {
+      const checked = attrs.get('data-checked')?.toLowerCase();
+      if (checked === 'true') parts.push('☑ ');
+      else if (checked === 'false') parts.push('☐ ');
+      else parts.push('• ');
+    }
+  }
+
+  return decodeHtmlEntities(parts.join(''))
     .replace(/\u200B/g, '')
     .replace(/\n{3,}/g, '\n\n')
     .replace(/\n$/, '');
