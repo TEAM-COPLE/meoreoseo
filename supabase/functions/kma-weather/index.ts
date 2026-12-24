@@ -558,12 +558,11 @@ Deno.serve(async (request) => {
   try {
     return json(await loadWeather(latitude, longitude, serviceKey));
   } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.name === 'AbortError'
-          ? '기상청 서버가 응답하지 않습니다'
-          : error.message
-        : String(error);
-    return json({ error: message }, 502);
+    const isTimeout = error instanceof Error && error.name === 'AbortError';
+    console.error('[kma-weather] failed to load weather:', isTimeout ? 'AbortError' : 'UpstreamError');
+    return json(
+      { error: isTimeout ? '기상청 서버가 응답하지 않습니다' : '기상청 날씨를 불러오지 못했습니다' },
+      502,
+    );
   }
 });
