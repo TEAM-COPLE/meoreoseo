@@ -414,14 +414,26 @@ export function formatMinutes(min: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+/** "09:30" 또는 콜론 없는 네 자리 "0930"을 분으로 바꾼다. 없는 시각이면 null. */
 export function parseTimeToMinutes(hhmm: string): number | null {
-  const m = hhmm.trim().match(/^(\d{1,2}):(\d{2})$/);
+  const text = hhmm.trim();
+  const m = text.match(/^(\d{1,2}):(\d{2})$/) ?? text.match(/^(\d{2})(\d{2})$/);
   if (!m) return null;
   const h = Number(m[1]);
   const min = Number(m[2]);
   if (h < 0 || h > 24 || min < 0 || min > 59) return null;
   const total = h * 60 + min;
   return total <= 24 * 60 ? total : null;
+}
+
+/**
+ * 시간 칸에 숫자 네 자리를 치면 콜론을 넣어 준다. (0930 → 09:30)
+ * 글자를 지우는 중에는 그대로 둔다. 안 그러면 콜론을 지울 때마다 다시 생긴다.
+ */
+export function formatTimeInput(next: string, prev: string): string {
+  const isTyping = next.length > prev.length;
+  if (!isTyping || !/^\d{4}$/.test(next) || parseTimeToMinutes(next) === null) return next;
+  return `${next.slice(0, 2)}:${next.slice(2)}`;
 }
 
 export function totalSemesterCredits(courses: readonly TimetableCourse[]): number {
