@@ -2,6 +2,7 @@ import { usePathname } from "expo-router";
 import {
     Calendar,
     CheckSquare,
+    Dumbbell,
     StickyNote,
     Sun,
     Timer,
@@ -42,6 +43,7 @@ import TodayScreen from "@/app/(tabs)/index";
 import NotesScreen from "@/app/(tabs)/notes";
 import StudyScreen from "@/app/(tabs)/study";
 import TodosScreen from "@/app/(tabs)/todos";
+import { WorkoutsView } from "@/app/workouts";
 import { SafeBoundary } from "@/components/safe-boundary";
 import { ThemedText } from "@/components/themed-text";
 import {
@@ -63,7 +65,7 @@ import { subscribeAppTabRequest } from "@/lib/tab-navigation";
 import { useTabPreferences } from "@/lib/tab-preferences";
 
 type TabDefinition = {
-  path: "/" | "/todos" | "/calendar" | "/study" | "/notes";
+  path: "/" | "/todos" | "/calendar" | "/study" | "/notes" | "/workouts";
   label: string;
   Icon: LucideIcon;
   Component: ComponentType;
@@ -100,14 +102,31 @@ const TABS: readonly TabDefinition[] = [
     Icon: StickyNote,
     Component: NotesScreen,
   },
+  {
+    path: "/workouts",
+    label: "운동",
+    Icon: Dumbbell,
+    Component: WorkoutsView,
+  },
 ];
+
+/**
+ * 지금 주소에 해당하는 탭 번호. 없으면 -1.
+ * /workouts 주소는 탭 위에 따로 열리는 화면이라 뺀다.
+ * 넣으면 그 화면을 닫았을 때 원래 보던 탭이 아니라 오늘 탭으로 돌아간다.
+ */
+function findRouteTab(tabs: readonly TabDefinition[], pathname: string) {
+  return tabs.findIndex(
+    (t) => t.path === pathname && t.path !== "/workouts",
+  );
+}
 
 const DOCK_HEIGHT = 62;
 const DOCK_PADDING = 6;
 
 /**
  * 휴대폰용 순환 가로 스와이프 페이저 + 플로팅 독 하단 탭 바.
- * 오늘 ↔ 할 일 ↔ 일정 ↔ 공부 ↔ 메모 ↔ 오늘 순서로 양쪽 화면의 실제 블럭이 함께 미끄러지며 전환된다.
+ * 오늘 ↔ 할 일 ↔ 일정 ↔ 공부 ↔ 메모 ↔ 운동 ↔ 오늘 순서로 양쪽 화면의 실제 블럭이 함께 미끄러지며 전환된다.
  */
 export default function AppTabs() {
   const pathname = usePathname();
@@ -126,11 +145,11 @@ export default function AppTabs() {
 
   const initialRouteIndex = Math.max(
     0,
-    visibleTabs.findIndex((t) => t.path === pathname),
+    findRouteTab(visibleTabs, pathname),
   );
   const [prevPathname, setPrevPathname] = useState(pathname);
   const [lastTabPath, setLastTabPath] = useState<string | null>(() =>
-    visibleTabs.some((t) => t.path === pathname) ? pathname : null,
+    findRouteTab(visibleTabs, pathname) !== -1 ? pathname : null,
   );
   const [activeIndex, setActiveIndex] = useState(initialRouteIndex);
   const [mountedIndices, setMountedIndices] = useState<ReadonlySet<number>>(
@@ -199,9 +218,9 @@ export default function AppTabs() {
   } | null>(null);
 
   if (pathname !== prevPathname) {
-    const prevWasTab = visibleTabs.some((t) => t.path === prevPathname);
+    const prevWasTab = findRouteTab(visibleTabs, prevPathname) !== -1;
     setPrevPathname(pathname);
-    const routeIdx = visibleTabs.findIndex((t) => t.path === pathname);
+    const routeIdx = findRouteTab(visibleTabs, pathname);
     if (routeIdx !== -1) {
       // 스택 화면(/note/[id], /settings 등)에서 뒤로가기로 돌아왔을 때
       // 기존에 머물던 탭을 유지한다(기저 pathname 인 '/' 로 강제 초기화하지 않음).
