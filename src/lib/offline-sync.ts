@@ -8,7 +8,14 @@ import {
   replaceLocalSnapshot,
   type LocalDbSnapshot,
 } from './local-db';
+import { reportError } from './error-report';
+import {
+  copyRelayCoursesToOffline,
+  hasOfflineRelayCourses,
+  moveOfflineRelayCoursesTo,
+} from './study-relay';
 import { hasSupabaseConfig, supabase } from './supabase';
+import { copyTimetableToOffline, hasOfflineTimetable, moveOfflineTimetableTo } from './timetable';
 import type { City } from './weather';
 
 const TODAY_LAYOUT_PREFIX = 'meoreoseo:today-layout:';
@@ -45,8 +52,28 @@ function snapshotHasData(s: LocalDbSnapshot): boolean {
 
 /** 기기 내 오프라인 저장소에 옮길 데이터가 있는지 확인한다. */
 export async function hasOfflineData(): Promise<boolean> {
-  const snapshot = await readLocalSnapshot();
-  return snapshotHasData(snapshot);
+  const [snapshot, timetable, relay] = await Promise.all([
+    readLocalSnapshot(),
+    hasOfflineTimetable(),
+    hasOfflineRelayCourses(),
+  ]);
+  return snapshotHasData(snapshot) || timetable || relay;
+}
+
+/**
+ * 시간표와 릴레이 코스를 로그인한 계정의 기기 저장소로 옮긴다.
+ * 이 둘은 기기에 먼저 저장한 뒤 화면을 열 때 서버와 맞추므로(device-sync.ts), 여기서 바로 올리지 않는다.
+ */
+async function moveDeviceFirstData(userId: string): Promise<boolean> {
+  const results = await Promise.allSettled([
+    moveOfflineTimetableTo(userId),
+    moveOfflineRelayCoursesTo(userId),
+  ]);
+  for (const result of results) {
+    // 옮기지 못한 것은 오프라인 저장소에 그대로 남아 있어 다음 로그인 때 다시 옮긴다.
+    if (result.status === 'rejected') reportError('timetable', result.reason);
+  }
+  return results.some((result) => result.status === 'fulfilled' && result.value);
 }
 
 /**
@@ -60,9 +87,10 @@ export async function migrateOfflineDataToCloud(
 ): Promise<{ migrated: boolean; failedTables: string[] }> {
   if (!hasSupabaseConfig) return { migrated: false, failedTables: [] };
 
+  const moved = await moveDeviceFirstData(userId);
   const snapshot = await readLocalSnapshot();
   if (!snapshotHasData(snapshot)) {
-    return { migrated: false, failedTables: [] };
+    return { migrated: moved, failedTables: [] };
   }
 
   const failedTables: string[] = [];
@@ -542,6 +570,8 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
       : null,
   };
 
+  // 시간표와 릴레이 코스도 복사한다. 복사하지 못하면 예외가 나서 오프라인 모드로 넘어가지 않는다.
+  await Promise.all([copyTimetableToOffline(userId), copyRelayCoursesToOffline(userId)]);
   await replaceLocalSnapshot(snapshot);
 
   try {
