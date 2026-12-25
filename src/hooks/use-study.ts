@@ -166,6 +166,7 @@ export function useDeleteStudySubject() {
       client.invalidateQueries({ queryKey: SUBJECTS_KEY });
       client.invalidateQueries({ queryKey: SESSIONS_KEY });
       client.invalidateQueries({ queryKey: ['notes'] });
+      client.invalidateQueries({ queryKey: ['exams'] });
     },
   });
 }
