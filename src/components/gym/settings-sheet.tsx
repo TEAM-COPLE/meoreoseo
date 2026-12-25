@@ -68,7 +68,7 @@ export function GymSettingsSheet({ onClose }: { onClose: () => void }) {
         label="쉬는 시간이 끝나면 종소리"
         description={`듣고 있던 음악은 멈추지 않아요. 진동은 앱의 타이머 진동 설정을 따라요.${
           Platform.OS === 'android'
-            ? ' 다른 앱을 보고 있으면 알림으로 알려 주는데, 휴대폰이 배터리를 아끼느라 늦게 울릴 수 있어요.'
+            ? ' 다른 앱을 보거나 화면을 끄고 있으면 알림으로 알려 줘요.'
             : ''
         }`}
         value={prefs.sound}
