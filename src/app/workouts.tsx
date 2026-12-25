@@ -1,5 +1,14 @@
-import { router, useLocalSearchParams } from 'expo-router';
-import { ChevronLeft, ChevronRight, Plus, type LucideIcon } from 'lucide-react-native';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import {
+  BarChart3,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  Dumbbell,
+  NotebookPen,
+  Plus,
+  type LucideIcon,
+} from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import {
   Platform,
@@ -11,17 +20,28 @@ import {
 } from 'react-native';
 
 import { BodyProfileForm } from '@/components/body-profile-form';
+import { ExercisesPanel } from '@/components/gym/exercises-panel';
+import { InsightsPanel } from '@/components/gym/insights-panel';
+import { RoutinesPanel } from '@/components/gym/routines-panel';
+import { OutboxNotice, StartCard } from '@/components/gym/start-card';
+import { GymWorkoutCard } from '@/components/gym/workout-card';
 import { ProgressBar } from '@/components/study/common';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { openDatePicker } from '@/components/ui/date-picker-modal';
+import { PanelTransition } from '@/components/ui/panel-transition';
 import { Card, ListStatus, Screen } from '@/components/ui/screen';
+import { Segmented } from '@/components/ui/segmented';
 import { WorkoutForm } from '@/components/workout-form';
 import { Radius, Spacing } from '@/constants/theme';
+import { useBodyWeight, useGymHistory } from '@/hooks/use-gym';
 import { useTheme } from '@/hooks/use-theme';
 import { useTodayISO } from '@/hooks/use-today';
 import { useBodyProfile, useWorkouts } from '@/hooks/use-workouts';
-import { addDays, dayOf, formatDate, parseISODate, weekdayOf } from '@/lib/dates';
+import { addDays, dayOf, formatDate, weekdayOf } from '@/lib/dates';
+import { weekStartOf } from '@/lib/gym-history';
+import { flushGymStore } from '@/lib/gym-store';
+import { queryClient } from '@/lib/query';
 import {
   CATEGORY_LABELS,
   dailyEnergy,
@@ -44,18 +64,27 @@ function leave() {
   }
 }
 
-/** 그 날짜가 들어 있는 주의 일요일 */
-function weekStartOf(iso: string): string {
-  return addDays(iso, -parseISODate(iso).getDay());
-}
+type Section = 'log' | 'routines' | 'exercises' | 'insights';
+
+const SECTIONS: readonly { value: Section; label: string; icon: LucideIcon }[] = [
+  { value: 'log', label: '기록', icon: NotebookPen },
+  { value: 'routines', label: '루틴', icon: ClipboardList },
+  { value: 'exercises', label: '종목', icon: Dumbbell },
+  { value: 'insights', label: '분석', icon: BarChart3 },
+];
 
 /**
  * 운동 기록 화면. 오늘 화면의 운동 카드나 웹 왼쪽 메뉴에서 연다.
- * 날짜별로 운동을 적고, 소모 칼로리와 하루에 쓰는 칼로리(기초대사량 + 활동 + 운동)를 본다.
+ * - 기록: 날짜별로 운동을 적고, 소모 칼로리와 하루에 쓰는 칼로리(기초대사량 + 활동 + 운동)를 본다
+ * - 루틴·종목·분석: 헬스(근력 운동)를 세트까지 자세히 적고 돌아본다 (components/gym)
  */
 export default function WorkoutsScreen() {
-  const { add, editId } = useLocalSearchParams<{ add?: string; editId?: string }>();
-  return <WorkoutsView add={add} editId={editId} onBack={leave} />;
+  const { add, editId, section } = useLocalSearchParams<{
+    add?: string;
+    editId?: string;
+    section?: string;
+  }>();
+  return <WorkoutsView add={add} editId={editId} section={section} onBack={leave} />;
 }
 
 /**
@@ -66,10 +95,13 @@ export default function WorkoutsScreen() {
 export function WorkoutsView({
   add,
   editId,
+  section: firstSection,
   onBack,
 }: {
   add?: string;
   editId?: string;
+  /** 처음에 열어 둘 칸. 예: /workouts?section=routines */
+  section?: string;
   onBack?: () => void;
 }) {
   const { width } = useWindowDimensions();
@@ -81,6 +113,10 @@ export function WorkoutsView({
   const weekStart = weekStartOf(selected);
   const workouts = useWorkouts(weekStart, addDays(weekStart, 6));
   const profile = useBodyProfile();
+  const { history } = useGymHistory();
+  const [section, setSection] = useState<Section>(
+    () => SECTIONS.find((item) => item.value === firstSection)?.value ?? 'log',
+  );
   const [editing, setEditing] = useState<Workout | 'new' | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
 
@@ -103,87 +139,128 @@ export function WorkoutsView({
     }
   }
 
-  const bodyWeight = profile.data?.weight_kg ?? null;
+  const bodyWeight = useBodyWeight();
   const dayList = useMemo(
     () => (workouts.data ?? []).filter((w) => w.workout_date === selected),
     [workouts.data, selected],
   );
   const dayTotals = sumWorkouts(dayList, bodyWeight);
 
+  // 종목·세트로 적은 헬스 기록은 전용 화면에서 보고 고친다.
+  if (paramEditing && paramEditing !== 'new' && paramEditing.exercises) {
+    return <Redirect href={{ pathname: '/gym/workout', params: { id: paramEditing.id } }} />;
+  }
   return (
     <Screen
       title="운동"
       wide={isWideWeb}
       onBack={onBack}
-      onRefresh={() => Promise.all([workouts.refetch(), profile.refetch()])}
+      onRefresh={() =>
+        Promise.all([
+          workouts.refetch(),
+          profile.refetch(),
+          flushGymStore(),
+          ...['gym-history', 'gym-routines', 'gym-exercises', 'gym-settings', 'body-logs'].map(
+            (key) => queryClient.invalidateQueries({ queryKey: [key] }),
+          ),
+        ])
+      }
       action={
-        <Button
-          label="추가"
-          icon={(color) => <Plus size={14} color={color} strokeWidth={2.4} />}
-          size="small"
-          onPress={() => setEditing('new')}
-        />
+        section === 'log' ? (
+          <Button
+            label="추가"
+            icon={(color) => <Plus size={14} color={color} strokeWidth={2.4} />}
+            size="small"
+            onPress={() => setEditing('new')}
+          />
+        ) : undefined
       }>
-      <View style={isWideWeb ? styles.webSplit : styles.stackCol}>
-        <View style={isWideWeb ? styles.webSide : styles.stackCol}>
-          <WeekCard
-            weekStart={weekStart}
-            selected={selected}
-            today={today}
-            list={workouts.data ?? []}
-            bodyWeight={bodyWeight}
-            onSelect={(iso) => setPicked(iso === today ? null : iso)}
-          />
-          {isWideWeb ? (
-            <EnergyCard
-              query={profile}
-              workoutKcal={dayTotals.calories}
-              year={Number(selected.slice(0, 4))}
-              onEdit={() => setProfileOpen(true)}
-            />
-          ) : null}
-        </View>
+      <Segmented options={SECTIONS} value={section} onChange={setSection} singleLine />
+      <PanelTransition
+        transitionKey={section}
+        orderedKeys={SECTIONS.map((item) => item.value)}
+        style={styles.stackCol}>
+        <OutboxNotice />
+        {section === 'routines' ? <RoutinesPanel wide={isWideWeb} /> : null}
+        {section === 'exercises' ? <ExercisesPanel /> : null}
+        {section === 'insights' ? <InsightsPanel wide={isWideWeb} /> : null}
+        {section === 'log' ? (
+          <View style={isWideWeb ? styles.webSplit : styles.stackCol}>
+            {isWideWeb ? null : <StartCard date={selected} today={today} />}
+            <View style={isWideWeb ? styles.webSide : styles.stackCol}>
+              <WeekCard
+                weekStart={weekStart}
+                selected={selected}
+                today={today}
+                list={workouts.data ?? []}
+                bodyWeight={bodyWeight}
+                onSelect={(iso) => setPicked(iso === today ? null : iso)}
+              />
+              {isWideWeb ? (
+                <EnergyCard
+                  query={profile}
+                  workoutKcal={dayTotals.calories}
+                  year={Number(selected.slice(0, 4))}
+                  onEdit={() => setProfileOpen(true)}
+                />
+              ) : null}
+            </View>
 
-        <View style={isWideWeb ? styles.webMain : styles.stackCol}>
-          <View style={styles.dayHeader}>
-            <ThemedText type="default" style={styles.dayTitle}>
-              {selected === today ? `오늘 · ${formatDate(selected)}` : formatDate(selected)}
-            </ThemedText>
-            {dayList.length > 0 ? (
-              <ThemedText type="smallBold" themeColor="textSecondary">
-                {formatMinutes(dayTotals.minutes)}
-                {dayTotals.calories > 0 ? ` · ${formatKcal(dayTotals.calories)}` : ''}
-              </ThemedText>
-            ) : null}
+            <View style={isWideWeb ? styles.webMain : styles.stackCol}>
+              {isWideWeb ? <StartCard date={selected} today={today} /> : null}
+              <View style={styles.dayHeader}>
+                <ThemedText type="default" style={styles.dayTitle}>
+                  {selected === today ? `오늘 · ${formatDate(selected)}` : formatDate(selected)}
+                </ThemedText>
+                {dayList.length > 0 ? (
+                  <ThemedText type="smallBold" themeColor="textSecondary">
+                    {formatMinutes(dayTotals.minutes)}
+                    {dayTotals.calories > 0 ? ` · ${formatKcal(dayTotals.calories)}` : ''}
+                  </ThemedText>
+                ) : null}
+              </View>
+
+              <ListStatus
+                loading={workouts.isPending}
+                error={workouts.error}
+                empty={dayList.length === 0}
+                emptyText={
+                  '이날 적은 운동이 없어요. 헬스는 위에서 시작하고, 달리기나 축구 같은 운동은 "+ 추가"로 적어 보세요.'
+                }
+                onRetry={() => workouts.refetch()}
+              />
+
+              {dayList.map((workout) =>
+                workout.exercises ? (
+                  <GymWorkoutCard
+                    key={workout.id}
+                    row={workout}
+                    exercises={workout.exercises}
+                    kcal={workoutCalories(workout, bodyWeight)}
+                    records={history.records.get(workout.id)?.length ?? 0}
+                  />
+                ) : (
+                  <WorkoutCard
+                    key={workout.id}
+                    workout={workout}
+                    bodyWeight={bodyWeight}
+                    onPress={() => setEditing(workout)}
+                  />
+                ),
+              )}
+
+              {!isWideWeb ? (
+                <EnergyCard
+                  query={profile}
+                  workoutKcal={dayTotals.calories}
+                  year={Number(selected.slice(0, 4))}
+                  onEdit={() => setProfileOpen(true)}
+                />
+              ) : null}
+            </View>
           </View>
-
-          <ListStatus
-            loading={workouts.isPending}
-            error={workouts.error}
-            empty={dayList.length === 0}
-            emptyText={'이날 적은 운동이 없어요. "+ 추가"를 눌러 기록해 보세요.'}
-            onRetry={() => workouts.refetch()}
-          />
-
-          {dayList.map((workout) => (
-            <WorkoutCard
-              key={workout.id}
-              workout={workout}
-              bodyWeight={bodyWeight}
-              onPress={() => setEditing(workout)}
-            />
-          ))}
-
-          {!isWideWeb ? (
-            <EnergyCard
-              query={profile}
-              workoutKcal={dayTotals.calories}
-              year={Number(selected.slice(0, 4))}
-              onEdit={() => setProfileOpen(true)}
-            />
-          ) : null}
-        </View>
-      </View>
+        ) : null}
+      </PanelTransition>
 
       {activeEditing ? (
         <WorkoutForm

@@ -137,7 +137,7 @@ const NAV_SHORTCUTS: readonly NavShortcut[] = [
   {
     id: "workouts",
     label: "운동",
-    sub: "운동 기록 · 칼로리 · 기초대사량",
+    sub: "헬스 기록 · 루틴 · 칼로리 · 기초대사량",
     href: "/workouts",
     Icon: Dumbbell,
   },

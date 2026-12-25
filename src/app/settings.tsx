@@ -65,6 +65,7 @@ import {
 import { exitOfflineMode, switchToOfflineMode, useAuth } from "@/lib/auth";
 import { exportAllDataAsJson } from "@/lib/data-export";
 import { confirm, errorMessage } from "@/lib/format";
+import { clearGymDeviceData, flushGymStore } from "@/lib/gym-store";
 import { DEV_USER_ID, clearLocalDb } from "@/lib/local-db";
 import { cancelAllReminders } from "@/lib/notifications";
 import { PROFILE_ICONS, useProfileIcon } from "@/lib/profile-icon";
@@ -245,6 +246,7 @@ export default function SettingsScreen() {
       flushPendingTodoToggles(),
       flushPendingHabitLogToggles(),
       stopStudy(),
+      flushGymStore(),
     ]);
     clearNativeWidgets(resolvedScheme);
     if (isDevMode) {
@@ -275,7 +277,7 @@ export default function SettingsScreen() {
     const ok = await confirm({
       title: "기기 내 오프라인 데이터를 초기화할까요?",
       message:
-        "기기에 저장된 할 일, 일정, 습관, 메모, 공부 기록, 성적, 태그가 모두 삭제됩니다.",
+        "기기에 저장된 할 일, 일정, 습관, 메모, 공부 기록, 운동 기록, 성적, 태그가 모두 삭제됩니다.",
       confirmLabel: "초기화",
       destructive: true,
     });
@@ -288,6 +290,7 @@ export default function SettingsScreen() {
       await Promise.allSettled([
         stopStudy(),
         clearStudyPendingFor(DEV_USER_ID),
+        clearGymDeviceData(DEV_USER_ID),
         clearLocalDb(),
         clearTimetableDeviceData(DEV_USER_ID),
         clearRelayCoursesDeviceData(DEV_USER_ID),

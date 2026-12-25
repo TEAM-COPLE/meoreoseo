@@ -13,6 +13,7 @@ import {
 import { useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View, type ColorValue } from 'react-native';
 
+import { GymHint } from '@/components/gym/gym-hint';
 import { ThemedText } from '@/components/themed-text';
 import { DateField } from '@/components/ui/date-field';
 import { FormModal } from '@/components/ui/form-modal';
@@ -258,6 +259,8 @@ export function WorkoutForm({ workout, date, bodyWeight, onClose }: Props) {
       submitting={save.isPending || remove.isPending}
       onDelete={workout ? deleteWorkout : undefined}
       error={error}>
+      {!workout && category === 'strength' ? <GymHint date={day} onLeave={onClose} /> : null}
+
       {/* 1. 종목 선택 카드 */}
       <View
         style={[

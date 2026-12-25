@@ -24,7 +24,11 @@ export type LocalTableName =
   | 'study_sessions'
   | 'exams'
   | 'workouts'
-  | 'body_profiles';
+  | 'body_profiles'
+  | 'gym_routines'
+  | 'gym_exercises'
+  | 'gym_settings'
+  | 'body_logs';
 
 type TableName = LocalTableName;
 
@@ -46,6 +50,10 @@ const ALL_TABLES: readonly TableName[] = [
   'exams',
   'workouts',
   'body_profiles',
+  'gym_routines',
+  'gym_exercises',
+  'gym_settings',
+  'body_logs',
 ];
 
 const tableLocks = new Map<TableName, Promise<unknown>>();
@@ -98,7 +106,7 @@ async function writeTable<T>(table: TableName, rows: T[]): Promise<void> {
   await AsyncStorage.setItem(`${DB_PREFIX}${table}`, JSON.stringify(rows));
 }
 
-function generateId(): string {
+export function generateId(): string {
   const randomUUID = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto?.randomUUID;
   if (typeof randomUUID === 'function') {
     return randomUUID.call(globalThis.crypto);
@@ -147,6 +155,10 @@ export type LocalDbSnapshot = {
   exams: ExamRow[];
   workouts: WorkoutRow[];
   bodyProfile: BodyProfileRow | null;
+  gymRoutines: GymRoutineRow[];
+  gymExercises: GymCustomExerciseRow[];
+  gymSettings: GymSettingsRow | null;
+  bodyLogs: BodyLogRow[];
 };
 
 /** 오프라인 모드 기기 저장소의 전체 데이터를 한 번에 읽는다. */
@@ -169,6 +181,10 @@ export async function readLocalSnapshot(): Promise<LocalDbSnapshot> {
     exams,
     workouts,
     bodyProfiles,
+    gymRoutines,
+    gymExercises,
+    gymSettings,
+    bodyLogs,
   ] = await Promise.all([
     readTable<TagRow>('tags'),
     readTable<TodoRow>('todos'),
@@ -187,6 +203,10 @@ export async function readLocalSnapshot(): Promise<LocalDbSnapshot> {
     readTable<ExamRow>('exams'),
     readTable<WorkoutRow>('workouts'),
     readTable<BodyProfileRow>('body_profiles'),
+    readTable<GymRoutineRow>('gym_routines'),
+    readTable<GymCustomExerciseRow>('gym_exercises'),
+    readTable<GymSettingsRow>('gym_settings'),
+    readTable<BodyLogRow>('body_logs'),
   ]);
   return {
     tags,
@@ -206,6 +226,10 @@ export async function readLocalSnapshot(): Promise<LocalDbSnapshot> {
     exams,
     workouts,
     bodyProfile: bodyProfiles[0] ?? null,
+    gymRoutines,
+    gymExercises,
+    gymSettings: gymSettings[0] ?? null,
+    bodyLogs,
   };
 }
 
@@ -234,6 +258,12 @@ export async function replaceLocalSnapshot(snapshot: LocalDbSnapshot): Promise<v
     withTableLock('body_profiles', () =>
       writeTable('body_profiles', snapshot.bodyProfile ? [snapshot.bodyProfile] : []),
     ),
+    withTableLock('gym_routines', () => writeTable('gym_routines', snapshot.gymRoutines)),
+    withTableLock('gym_exercises', () => writeTable('gym_exercises', snapshot.gymExercises)),
+    withTableLock('gym_settings', () =>
+      writeTable('gym_settings', snapshot.gymSettings ? [snapshot.gymSettings] : []),
+    ),
+    withTableLock('body_logs', () => writeTable('body_logs', snapshot.bodyLogs)),
     withTableLock('weather_city', async () => {
       weatherCityCache = snapshot.weatherCity;
       if (snapshot.weatherCity) {
@@ -1082,7 +1112,10 @@ export async function localDeleteExam(id: string): Promise<void> {
 
 type WorkoutRow = Tables<'workouts'>;
 type BodyProfileRow = Tables<'body_profiles'>;
-export type LocalWorkoutValues = Omit<WorkoutRow, 'id' | 'user_id' | 'created_at'>;
+/** 헬스 기록에만 있는 칸. 다른 운동을 저장할 때는 적지 않아도 된다. */
+type GymColumn = 'exercises' | 'started_at' | 'ended_at' | 'routine_id';
+export type LocalWorkoutValues = Omit<WorkoutRow, 'id' | 'user_id' | 'created_at' | GymColumn> &
+  Partial<Pick<WorkoutRow, GymColumn>>;
 export type LocalBodyProfileValues = Omit<
   BodyProfileRow,
   'user_id' | 'created_at' | 'updated_at'
@@ -1095,13 +1128,14 @@ export async function localListWorkouts(from: string, to: string): Promise<Worko
     .sort((a, b) => cmpAsc(a.created_at, b.created_at));
 }
 
+/** 운동 기록을 저장한다. 그 id 의 기록이 이미 있으면 고치고, 없으면 새로 만든다. */
 export async function localSaveWorkout(
   id: string | undefined,
   values: LocalWorkoutValues,
 ): Promise<void> {
   await withTableLock('workouts', async () => {
     const rows = await readTable<WorkoutRow>('workouts');
-    if (id) {
+    if (id && rows.some((row) => row.id === id)) {
       await writeTable(
         'workouts',
         rows.map((row) => (row.id === id ? { ...row, ...values } : row)),
@@ -1109,8 +1143,12 @@ export async function localSaveWorkout(
       return;
     }
     const created: WorkoutRow = {
+      exercises: null,
+      started_at: null,
+      ended_at: null,
+      routine_id: null,
       ...values,
-      id: generateId(),
+      id: id ?? generateId(),
       user_id: DEV_USER_ID,
       created_at: new Date().toISOString(),
     };
@@ -1146,4 +1184,150 @@ export async function localSaveBodyProfile(values: LocalBodyProfileValues): Prom
 
 export async function localDeleteBodyProfile(): Promise<void> {
   await withTableLock('body_profiles', () => writeTable('body_profiles', []));
+}
+
+// ───────────────────────── 헬스 (gym_routines, gym_exercises, gym_settings, body_logs) ─────────────────────────
+
+type GymRoutineRow = Tables<'gym_routines'>;
+type GymCustomExerciseRow = Tables<'gym_exercises'>;
+type GymSettingsRow = Tables<'gym_settings'>;
+type BodyLogRow = Tables<'body_logs'>;
+export type LocalGymRoutineValues = Omit<
+  GymRoutineRow,
+  'id' | 'user_id' | 'created_at' | 'updated_at'
+>;
+export type LocalGymExerciseValues = Omit<GymCustomExerciseRow, 'id' | 'user_id' | 'created_at'>;
+export type LocalBodyLogValues = Pick<
+  BodyLogRow,
+  'log_date' | 'weight_kg' | 'fat_percent' | 'muscle_kg'
+>;
+
+export async function localListGymRoutines(): Promise<GymRoutineRow[]> {
+  const rows = await readTable<GymRoutineRow>('gym_routines');
+  return [...rows].sort((a, b) => a.sort - b.sort || cmpAsc(a.created_at, b.created_at));
+}
+
+/** 루틴을 저장한다. 그 id 의 루틴이 이미 있으면 적은 칸만 고치고, 없으면 새로 만든다. */
+export async function localSaveGymRoutine(
+  id: string,
+  values: Partial<LocalGymRoutineValues>,
+): Promise<void> {
+  await withTableLock('gym_routines', async () => {
+    const rows = await readTable<GymRoutineRow>('gym_routines');
+    const now = new Date().toISOString();
+    if (rows.some((row) => row.id === id)) {
+      await writeTable(
+        'gym_routines',
+        rows.map((row) => (row.id === id ? { ...row, ...values, updated_at: now } : row)),
+      );
+      return;
+    }
+    const created: GymRoutineRow = {
+      name: '새 루틴',
+      folder: null,
+      weekdays: [],
+      exercises: [],
+      memo: null,
+      sort: 0,
+      ...values,
+      id,
+      user_id: DEV_USER_ID,
+      created_at: now,
+      updated_at: now,
+    };
+    await writeTable('gym_routines', [...rows, created]);
+  });
+}
+
+export async function localDeleteGymRoutine(id: string): Promise<void> {
+  await withTableLock('gym_routines', async () => {
+    const rows = await readTable<GymRoutineRow>('gym_routines');
+    await writeTable('gym_routines', rows.filter((row) => row.id !== id));
+  });
+  // 서버와 똑같이, 운동 기록은 남기고 루틴과의 연결만 끊는다.
+  await withTableLock('workouts', async () => {
+    const rows = await readTable<WorkoutRow>('workouts');
+    if (!rows.some((row) => row.routine_id === id)) return;
+    await writeTable(
+      'workouts',
+      rows.map((row) => (row.routine_id === id ? { ...row, routine_id: null } : row)),
+    );
+  });
+}
+
+export async function localListGymExercises(): Promise<GymCustomExerciseRow[]> {
+  const rows = await readTable<GymCustomExerciseRow>('gym_exercises');
+  return [...rows].sort((a, b) => cmpAsc(a.created_at, b.created_at));
+}
+
+export async function localSaveGymExercise(
+  id: string,
+  values: LocalGymExerciseValues,
+): Promise<void> {
+  await withTableLock('gym_exercises', async () => {
+    const rows = await readTable<GymCustomExerciseRow>('gym_exercises');
+    if (rows.some((row) => row.id === id)) {
+      await writeTable(
+        'gym_exercises',
+        rows.map((row) => (row.id === id ? { ...row, ...values } : row)),
+      );
+      return;
+    }
+    const created: GymCustomExerciseRow = {
+      ...values,
+      id,
+      user_id: DEV_USER_ID,
+      created_at: new Date().toISOString(),
+    };
+    await writeTable('gym_exercises', [...rows, created]);
+  });
+}
+
+export async function localDeleteGymExercise(id: string): Promise<void> {
+  await withTableLock('gym_exercises', async () => {
+    const rows = await readTable<GymCustomExerciseRow>('gym_exercises');
+    await writeTable('gym_exercises', rows.filter((row) => row.id !== id));
+  });
+}
+
+export async function localGetGymSettings(): Promise<GymSettingsRow | null> {
+  const rows = await readTable<GymSettingsRow>('gym_settings');
+  return rows[0] ?? null;
+}
+
+export async function localSaveGymSettings(prefs: GymSettingsRow['prefs']): Promise<void> {
+  await withTableLock('gym_settings', () =>
+    writeTable<GymSettingsRow>('gym_settings', [
+      { user_id: DEV_USER_ID, prefs, updated_at: new Date().toISOString() },
+    ]),
+  );
+}
+
+export async function localListBodyLogs(): Promise<BodyLogRow[]> {
+  const rows = await readTable<BodyLogRow>('body_logs');
+  return [...rows].sort((a, b) => cmpAsc(a.log_date, b.log_date));
+}
+
+/** 몸 기록은 하루에 한 줄이다. 그날 기록이 있으면 고치고, 없으면 새로 만든다. */
+export async function localSaveBodyLog(values: LocalBodyLogValues): Promise<void> {
+  await withTableLock('body_logs', async () => {
+    const rows = await readTable<BodyLogRow>('body_logs');
+    const existing = rows.find((row) => row.log_date === values.log_date);
+    const now = new Date().toISOString();
+    const next: BodyLogRow = {
+      ...values,
+      id: existing?.id ?? generateId(),
+      user_id: DEV_USER_ID,
+      created_at: existing?.created_at ?? now,
+      updated_at: now,
+    };
+    await writeTable('body_logs', [...rows.filter((row) => row !== existing), next]);
+  });
+}
+
+export async function localDeleteBodyLog(id: string): Promise<void> {
+  await withTableLock('body_logs', async () => {
+    const rows = await readTable<BodyLogRow>('body_logs');
+    await writeTable('body_logs', rows.filter((row) => row.id !== id));
+  });
 }

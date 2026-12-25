@@ -112,13 +112,15 @@ export function dismissActiveTagEditor(): boolean {
 
 /** 루트 레이아웃(_layout.tsx)에 한 번만 두는 태그 편집 팝업 호스트. */
 export function TagEditorRootHost() {
-  const [, setTick] = useState(0);
+  // activeEditor 를 그리는 중에 바로 읽으면, React Compiler 가 처음 값을 기억해 두고 계속 써서
+  // 다음에 열 때도 앞의 내용이 나온다. 그래서 상태에 담아 두고 그 값으로 그린다.
+  const [{ editor }, setShown] = useState(() => ({ editor: activeEditor }));
 
   useEffect(() => {
-    return subscribe(() => setTick((t) => t + 1));
+    return subscribe(() => setShown({ editor: activeEditor }));
   }, []);
 
-  if (!activeEditor || overlaySlotStack.length > 0) return null;
+  if (!editor || overlaySlotStack.length > 0) return null;
 
   return (
     <Modal
@@ -127,7 +129,7 @@ export function TagEditorRootHost() {
       animationType="fade"
       statusBarTranslucent
       onRequestClose={() => finishEditor({ kind: 'cancel' })}>
-      <TagEditorBackdrop key={activeEditor.id} editor={activeEditor} />
+      <TagEditorBackdrop key={editor.id} editor={editor} />
     </Modal>
   );
 }
@@ -137,11 +139,11 @@ export function TagEditorRootHost() {
  */
 export function TagEditorOverlaySlot() {
   const slotId = useId();
-  const [, setTick] = useState(0);
+  const [{ editor }, setShown] = useState(() => ({ editor: activeEditor }));
 
   useEffect(() => {
     overlaySlotStack.push(slotId);
-    const unsub = subscribe(() => setTick((t) => t + 1));
+    const unsub = subscribe(() => setShown({ editor: activeEditor }));
     notify();
     return () => {
       unsub();
@@ -152,11 +154,11 @@ export function TagEditorOverlaySlot() {
   }, [slotId]);
 
   const topSlot = overlaySlotStack[overlaySlotStack.length - 1];
-  if (!activeEditor || topSlot !== slotId) return null;
+  if (!editor || topSlot !== slotId) return null;
 
   return (
     <View style={[StyleSheet.absoluteFill, styles.overlaySlot]} pointerEvents="box-none">
-      <TagEditorBackdrop key={activeEditor.id} editor={activeEditor} />
+      <TagEditorBackdrop key={editor.id} editor={editor} />
     </View>
   );
 }

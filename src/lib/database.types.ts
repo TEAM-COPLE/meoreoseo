@@ -313,6 +313,106 @@ type WorkoutRow = {
   calories: number | null;
   memo: string | null;
   created_at: string;
+  /** 헬스장에서 한 종목과 세트. 헬스 기록이 아니면 null */
+  exercises: GymExerciseJson[] | null;
+  /** 헬스 운동을 시작하고 끝낸 시각. 지난 운동을 나중에 적었으면 null */
+  started_at: string | null;
+  ended_at: string | null;
+  /** 어떤 헬스 루틴으로 한 운동인지 */
+  routine_id: string | null;
+};
+
+/** 무엇을 적는 종목인지. 자세한 뜻은 lib/gym.ts 에 있다 */
+export type GymTracking =
+  | 'weight'
+  | 'bodyweight'
+  | 'assisted'
+  | 'reps'
+  | 'time'
+  | 'weight-time'
+  | 'cardio'
+  | 'carry';
+
+/** 헬스 기록의 세트 하나. 적지 않은 칸은 아예 빼고 저장한다 */
+export type GymSetJson = {
+  /** 워밍업 · 드롭 세트 · 실패 지점까지. 보통 세트면 없다 */
+  kind?: 'warmup' | 'drop' | 'failure';
+  /** 무게(kg). 맨몸 종목은 더한 무게, 보조 종목은 도움받은 무게 */
+  weight?: number;
+  reps?: number;
+  /** 루틴에서 목표 횟수를 "8~12회"처럼 적었을 때의 큰 쪽 */
+  repsMax?: number;
+  seconds?: number;
+  /** 거리(km) */
+  distance?: number;
+  /** 힘든 정도 (6~10) */
+  rpe?: number;
+};
+
+/** 헬스 기록·루틴에 들어가는 종목 하나 */
+export type GymExerciseJson = {
+  /** 종목 이름표 (lib/gym-exercises.ts). 직접 만든 종목은 'custom:<id>' */
+  exercise: string;
+  name: string;
+  /** 보통의 무게×횟수('weight') 종목이면 없다 */
+  tracking?: GymTracking;
+  /** 직접 만든 종목의 주로 쓰는 근육. 종목을 지워도 기록을 읽을 수 있게 함께 남긴다 */
+  muscle?: string;
+  /** 이 종목을 파운드로 적었으면 'lb' */
+  unit?: 'lb';
+  /** 세트 사이 쉬는 시간(초) */
+  rest?: number;
+  /** 슈퍼세트로 묶은 종목끼리 같은 번호 */
+  group?: number;
+  memo?: string;
+  sets: GymSetJson[];
+};
+
+/** 내 헬스 루틴 */
+type GymRoutineRow = {
+  id: string;
+  user_id: string;
+  name: string;
+  folder: string | null;
+  /** 이 루틴을 하는 요일 (0=일 … 6=토) */
+  weekdays: number[];
+  exercises: GymExerciseJson[];
+  memo: string | null;
+  sort: number;
+  created_at: string;
+  updated_at: string;
+};
+
+/** 직접 만든 헬스 종목 */
+type GymCustomExerciseRow = {
+  id: string;
+  user_id: string;
+  name: string;
+  muscle: string;
+  secondary: string[];
+  equipment: string;
+  tracking: GymTracking;
+  memo: string | null;
+  created_at: string;
+};
+
+/** 헬스 설정. prefs 의 모양은 lib/gym-prefs.ts 에 있다 */
+type GymSettingsRow = {
+  user_id: string;
+  prefs: Record<string, unknown>;
+  updated_at: string;
+};
+
+/** 날짜별 몸 기록 (하루에 한 줄) */
+type BodyLogRow = {
+  id: string;
+  user_id: string;
+  log_date: string;
+  weight_kg: number | null;
+  fat_percent: number | null;
+  muscle_kg: number | null;
+  created_at: string;
+  updated_at: string;
 };
 
 /** 기초대사량 계산에 쓰는 신체 정보 */
@@ -419,10 +519,41 @@ export type Database = {
         | 'calories'
         | 'memo'
         | 'created_at'
+        | 'exercises'
+        | 'started_at'
+        | 'ended_at'
+        | 'routine_id'
       >;
       body_profiles: Table<
         BodyProfileRow,
         'user_id' | 'sex' | 'activity_level' | 'created_at' | 'updated_at'
+      >;
+      gym_routines: Table<
+        GymRoutineRow,
+        | 'id'
+        | 'user_id'
+        | 'folder'
+        | 'weekdays'
+        | 'exercises'
+        | 'memo'
+        | 'sort'
+        | 'created_at'
+        | 'updated_at'
+      >;
+      gym_exercises: Table<
+        GymCustomExerciseRow,
+        'id' | 'user_id' | 'secondary' | 'memo' | 'created_at'
+      >;
+      gym_settings: Table<GymSettingsRow, 'user_id' | 'prefs' | 'updated_at'>;
+      body_logs: Table<
+        BodyLogRow,
+        | 'id'
+        | 'user_id'
+        | 'weight_kg'
+        | 'fat_percent'
+        | 'muscle_kg'
+        | 'created_at'
+        | 'updated_at'
       >;
       study_profiles: Table<
         StudyProfileRow,

@@ -17,6 +17,11 @@ export async function hasNotificationPermission(): Promise<boolean> {
 
 export async function cancelAllReminders(): Promise<void> {}
 
+/** 웹에는 예약 알림이 없다. 헬스 화면이 열려 있는 동안에는 앱이 직접 소리를 낸다. */
+export async function setRestAlarm(
+  _alarm: { endsAt: number; body: string; url: string } | null,
+): Promise<void> {}
+
 export async function replaceReminders(_reminders: Reminder[]): Promise<number> {
   return 0;
 }

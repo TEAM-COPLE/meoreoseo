@@ -1,12 +1,14 @@
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { LiveBanner } from '@/components/gym/start-card';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { SectionSkeleton } from '@/components/ui/loading-animation';
 import { Spacing } from '@/constants/theme';
+import { useBodyWeight } from '@/hooks/use-gym';
 import { useTheme } from '@/hooks/use-theme';
-import { useBodyProfile, useWorkouts } from '@/hooks/use-workouts';
+import { useWorkouts } from '@/hooks/use-workouts';
 import {
   formatKcal,
   formatMinutes,
@@ -15,12 +17,20 @@ import {
   workoutSummary,
 } from '@/lib/workouts';
 
-/** 오늘 화면 운동 카드의 내용: 오늘 한 운동과 합계 */
+/** 오늘 화면 운동 카드의 내용: 하고 있는 헬스, 오늘 한 운동과 합계 */
 export function TodayWorkoutBody({ today }: { today: string }) {
+  return (
+    <>
+      <LiveBanner />
+      <TodayWorkouts today={today} />
+    </>
+  );
+}
+
+function TodayWorkouts({ today }: { today: string }) {
   const theme = useTheme();
   const workouts = useWorkouts(today, today);
-  const profile = useBodyProfile();
-  const weight = profile.data?.weight_kg ?? null;
+  const weight = useBodyWeight();
 
   if (workouts.isPending) return <SectionSkeleton variant="list" />;
   if (workouts.error) {
@@ -61,8 +71,12 @@ export function TodayWorkoutBody({ today }: { today: string }) {
           <Pressable
             key={workout.id}
             accessibilityRole="button"
-            accessibilityLabel={`${workout.title} 수정`}
-            onPress={() => router.push({ pathname: '/workouts', params: { editId: workout.id } })}
+            accessibilityLabel={`${workout.title} ${workout.exercises ? '자세히 보기' : '수정'}`}
+            onPress={() =>
+              workout.exercises
+                ? router.push({ pathname: '/gym/workout', params: { id: workout.id } })
+                : router.push({ pathname: '/workouts', params: { editId: workout.id } })
+            }
             style={({ pressed }) => [
               styles.row,
               styles.item,

@@ -3,6 +3,7 @@ import { router, type Href } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
+import { LIVE_SESSION_URL, openLiveSession } from '@/components/gym/open-live';
 import { useClockFormat } from '@/hooks/use-clock-format';
 import { useUpcomingEvents } from '@/hooks/use-events';
 import { useExams } from '@/hooks/use-exams';
@@ -35,7 +36,14 @@ export function NotificationSync() {
   const today = useTodayISO();
 
   // 알림을 눌러 앱을 열면, 알림에 담긴 화면(예: 아침 뉴스 → 뉴스 화면)으로 간다.
-  useEffect(() => onReminderOpened((url) => router.push(url as Href)), []);
+  useEffect(
+    () =>
+      onReminderOpened((url) => {
+        if (url === LIVE_SESSION_URL) openLiveSession();
+        else router.push(url as Href);
+      }),
+    [],
+  );
 
   const settings = useNotificationSettings().data;
   const enabled = Boolean(settings?.enabled);
