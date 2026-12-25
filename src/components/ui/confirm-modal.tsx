@@ -122,13 +122,15 @@ export function dismissActiveConfirm(): boolean {
 
 /** 루트 레이아웃(_layout.tsx)에 한 번만 두는 확인 창 호스트. */
 export function ConfirmRootHost() {
-  const [, setTick] = useState(0);
+  // activeConfirm 을 그리는 중에 바로 읽으면, React Compiler 가 처음 문구를 기억해 두고 계속 써서
+  // 다음 확인 창에도 앞의 문구가 나온다. 그래서 상태에 담아 두고 그 값으로 그린다.
+  const [{ confirm }, setShown] = useState(() => ({ confirm: activeConfirm }));
 
   useEffect(() => {
-    return subscribe(() => setTick((t) => t + 1));
+    return subscribe(() => setShown({ confirm: activeConfirm }));
   }, []);
 
-  if (!activeConfirm || overlaySlotStack.length > 0) return null;
+  if (!confirm || overlaySlotStack.length > 0) return null;
 
   return (
     <Modal
@@ -138,7 +140,7 @@ export function ConfirmRootHost() {
       statusBarTranslucent
       supportedOrientations={['portrait', 'landscape', 'landscape-left', 'landscape-right']}
       onRequestClose={() => finishConfirm(false)}>
-      <ConfirmBackdrop confirm={activeConfirm} />
+      <ConfirmBackdrop confirm={confirm} />
     </Modal>
   );
 }
@@ -149,11 +151,11 @@ export function ConfirmRootHost() {
  */
 export function ConfirmOverlaySlot() {
   const slotId = useId();
-  const [, setTick] = useState(0);
+  const [{ confirm }, setShown] = useState(() => ({ confirm: activeConfirm }));
 
   useEffect(() => {
     overlaySlotStack.push(slotId);
-    const unsub = subscribe(() => setTick((t) => t + 1));
+    const unsub = subscribe(() => setShown({ confirm: activeConfirm }));
     notify();
     return () => {
       unsub();
@@ -164,11 +166,11 @@ export function ConfirmOverlaySlot() {
   }, [slotId]);
 
   const topSlot = overlaySlotStack[overlaySlotStack.length - 1];
-  if (!activeConfirm || topSlot !== slotId) return null;
+  if (!confirm || topSlot !== slotId) return null;
 
   return (
     <View style={[StyleSheet.absoluteFill, styles.overlaySlot]} pointerEvents="box-none">
-      <ConfirmBackdrop confirm={activeConfirm} />
+      <ConfirmBackdrop confirm={confirm} />
     </View>
   );
 }

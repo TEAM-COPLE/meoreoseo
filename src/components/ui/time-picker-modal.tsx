@@ -123,13 +123,15 @@ export function dismissActiveTimePicker(): boolean {
 
 /** 루트 레이아웃(_layout.tsx)에 한 번만 두는 시간 선택 팝업 호스트. */
 export function TimePickerRootHost() {
-  const [, setTick] = useState(0);
+  // activePicker 를 그리는 중에 바로 읽으면, React Compiler 가 처음 값을 기억해 두고 계속 써서
+  // 다음에 열 때도 앞의 내용이 나온다. 그래서 상태에 담아 두고 그 값으로 그린다.
+  const [{ picker }, setShown] = useState(() => ({ picker: activePicker }));
 
   useEffect(() => {
-    return subscribe(() => setTick((t) => t + 1));
+    return subscribe(() => setShown({ picker: activePicker }));
   }, []);
 
-  if (!activePicker || overlaySlotStack.length > 0) return null;
+  if (!picker || overlaySlotStack.length > 0) return null;
 
   return (
     <Modal
@@ -139,7 +141,7 @@ export function TimePickerRootHost() {
       statusBarTranslucent
       supportedOrientations={['portrait', 'landscape', 'landscape-left', 'landscape-right']}
       onRequestClose={() => finishPicker({ kind: 'cancel' })}>
-      <TimePickerBackdrop key={activePicker.id} picker={activePicker} />
+      <TimePickerBackdrop key={picker.id} picker={picker} />
     </Modal>
   );
 }
@@ -149,11 +151,11 @@ export function TimePickerRootHost() {
  */
 export function TimePickerOverlaySlot() {
   const slotId = useId();
-  const [, setTick] = useState(0);
+  const [{ picker }, setShown] = useState(() => ({ picker: activePicker }));
 
   useEffect(() => {
     overlaySlotStack.push(slotId);
-    const unsub = subscribe(() => setTick((t) => t + 1));
+    const unsub = subscribe(() => setShown({ picker: activePicker }));
     notify();
     return () => {
       unsub();
@@ -164,11 +166,11 @@ export function TimePickerOverlaySlot() {
   }, [slotId]);
 
   const topSlot = overlaySlotStack[overlaySlotStack.length - 1];
-  if (!activePicker || topSlot !== slotId) return null;
+  if (!picker || topSlot !== slotId) return null;
 
   return (
     <View style={[StyleSheet.absoluteFill, styles.overlaySlot]} pointerEvents="box-none">
-      <TimePickerBackdrop key={activePicker.id} picker={activePicker} />
+      <TimePickerBackdrop key={picker.id} picker={picker} />
     </View>
   );
 }
