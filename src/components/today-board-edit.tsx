@@ -15,6 +15,7 @@ import {
   Newspaper,
   Repeat,
   RotateCcw,
+  Target,
   Timer,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -82,6 +83,7 @@ const SECTION_META: Record<
 > = {
   weather: { icon: CloudSun, description: '현재 날씨와 시간별 예보' },
   timetable: { icon: CalendarDays, description: '오늘 수업과 주간 시간표' },
+  exams: { icon: Target, description: '다가오는 시험·과제 D-day' },
   routines: { icon: Repeat, description: '시간대별 하루 루틴 체크' },
   todos: { icon: CheckSquare, description: '오늘 해야 할 일 목록' },
   events: { icon: Calendar, description: '오늘 예정된 캘린더 일정' },

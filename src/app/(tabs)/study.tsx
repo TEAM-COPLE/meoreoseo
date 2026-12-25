@@ -1,8 +1,18 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { BarChart3, CalendarDays, GraduationCap, Timer, Trophy, User, Users } from 'lucide-react-native';
+import {
+  BarChart3,
+  CalendarDays,
+  GraduationCap,
+  Target,
+  Timer,
+  Trophy,
+  User,
+  Users,
+} from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { ExamsPanel } from '@/components/study/exams-panel';
 import { GradesPanel, type GradesRequest } from '@/components/study/grades-panel';
 import { StudyGroupsPanel } from '@/components/study/groups-panel';
 import { StudyProfileForm } from '@/components/study/profile-form';
@@ -24,11 +34,12 @@ import { useStudyProfile } from '@/hooks/use-study';
 import { useAuth } from '@/lib/auth';
 import { queryClient } from '@/lib/query';
 
-type Section = 'timer' | 'timetable' | 'grades' | 'records' | 'groups' | 'ranking';
+type Section = 'timer' | 'timetable' | 'exams' | 'grades' | 'records' | 'groups' | 'ranking';
 
 const SECTIONS = [
   { value: 'timer', label: '타이머', icon: Timer },
   { value: 'timetable', label: '시간표', icon: CalendarDays },
+  { value: 'exams', label: '시험', icon: Target },
   { value: 'grades', label: '성적', icon: GraduationCap },
   { value: 'records', label: '기록', icon: BarChart3 },
   { value: 'groups', label: '그룹', icon: Users },
@@ -38,6 +49,7 @@ const SECTIONS = [
 /**
  * 공부 탭.
  * - 타이머: 과목별로 공부 시간을 잰다
+ * - 시험: 시험·과제 날짜를 적고 D-day 를 본다
  * - 성적: 중·고등학생 내신과 대학생 학점을 정리한다
  * - 기록: 연속 공부 일수, 주간 그래프, 월간 달력
  * - 그룹: 친구와 스터디 그룹을 만들어 서로의 공부 시간을 본다
@@ -55,6 +67,7 @@ export default function StudyScreen() {
   const parsedParamSection: Section | null =
     paramSection === 'timer' ||
     paramSection === 'timetable' ||
+    paramSection === 'exams' ||
     paramSection === 'grades' ||
     paramSection === 'records' ||
     paramSection === 'groups' ||
@@ -98,6 +111,7 @@ export default function StudyScreen() {
         Promise.all([
           queryClient.invalidateQueries({ queryKey: ['study-sessions'] }),
           queryClient.invalidateQueries({ queryKey: ['study-subjects'] }),
+          queryClient.invalidateQueries({ queryKey: ['exams'] }),
           queryClient.invalidateQueries({ queryKey: ['grade-courses'] }),
           queryClient.invalidateQueries({ queryKey: ['grade-settings'] }),
           ...(session
@@ -133,7 +147,7 @@ export default function StudyScreen() {
 
       <PanelTransition
         transitionKey={section}
-        orderedKeys={['timer', 'timetable', 'grades', 'records', 'groups', 'ranking']}
+        orderedKeys={['timer', 'timetable', 'exams', 'grades', 'records', 'groups', 'ranking']}
         staggerChildren
         style={styles.sectionPanel}
       >
@@ -182,6 +196,7 @@ export default function StudyScreen() {
             }}
           />
         ) : null}
+        {section === 'exams' ? <ExamsPanel /> : null}
         {section === 'grades' ? <GradesPanel request={gradesRequest} /> : null}
         {section === 'records' ? <StudyRecordsPanel profile={profile.data} /> : null}
         {section === 'groups' && session && profile.data ? <StudyGroupsPanel /> : null}

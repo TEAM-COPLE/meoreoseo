@@ -82,6 +82,8 @@ export function Segmented<T extends string | number>({
               style={({ pressed }) => [
                 styles.item,
                 isOneLine ? styles.itemOneLine : styles.itemWrap,
+                // 한 줄에 7개 이상이면 좁은 휴대폰에서 글자가 잘리지 않게 양옆 여백을 줄인다.
+                isOneLine && options.length > 6 && styles.itemTight,
                 selected && { backgroundColor: activeBg },
                 { opacity: pressed ? 0.78 : 1 },
               ]}>
@@ -142,6 +144,9 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     paddingHorizontal: 6,
+  },
+  itemTight: {
+    paddingHorizontal: 1,
   },
   itemWrap: {
     paddingHorizontal: 10,

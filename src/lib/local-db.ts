@@ -22,6 +22,7 @@ export type LocalTableName =
   | 'study_profiles'
   | 'study_subjects'
   | 'study_sessions'
+  | 'exams'
   | 'workouts'
   | 'body_profiles';
 
@@ -42,6 +43,7 @@ const ALL_TABLES: readonly TableName[] = [
   'study_profiles',
   'study_subjects',
   'study_sessions',
+  'exams',
   'workouts',
   'body_profiles',
 ];
@@ -142,6 +144,7 @@ export type LocalDbSnapshot = {
   studyProfile: StudyProfileRow | null;
   studySubjects: StudySubjectRow[];
   studySessions: StudySessionRow[];
+  exams: ExamRow[];
   workouts: WorkoutRow[];
   bodyProfile: BodyProfileRow | null;
 };
@@ -163,6 +166,7 @@ export async function readLocalSnapshot(): Promise<LocalDbSnapshot> {
     studyProfiles,
     studySubjects,
     studySessions,
+    exams,
     workouts,
     bodyProfiles,
   ] = await Promise.all([
@@ -180,6 +184,7 @@ export async function readLocalSnapshot(): Promise<LocalDbSnapshot> {
     readTable<StudyProfileRow>('study_profiles'),
     readTable<StudySubjectRow>('study_subjects'),
     readTable<StudySessionRow>('study_sessions'),
+    readTable<ExamRow>('exams'),
     readTable<WorkoutRow>('workouts'),
     readTable<BodyProfileRow>('body_profiles'),
   ]);
@@ -198,6 +203,7 @@ export async function readLocalSnapshot(): Promise<LocalDbSnapshot> {
     studyProfile: studyProfiles[0] ?? null,
     studySubjects,
     studySessions,
+    exams,
     workouts,
     bodyProfile: bodyProfiles[0] ?? null,
   };
@@ -223,6 +229,7 @@ export async function replaceLocalSnapshot(snapshot: LocalDbSnapshot): Promise<v
     ),
     withTableLock('study_subjects', () => writeTable('study_subjects', snapshot.studySubjects)),
     withTableLock('study_sessions', () => writeTable('study_sessions', snapshot.studySessions)),
+    withTableLock('exams', () => writeTable('exams', snapshot.exams)),
     withTableLock('workouts', () => writeTable('workouts', snapshot.workouts)),
     withTableLock('body_profiles', () =>
       writeTable('body_profiles', snapshot.bodyProfile ? [snapshot.bodyProfile] : []),
@@ -979,6 +986,15 @@ export async function localDeleteStudySubject(id: string): Promise<void> {
       );
     }
   });
+  await withTableLock('exams', async () => {
+    const exams = await readTable<ExamRow>('exams');
+    if (exams.some((e) => e.subject_id === id)) {
+      await writeTable(
+        'exams',
+        exams.map((e) => (e.subject_id === id ? { ...e, subject_id: null } : e)),
+      );
+    }
+  });
 }
 
 export async function localListStudySessions(
@@ -1018,6 +1034,47 @@ export async function localDeleteStudySession(id: string): Promise<void> {
   await withTableLock('study_sessions', async () => {
     const rows = await readTable<StudySessionRow>('study_sessions');
     await writeTable('study_sessions', rows.filter((row) => row.id !== id));
+  });
+}
+
+// ───────────────────────── 시험·과제 (exams) ─────────────────────────
+
+type ExamRow = Tables<'exams'>;
+export type LocalExamValues = Omit<ExamRow, 'id' | 'user_id' | 'created_at'>;
+
+export async function localListExams(): Promise<ExamRow[]> {
+  const rows = await readTable<ExamRow>('exams');
+  return [...rows].sort((a, b) => cmpAsc(a.due_date, b.due_date));
+}
+
+export async function localSaveExam(
+  vars:
+    | { id?: undefined; values: LocalExamValues }
+    | { id: string; values: Partial<LocalExamValues> },
+): Promise<void> {
+  await withTableLock('exams', async () => {
+    const rows = await readTable<ExamRow>('exams');
+    if (vars.id !== undefined) {
+      await writeTable(
+        'exams',
+        rows.map((row) => (row.id === vars.id ? { ...row, ...vars.values } : row)),
+      );
+      return;
+    }
+    const created: ExamRow = {
+      ...vars.values,
+      id: generateId(),
+      user_id: DEV_USER_ID,
+      created_at: new Date().toISOString(),
+    };
+    await writeTable('exams', [...rows, created]);
+  });
+}
+
+export async function localDeleteExam(id: string): Promise<void> {
+  await withTableLock('exams', async () => {
+    const rows = await readTable<ExamRow>('exams');
+    await writeTable('exams', rows.filter((row) => row.id !== id));
   });
 }
 

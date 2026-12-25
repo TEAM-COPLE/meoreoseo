@@ -6,6 +6,7 @@ import {
 } from './clock-format';
 import type { Tables } from './database.types';
 import { addDays, formatDate, parseISODate, toISODate } from './dates';
+import { daysUntil, ddayLabel, examKindLabel, examWhen, isUpcomingExam, type Exam } from './exams';
 import { todoStartOf } from './repeat';
 import { routineHourMinute, routinesForDate, routineTimeLabel, type Routine } from './routines';
 import type { TimetableCourse } from './timetable';
@@ -60,6 +61,10 @@ export type NotificationSettings = {
   /** 대학교 시간표: 다음 강의 시작 몇 분/시간 전 알림 */
   timetableBefore: boolean;
   timetableBeforeMinutes: number;
+  /** 시험·과제: 7일 전, 3일 전, 하루 전에 정한 시각에 알림 */
+  exams: boolean;
+  examHour: number;
+  examMinute: number;
 };
 
 /** 아침 브리핑을 보내는 기본 시각(오전 7시) */
@@ -81,6 +86,13 @@ export const MORNING_HOUR = 9;
 export const HABIT_HOUR = 21;
 /** 일정 시작 몇 분 전에 알릴지(기본 10분 전) */
 export const EVENT_LEAD_MINUTES = 10;
+
+/** 시험·과제를 알리는 기본 시각(오후 6시). 학교가 끝나고 공부를 시작하기 좋은 때로 둔다. */
+export const EXAM_HOUR = 18;
+/** 시험·과제를 며칠 전에 알릴지 */
+const EXAM_LEAD_DAYS: readonly number[] = [7, 3, 1];
+/** 아침 브리핑에는 이 날수 안으로 다가온 시험·과제만 넣는다. */
+const EXAM_BRIEFING_DAYS = 7;
 
 export const DEFAULT_SETTINGS: NotificationSettings = {
   enabled: false,
@@ -107,6 +119,9 @@ export const DEFAULT_SETTINGS: NotificationSettings = {
   timetableDailyMinute: 0,
   timetableBefore: true,
   timetableBeforeMinutes: 60,
+  exams: true,
+  examHour: EXAM_HOUR,
+  examMinute: 0,
 };
 /** 일정을 며칠 뒤까지 미리 예약해 둘지 */
 export const EVENT_DAYS_AHEAD = 30;
@@ -122,6 +137,10 @@ const MAX_ROUTINE_REMINDERS = 100;
 const TIMETABLE_DAYS_AHEAD = 7;
 /** 시간표 강의 알림의 최대 개수 */
 const MAX_TIMETABLE_REMINDERS = 80;
+/** 시험·과제 알림의 최대 개수 */
+const MAX_EXAM_REMINDERS = 30;
+/** 시험·과제 알림을 누르면 열 화면 */
+export const EXAMS_PATH = '/study?section=exams';
 
 /** 예약할 알림 하나 */
 export type Reminder = {
@@ -147,7 +166,21 @@ export type ReminderData = {
   routinesDoneToday?: ReadonlySet<string>;
   /** 활성 학기의 대학교 시간표 과목 목록 */
   timetableCourses?: Pick<TimetableCourse, 'name' | 'room' | 'slots'>[];
+  /** 시험·과제. 아직 못 받았으면 비워 둔다. */
+  exams?: ReminderExam[];
 };
+
+/** 알림에 쓸 시험·과제 정보. subjectName 은 연결한 과목 이름이다. */
+export type ReminderExam = Pick<
+  Exam,
+  'kind' | 'title' | 'due_date' | 'due_time' | 'memo' | 'done'
+> & { subjectName?: string | null };
+
+/** 과목 이름을 앞에 붙인 시험 이름. 이름에 이미 과목이 들어 있으면 그대로 쓴다. */
+function examName(exam: ReminderExam): string {
+  const subject = exam.subjectName;
+  return subject && !exam.title.includes(subject) ? `${subject} ${exam.title}` : exam.title;
+}
 
 /** 브리핑 알림의 날씨 한 줄. 예: "🌧️ 광명 5°/9° 비 · 비 60% ☂️ 우산 챙기세요" */
 function weatherLine(city: string, day: DayForecast): string {
@@ -194,7 +227,22 @@ function briefingFor(
     lines.push(`📅 ${when}${first.title}${more}`);
   }
 
-  if (todos.length === 0 && events.length === 0) lines.push('오늘은 예정된 할 일과 일정이 없어요.');
+  // 일주일 안으로 다가온 시험·과제. 가장 가까운 것 하나를 보여준다.
+  const exams = (data.exams ?? [])
+    .filter((exam) => {
+      const days = daysUntil(exam.due_date, date);
+      return !exam.done && days >= 0 && days <= EXAM_BRIEFING_DAYS;
+    })
+    .sort((a, b) => a.due_date.localeCompare(b.due_date));
+  const examLine =
+    exams.length > 0
+      ? `🎯 ${ddayLabel(daysUntil(exams[0].due_date, date))} ${examName(exams[0])}${
+          exams.length > 1 ? ` 외 ${exams.length - 1}개` : ''
+        }`
+      : null;
+  if (examLine) lines.push(examLine);
+
+  if (todos.length === 0 && events.length === 0 && !examLine) lines.push('오늘은 예정된 할 일과 일정이 없어요.');
   if (extraLine) lines.push(extraLine);
 
   return {
@@ -330,11 +378,60 @@ export function buildReminders(
     today,
     clockFormat,
   );
+  const examReminders =
+    (settings.exams ?? true)
+      ? buildExamReminders(settings, data.exams ?? [], today, clockFormat)
+      : [];
   return [
     ...upcoming(reminders, MAX_REMINDERS),
     ...upcoming(routineReminders, MAX_ROUTINE_REMINDERS),
     ...upcoming(timetableReminders, MAX_TIMETABLE_REMINDERS),
+    ...upcoming(examReminders, MAX_EXAM_REMINDERS),
   ].sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+
+/**
+ * 시험·과제 알림: 7일 전, 3일 전, 하루 전.
+ * 시험 기간에는 같은 날 알릴 것이 여러 개일 수 있어서, 하루에 알림 하나로 묶는다.
+ */
+function buildExamReminders(
+  settings: NotificationSettings,
+  exams: readonly ReminderExam[],
+  today: string,
+  clockFormat?: ClockFormat,
+): Reminder[] {
+  const byDay = new Map<string, { exam: ReminderExam; lead: number }[]>();
+  for (const exam of exams) {
+    if (!isUpcomingExam(exam, today)) continue;
+    for (const lead of EXAM_LEAD_DAYS) {
+      const day = addDays(exam.due_date, -lead);
+      if (day < today) continue;
+      byDay.set(day, [...(byDay.get(day) ?? []), { exam, lead }]);
+    }
+  }
+
+  return [...byDay].map(([day, items]) => {
+    items.sort((a, b) => a.lead - b.lead);
+    const fireAt = at(day, settings.examHour ?? EXAM_HOUR, settings.examMinute ?? 0);
+    if (items.length === 1) {
+      const { exam, lead } = items[0];
+      const memo = exam.memo?.replace(/\s+/g, ' ').trim();
+      return {
+        at: fireAt,
+        title: `🎯 ${ddayLabel(lead)} ${examName(exam)}`,
+        body: [`${examKindLabel(exam.kind)} · ${examWhen(exam, clockFormat)}`, memo]
+          .filter(Boolean)
+          .join('\n'),
+        url: EXAMS_PATH,
+      };
+    }
+    return {
+      at: fireAt,
+      title: `🎯 다가오는 시험·과제 ${items.length}개`,
+      body: items.map(({ exam, lead }) => `${ddayLabel(lead)} ${examName(exam)}`).join('\n'),
+      url: EXAMS_PATH,
+    };
+  });
 }
 
 function formatLectureLeadText(minutes: number): string {

@@ -12,6 +12,7 @@ import {
   Newspaper,
   Repeat,
   Sun,
+  Target,
 } from 'lucide-react-native';
 import { type ReactNode, useState } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Switch, View } from 'react-native';
@@ -42,6 +43,7 @@ type EditingTarget =
   | 'habits'
   | 'timetableDaily'
   | 'timetableBefore'
+  | 'exams'
   | null;
 
 const LEAD_OPTIONS = [
@@ -110,6 +112,7 @@ export function NotificationSettingsCard() {
     settings.habits,
     settings.timetableDaily,
     settings.timetableBefore,
+    settings.exams,
   ].filter(Boolean).length;
 
   function update(changes: Partial<NotificationSettings>) {
@@ -257,8 +260,18 @@ export function NotificationSettingsCard() {
             />
           </SectionGroup>
 
-          {/* 그룹 2: 대학교 시간표 */}
-          <SectionGroup title="대학교 시간표">
+          {/* 그룹 2: 공부 · 시간표 */}
+          <SectionGroup title="공부 · 시간표">
+            <Row
+              icon={<Target size={15} color={settings.exams ? theme.tint : theme.textSecondary} />}
+              label="시험·과제 D-day"
+              description="7일 전, 3일 전, 하루 전에 알림"
+              value={settings.exams}
+              onChange={(exams) => update({ exams })}
+              timeText={`그날 ${formatTimeLabel(settings.examHour, settings.examMinute)}`}
+              onEditTime={() => setEditing('exams')}
+              isFirst
+            />
             <Row
               icon={
                 <GraduationCap
@@ -272,7 +285,6 @@ export function NotificationSettingsCard() {
               onChange={(timetableDaily) => update({ timetableDaily })}
               timeText={`매일 ${formatTimeLabel(settings.timetableDailyHour, settings.timetableDailyMinute)}`}
               onEditTime={() => setEditing('timetableDaily')}
-              isFirst
             />
             <Row
               icon={
@@ -467,6 +479,7 @@ const TARGET_TITLES: Record<Exclude<EditingTarget, null>, string> = {
   habits: '습관 알림 시각',
   timetableDaily: '오늘의 강의 요약 시각',
   timetableBefore: '다음 강의 시작 전 알림',
+  exams: '시험·과제 알림 시각',
 };
 
 function NotificationTimeModal({
@@ -491,7 +504,9 @@ function NotificationTimeModal({
           ? settings.habitHour
           : target === 'timetableDaily'
             ? settings.timetableDailyHour
-            : settings.allDayEventHour;
+            : target === 'exams'
+              ? settings.examHour
+              : settings.allDayEventHour;
   const initialMinute =
     target === 'briefing'
       ? settings.briefingMinute
@@ -503,7 +518,9 @@ function NotificationTimeModal({
           ? settings.habitMinute
           : target === 'timetableDaily'
             ? settings.timetableDailyMinute
-            : settings.allDayEventMinute;
+            : target === 'exams'
+              ? settings.examMinute
+              : settings.allDayEventMinute;
 
   const [hour, setHour] = useState(initialHour);
   const [minute, setMinute] = useState(initialMinute);
@@ -522,6 +539,8 @@ function NotificationTimeModal({
       onSave({ habitHour: hour, habitMinute: minute });
     } else if (target === 'timetableDaily') {
       onSave({ timetableDailyHour: hour, timetableDailyMinute: minute });
+    } else if (target === 'exams') {
+      onSave({ examHour: hour, examMinute: minute });
     } else if (target === 'timetableBefore') {
       onSave({ timetableBeforeMinutes: lectureLeadMinutes });
     } else {
