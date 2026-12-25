@@ -45,6 +45,7 @@ const PERSISTABLE_ROOTS = new Set([
   'routine-logs',
   'grade-courses',
   'grade-settings',
+  'exams',
   'workouts',
   'body-profile',
   // 헬스 기록 전체('gym-history')는 커서 여기에 넣지 않는다. hooks/use-gym.ts 가 따로 보관한다.

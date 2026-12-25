@@ -27,6 +27,7 @@ const SOURCE_LABELS: Record<string, string> = {
   "habit-logs": "습관 기록",
   "grade-courses": "성적",
   "grade-settings": "성적 설정",
+  exams: "시험·과제",
   workouts: "운동 기록",
   "body-profile": "신체 정보",
   "body-logs": "몸 기록",

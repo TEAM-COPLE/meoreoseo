@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth';
 export type TodaySectionId =
   | 'weather'
   | 'timetable'
+  | 'exams'
   | 'routines'
   | 'todos'
   | 'events'
@@ -18,6 +19,7 @@ export type TodaySectionId =
 export const DEFAULT_TODAY_ORDER: readonly TodaySectionId[] = [
   'weather',
   'timetable',
+  'exams',
   'routines',
   'todos',
   'events',
@@ -30,6 +32,7 @@ export const DEFAULT_TODAY_ORDER: readonly TodaySectionId[] = [
 export const TODAY_SECTION_LABELS: Record<TodaySectionId, string> = {
   weather: '날씨',
   timetable: '시간표',
+  exams: '시험·과제',
   routines: '하루 루틴',
   todos: '할 일',
   events: '일정',
@@ -72,12 +75,12 @@ export function createDefaultWebBoard(
       columns:
         weatherMode === 'block'
           ? [
-              ['todos', 'events', 'habits'],
+              ['todos', 'events', 'exams', 'habits'],
               ['timetable', 'routines'],
               ['weather', 'study', 'workouts'],
             ]
           : [
-              ['todos', 'events'],
+              ['todos', 'events', 'exams'],
               ['timetable', 'routines'],
               ['study', 'habits', 'workouts'],
             ],
@@ -90,11 +93,11 @@ export function createDefaultWebBoard(
     columns:
       weatherMode === 'block'
         ? [
-            ['todos', 'events', 'routines', 'habits'],
+            ['todos', 'events', 'exams', 'routines', 'habits'],
             ['weather', 'timetable', 'study', 'workouts'],
           ]
         : [
-            ['todos', 'events', 'routines'],
+            ['todos', 'events', 'exams', 'routines'],
             ['timetable', 'study', 'habits', 'workouts'],
           ],
     bottom: ['news'],
@@ -132,6 +135,7 @@ function isSectionId(value: unknown): value is TodaySectionId {
   return (
     value === 'weather' ||
     value === 'timetable' ||
+    value === 'exams' ||
     value === 'routines' ||
     value === 'todos' ||
     value === 'events' ||

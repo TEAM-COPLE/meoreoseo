@@ -6,9 +6,11 @@ import { AppState } from 'react-native';
 import { LIVE_SESSION_URL, openLiveSession } from '@/components/gym/open-live';
 import { useClockFormat } from '@/hooks/use-clock-format';
 import { useUpcomingEvents } from '@/hooks/use-events';
+import { useExams } from '@/hooks/use-exams';
 import { useHabitLogs, useHabits } from '@/hooks/use-habits';
 import { useNotificationSettings } from '@/hooks/use-notification-settings';
 import { useRoutineLogs, useRoutines } from '@/hooks/use-routines';
+import { useStudySubjects } from '@/hooks/use-study';
 import { useTodayISO } from '@/hooks/use-today';
 import { useTodos } from '@/hooks/use-todos';
 import { useWeather, useWeatherCity } from '@/hooks/use-weather';
@@ -26,7 +28,7 @@ import { loadTimetableStore } from '@/lib/timetable';
  * 화면에는 아무것도 그리지 않고, 휴대폰의 예약 알림을 데이터와 맞춰 주는 부품.
  * 로그인해 있는 동안 src/app/_layout.tsx 에 놓여 있다.
  *
- * 할 일·일정·습관·루틴·알림 설정 중 하나라도 바뀌면 예약 알림을 다시 만든다.
+ * 할 일·일정·습관·루틴·시험·알림 설정 중 하나라도 바뀌면 예약 알림을 다시 만든다.
  */
 export function NotificationSync() {
   const { userId } = useAuth();
@@ -51,6 +53,8 @@ export function NotificationSync() {
   const logsQuery = useHabitLogs(enabled);
   const routinesQuery = useRoutines(enabled);
   const routineLogsQuery = useRoutineLogs(enabled);
+  const examsQuery = useExams(enabled);
+  const subjectsQuery = useStudySubjects();
   // 데이터를 다 받아왔거나, 받다가 실패해서 더 기다릴 필요가 없는 상태인지.
   // 하나가 실패했다고 다른 알림(특히 루틴·시간표)까지 멈추지 않게, 실패한 것은 빈 목록으로 본다.
   const allSettled = [
@@ -60,6 +64,8 @@ export function NotificationSync() {
     logsQuery,
     routinesQuery,
     routineLogsQuery,
+    examsQuery,
+    subjectsQuery,
   ].every((query) => query.data !== undefined || query.isError);
   const todos = todosQuery.data;
   const events = eventsQuery.data;
@@ -67,6 +73,8 @@ export function NotificationSync() {
   const logs = logsQuery.data;
   const routines = routinesQuery.data;
   const routineLogs = routineLogsQuery.data;
+  const exams = examsQuery.data;
+  const subjects = subjectsQuery.data;
   const timetableCourses = useQuery({
     queryKey: ['timetable-notifications', userId],
     enabled: enabled && userId !== null,
@@ -112,6 +120,7 @@ export function NotificationSync() {
     const gen = ++syncGenRef.current;
     const habitList = habits ?? [];
     const routineList = routines ?? [];
+    const subjectNames = new Map((subjects ?? []).map((subject) => [subject.id, subject.name]));
     const reminders = buildReminders(settings, {
       todos: todos ?? [],
       events: events ?? [],
@@ -125,6 +134,10 @@ export function NotificationSync() {
           .map((routine) => routine.id),
       ),
       timetableCourses: timetableCourses ?? [],
+      exams: (exams ?? []).map((exam) => ({
+        ...exam,
+        subjectName: exam.subject_id ? subjectNames.get(exam.subject_id) : null,
+      })),
     }, new Date(), clockFormat);
     const remindersKey = JSON.stringify(
       reminders.map((r) => [r.at.getTime(), r.title, r.body]),
@@ -164,6 +177,8 @@ export function NotificationSync() {
     routines,
     routineLogs,
     timetableCourses,
+    exams,
+    subjects,
     forecastKey,
     wakeCount,
     clockFormat,

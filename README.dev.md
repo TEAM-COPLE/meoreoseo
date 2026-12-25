@@ -59,6 +59,19 @@ git log --oneline HEAD..origin/main
   (Expo 빌드 서버·Vercel 은 그쪽이 알려주는 값, 내 컴퓨터는 `git` 에서 읽는다).
 - 업데이트(`eas update`)는 커밋을 마친 뒤 보낸다. 그래야 버전 정보에 정확한 커밋 번호가 남는다.
 
+### 버전 번호 정하기
+
+버전은 `1.1.3` 처럼 번호 세 개로 쓴다. 바꾼 내용에 따라 올리는 자리가 다르다.
+
+| 자리 | 올리는 때 | 예 |
+| --- | --- | --- |
+| 첫 번째 | 프레임을 바꿀 때 | 1.1.3 → 2.0.0 |
+| 두 번째 | 새 기능을 추가할 때 | 1.1.3 → 1.2.0 |
+| 세 번째 | 기능 추가 없이 고칠 때 (있는 기능의 패치, 버그 패치) | 1.1.3 → 1.1.4 |
+
+- 번호는 `version.json` 에서 고친 뒤 `npm run version:sync` 로 다른 파일(`app.json`, `package.json` 등)에 맞춘다.
+- 번호를 바꾸면 이미 설치한 앱에는 업데이트가 가지 않는다. 그래서 APK 를 새로 만들 때 함께 올린다.
+
 비밀 값(Supabase secret key, 구글·카카오 Client Secret)은 저장소에 올리지 않는다.
 
 ## 사용 기술
@@ -177,7 +190,7 @@ npx eas-cli@latest update --channel preview --environment preview --message "바
 ```
 
 - `preview` 프로필로 만든 APK 는 `preview` 채널의 업데이트를 받는다(`eas.json`).
-- 업데이트는 **같은 앱 버전**(`app.json` 의 `version`)의 APK 에만 간다(`runtimeVersion` 정책 `appVersion`).
+- 업데이트는 **같은 앱 버전**(`app.json` 의 `version`)의 APK 에만 간다(`runtimeVersion` 정책 `fingerprint`, 버전 번호도 계산에 들어간다).
 - 아래처럼 휴대폰 쪽(네이티브) 부분이 바뀌면 업데이트로는 안 된다.
   `app.json` 의 `version` 을 올리고(예: 1.0.0 → 1.1.0) APK 를 새로 만든다.
   - 새 라이브러리 설치(`npx expo install ...`) 중 네이티브 코드가 있는 것

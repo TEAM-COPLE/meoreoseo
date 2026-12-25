@@ -6,6 +6,7 @@ import {
   localGetBodyProfile,
   localGetGymSettings,
   localListBodyLogs,
+  localListExams,
   localListGradeCourses,
   localListGymExercises,
   localListGymRoutines,
@@ -47,6 +48,7 @@ async function fetchAllData() {
       habits,
       routines,
       studySessions,
+      exams,
       workouts,
       bodyProfile,
       gymRoutines,
@@ -60,6 +62,7 @@ async function fetchAllData() {
       localListHabits(),
       localListRoutines(),
       localListStudySessions('1970-01-01', '2999-12-31'),
+      localListExams(),
       localListWorkouts('1970-01-01', '2999-12-31'),
       localGetBodyProfile(),
       localListGymRoutines(),
@@ -74,6 +77,7 @@ async function fetchAllData() {
       habits,
       routines,
       studySessions,
+      exams,
       workouts,
       bodyProfile,
       gymRoutines,
@@ -90,6 +94,7 @@ async function fetchAllData() {
     habitsRes,
     routinesRes,
     studyRes,
+    examsRes,
     workoutsRes,
     bodyRes,
     gymRoutinesRes,
@@ -107,6 +112,7 @@ async function fetchAllData() {
       .select('*')
       .eq('user_id', uid)
       .order('started_at', { ascending: false }),
+    supabase.from('exams').select('*').eq('user_id', uid).order('due_date', { ascending: true }),
     supabase
       .from('workouts')
       .select('*')
@@ -130,6 +136,7 @@ async function fetchAllData() {
     habitsRes.error ??
     routinesRes.error ??
     studyRes.error ??
+    examsRes.error ??
     workoutsRes.error ??
     bodyRes.error ??
     gymRoutinesRes.error ??
@@ -147,6 +154,7 @@ async function fetchAllData() {
     habits: habitsRes.data ?? [],
     routines: routinesRes.data ?? [],
     studySessions: studyRes.data ?? [],
+    exams: examsRes.data ?? [],
     workouts: workoutsRes.data ?? [],
     bodyProfile: bodyRes.data ?? null,
     gymRoutines: gymRoutinesRes.data ?? [],

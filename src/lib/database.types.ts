@@ -275,6 +275,24 @@ type TimetableCourseRow = {
   updated_at: string;
 };
 
+/** 시험이나 과제 한 건 */
+type ExamRow = {
+  id: string;
+  user_id: string;
+  kind: 'exam' | 'assignment';
+  title: string;
+  /** 연결한 공부 과목의 id (없으면 null) */
+  subject_id: string | null;
+  /** 시험 보는 날 또는 과제 마감일 */
+  due_date: string;
+  due_time: string | null;
+  /** 시험 범위나 과제 내용 */
+  memo: string | null;
+  /** 끝냈는지 */
+  done: boolean;
+  created_at: string;
+};
+
 /** 운동 기록 한 건. 예: 벤치프레스 3세트, 러닝 30분 */
 type WorkoutRow = {
   id: string;
@@ -477,6 +495,17 @@ export type Database = {
       error_logs: Table<
         ErrorLogRow,
         'id' | 'user_id' | 'created_at' | 'detail' | 'app_version'
+      >;
+      exams: Table<
+        ExamRow,
+        | 'id'
+        | 'user_id'
+        | 'kind'
+        | 'subject_id'
+        | 'due_time'
+        | 'memo'
+        | 'done'
+        | 'created_at'
       >;
       workouts: Table<
         WorkoutRow,

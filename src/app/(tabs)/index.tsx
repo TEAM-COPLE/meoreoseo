@@ -22,6 +22,7 @@ import {
     Rocket,
     Search,
     Sun,
+    Target,
     Timer,
     type LucideIcon,
 } from "lucide-react-native";
@@ -65,6 +66,8 @@ import {
     BoardDragController,
     MobileTodayEditBoard,
 } from "@/components/today-board-edit";
+import { ExamForm } from "@/components/study/exam-form";
+import { TodayExamBody } from "@/components/today-exam-section";
 import { TodayTimetableBody } from "@/components/today-timetable-section";
 import { TodayWebGrid } from "@/components/today-web-grid";
 import { TodayWebHeader } from "@/components/today-web-header";
@@ -235,6 +238,16 @@ export default function TodayScreen() {
         return (
           <TimetableSection
             key={id}
+            index={index}
+            collapsed={isCollapsed}
+            onToggleCollapse={onToggleCollapse}
+          />
+        );
+      case "exams":
+        return (
+          <ExamSection
+            key={id}
+            today={today}
             index={index}
             collapsed={isCollapsed}
             onToggleCollapse={onToggleCollapse}
@@ -1403,6 +1416,38 @@ function TimetableSection({
       }
     >
       {!collapsed ? <TodayTimetableBody /> : null}
+    </Section>
+  );
+}
+
+/** 다가오는 시험·과제와 D-day. 전체 목록은 공부 탭의 "시험"에서 본다. */
+function ExamSection({
+  today,
+  index,
+  collapsed,
+  onToggleCollapse,
+}: {
+  today: string;
+  index: number;
+  collapsed: boolean;
+  onToggleCollapse: () => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  return (
+    <Section
+      index={index}
+      collapsed={collapsed}
+      onToggleCollapse={onToggleCollapse}
+      title="시험·과제"
+      icon={Target}
+      onQuickAdd={() => setAdding(true)}
+      linkLabel="전체 보기"
+      onLink={() =>
+        router.push({ pathname: "/study", params: { section: "exams" } })
+      }
+    >
+      {!collapsed ? <TodayExamBody today={today} /> : null}
+      {adding ? <ExamForm exam={null} onClose={() => setAdding(false)} /> : null}
     </Section>
   );
 }

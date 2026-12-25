@@ -47,6 +47,7 @@ function snapshotHasData(s: LocalDbSnapshot): boolean {
     s.studyProfile !== null ||
     s.studySubjects.length > 0 ||
     s.studySessions.length > 0 ||
+    s.exams.length > 0 ||
     s.workouts.length > 0 ||
     s.bodyProfile !== null ||
     s.gymRoutines.length > 0 ||
@@ -423,6 +424,34 @@ export async function migrateOfflineDataToCloud(
     if (ok) succeededTables.push('study_sessions');
   }
 
+  // 7-2. 시험·과제 (과목 FK 충돌 시 해당 행만 subject_id 를 비우고 재시도)
+  if (snapshot.exams.length > 0 && !failedTables.includes('study_subjects')) {
+    let ok = true;
+    const rows: Database['public']['Tables']['exams']['Insert'][] = snapshot.exams.map((e) => ({
+      ...e,
+      user_id: userId,
+    }));
+    outerExams: for (const batch of chunked(rows)) {
+      const { error } = await supabase.from('exams').upsert(batch, { onConflict: 'id' });
+      if (error) {
+        for (const row of batch) {
+          let single = await supabase.from('exams').upsert(row, { onConflict: 'id' });
+          if (single.error?.code === '23503' && row.subject_id) {
+            single = await supabase
+              .from('exams')
+              .upsert({ ...row, subject_id: null }, { onConflict: 'id' });
+          }
+          if (single.error) {
+            failedTables.push('exams');
+            ok = false;
+            break outerExams;
+          }
+        }
+      }
+    }
+    if (ok) succeededTables.push('exams');
+  }
+
   // 8. 공부 프로필 (클라우드에 이미 프로필이 있으면 유지, 닉네임 중복 시 조용히 건너뜀)
   if (snapshot.studyProfile) {
     const { data: existingProfile } = await supabase
@@ -629,6 +658,7 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
     profileRes,
     subjectsRes,
     sessionsRes,
+    examsRes,
     workoutsRes,
     bodyProfileRes,
     gymRoutinesRes,
@@ -650,6 +680,7 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
     supabase.from('study_profiles').select('*').eq('user_id', userId).maybeSingle(),
     supabase.from('study_subjects').select('*').eq('user_id', userId),
     supabase.from('study_sessions').select('*').eq('user_id', userId),
+    supabase.from('exams').select('*').eq('user_id', userId),
     supabase.from('workouts').select('*').eq('user_id', userId),
     supabase.from('body_profiles').select('*').eq('user_id', userId).maybeSingle(),
     supabase.from('gym_routines').select('*').eq('user_id', userId),
@@ -673,6 +704,7 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
     profileRes.error,
     subjectsRes.error,
     sessionsRes.error,
+    examsRes.error,
     workoutsRes.error,
     bodyProfileRes.error,
     gymRoutinesRes.error,
@@ -726,6 +758,7 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
     studyProfile: profileRes.data ? { ...profileRes.data, user_id: DEV_USER_ID } : null,
     studySubjects: (subjectsRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
     studySessions: (sessionsRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
+    exams: (examsRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
     workouts: (workoutsRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
     bodyProfile: bodyProfileRes.data
       ? { ...bodyProfileRes.data, user_id: DEV_USER_ID }
