@@ -48,7 +48,11 @@ function snapshotHasData(s: LocalDbSnapshot): boolean {
     s.studySubjects.length > 0 ||
     s.studySessions.length > 0 ||
     s.workouts.length > 0 ||
-    s.bodyProfile !== null
+    s.bodyProfile !== null ||
+    s.gymRoutines.length > 0 ||
+    s.gymExercises.length > 0 ||
+    s.gymSettings !== null ||
+    s.bodyLogs.length > 0
   );
 }
 
@@ -81,7 +85,8 @@ async function moveDeviceFirstData(userId: string): Promise<boolean> {
 /**
  * 오프라인 모드에서 기기에 저장한 로컬 데이터를 로그인한 계정의 Supabase DB 로 옮긴다.
  * - 각 행의 UUID 를 유지해 upsert 하므로, 클라우드 ↔ 오프라인을 오가도 중복이 생기지 않는다.
- * - 외래 키 순서(tags → todos/events, habits → habit_logs, routines → routine_logs, study_subjects → study_sessions)를 지킨다.
+ * - 외래 키 순서(tags → todos/events, habits → habit_logs, routines → routine_logs, study_subjects → study_sessions,
+ *   gym_routines → workouts)를 지킨다.
  * - 모든 테이블이 성공적으로 올라가면 기기 내 오프라인 저장소를 비운다.
  */
 export async function migrateOfflineDataToCloud(
@@ -475,8 +480,76 @@ export async function migrateOfflineDataToCloud(
     }
   }
 
-  // 10. 운동 기록 + 신체 정보 (신체 정보는 더 최근에 고친 쪽을 남긴다)
-  if (snapshot.workouts.length > 0) {
+  // 10. 헬스 루틴 + 직접 만든 종목 + 몸 기록 (루틴은 운동 기록이 가리키므로 먼저 올린다)
+  if (snapshot.gymRoutines.length > 0) {
+    let ok = true;
+    const rows: Database['public']['Tables']['gym_routines']['Insert'][] =
+      snapshot.gymRoutines.map((r) => ({ ...r, user_id: userId }));
+    for (const batch of chunked(rows)) {
+      const { error } = await supabase.from('gym_routines').upsert(batch, { onConflict: 'id' });
+      if (error) {
+        failedTables.push('gym_routines');
+        ok = false;
+        break;
+      }
+    }
+    if (ok) succeededTables.push('gym_routines');
+  }
+  if (snapshot.gymExercises.length > 0) {
+    let ok = true;
+    const rows: Database['public']['Tables']['gym_exercises']['Insert'][] =
+      snapshot.gymExercises.map((e) => ({ ...e, user_id: userId }));
+    for (const batch of chunked(rows)) {
+      const { error } = await supabase.from('gym_exercises').upsert(batch, { onConflict: 'id' });
+      if (error) {
+        failedTables.push('gym_exercises');
+        ok = false;
+        break;
+      }
+    }
+    if (ok) succeededTables.push('gym_exercises');
+  }
+  if (snapshot.bodyLogs.length > 0) {
+    let ok = true;
+    const rows: Database['public']['Tables']['body_logs']['Insert'][] = snapshot.bodyLogs.map(
+      (b) => ({ ...b, user_id: userId }),
+    );
+    for (const batch of chunked(rows)) {
+      // 하루에 한 줄이라 같은 날짜의 기록이 서버에 있으면 그 줄을 고친다.
+      const { error } = await supabase
+        .from('body_logs')
+        .upsert(batch, { onConflict: 'user_id,log_date' });
+      if (error) {
+        failedTables.push('body_logs');
+        ok = false;
+        break;
+      }
+    }
+    if (ok) succeededTables.push('body_logs');
+  }
+  // 헬스 설정은 더 최근에 고친 쪽을 남긴다.
+  if (snapshot.gymSettings) {
+    const local = snapshot.gymSettings;
+    const { data: cloud, error: readError } = await supabase
+      .from('gym_settings')
+      .select('updated_at')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (readError) {
+      failedTables.push('gym_settings');
+    } else if (!cloud || Date.parse(cloud.updated_at) < Date.parse(local.updated_at)) {
+      const { error } = await supabase
+        .from('gym_settings')
+        .upsert({ ...local, user_id: userId }, { onConflict: 'user_id' });
+      if (error) failedTables.push('gym_settings');
+      else succeededTables.push('gym_settings');
+    } else {
+      succeededTables.push('gym_settings');
+    }
+  }
+
+  // 10-1. 운동 기록 + 신체 정보 (신체 정보는 더 최근에 고친 쪽을 남긴다)
+  if (snapshot.workouts.length > 0 && !failedTables.includes('gym_routines')) {
     let ok = true;
     const rows: Database['public']['Tables']['workouts']['Insert'][] = snapshot.workouts.map(
       (w) => ({ ...w, user_id: userId }),
@@ -558,6 +631,10 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
     sessionsRes,
     workoutsRes,
     bodyProfileRes,
+    gymRoutinesRes,
+    gymExercisesRes,
+    gymSettingsRes,
+    bodyLogsRes,
   ] = await Promise.all([
     supabase.from('tags').select('*').eq('user_id', userId),
     supabase.from('todos').select('*').eq('user_id', userId),
@@ -575,6 +652,10 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
     supabase.from('study_sessions').select('*').eq('user_id', userId),
     supabase.from('workouts').select('*').eq('user_id', userId),
     supabase.from('body_profiles').select('*').eq('user_id', userId).maybeSingle(),
+    supabase.from('gym_routines').select('*').eq('user_id', userId),
+    supabase.from('gym_exercises').select('*').eq('user_id', userId),
+    supabase.from('gym_settings').select('*').eq('user_id', userId).maybeSingle(),
+    supabase.from('body_logs').select('*').eq('user_id', userId),
   ]);
 
   const errors = [
@@ -594,6 +675,10 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
     sessionsRes.error,
     workoutsRes.error,
     bodyProfileRes.error,
+    gymRoutinesRes.error,
+    gymExercisesRes.error,
+    gymSettingsRes.error,
+    bodyLogsRes.error,
   ].filter(Boolean);
 
   if (errors.length > 0) {
@@ -645,6 +730,10 @@ export async function downloadCloudDataToOffline(userId: string): Promise<void> 
     bodyProfile: bodyProfileRes.data
       ? { ...bodyProfileRes.data, user_id: DEV_USER_ID }
       : null,
+    gymRoutines: (gymRoutinesRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
+    gymExercises: (gymExercisesRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
+    gymSettings: gymSettingsRes.data ? { ...gymSettingsRes.data, user_id: DEV_USER_ID } : null,
+    bodyLogs: (bodyLogsRes.data ?? []).map((r) => ({ ...r, user_id: DEV_USER_ID })),
   };
 
   // 시간표와 릴레이 코스도 복사한다. 복사하지 못하면 예외가 나서 오프라인 모드로 넘어가지 않는다.

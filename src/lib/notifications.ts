@@ -34,6 +34,8 @@ export const notificationsSupported = Notifications !== null;
 
 /** Android 는 알림을 "채널"(종류)로 묶는다. 사용자가 휴대폰 설정에서 채널별로 끌 수 있다. */
 const CHANNEL_ID = 'reminders';
+/** 헬스 휴식 알림. 한 번에 하나뿐이라 채널과 알림이 같은 이름을 쓴다. */
+const REST_ALARM_ID = 'gym-rest';
 const SCHEDULE_CONCURRENCY = 20;
 
 let reminderChannelReady = false;
@@ -65,13 +67,17 @@ async function ensureErrorChannel(): Promise<void> {
 }
 
 // 앱을 보고 있는 중에 알림 시각이 되어도 알림을 띄운다(기본값은 띄우지 않음).
+// 헬스 휴식 알림은 예외다. 앱을 보고 있으면 앱이 직접 소리와 진동을 내므로 알림까지 띄우지 않는다.
 Notifications?.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
+  handleNotification: async (notification) => {
+    const show = notification.request.identifier !== REST_ALARM_ID;
+    return {
+      shouldShowBanner: show,
+      shouldShowList: show,
+      shouldPlaySound: show,
+      shouldSetBadge: false,
+    };
+  },
 });
 
 /**
@@ -128,11 +134,55 @@ export async function showErrorNotification(title: string, body: string): Promis
   return true;
 }
 
+// ───────────────────────── 헬스 휴식 알림 ─────────────────────────
+
+/** url 은 알림을 누르면 열 화면 */
+type RestAlarm = { endsAt: number; body: string; url: string };
+
+/** 지금 재고 있는 쉬는 시간. 할 일 알림을 다시 예약할 때 함께 지워지므로, 기억해 두었다가 되살린다. */
+let restAlarm: RestAlarm | null = null;
+
+async function placeRestAlarm(mod: typeof NotificationsModule): Promise<void> {
+  await mod.cancelScheduledNotificationAsync(REST_ALARM_ID).catch(() => {});
+  if (!restAlarm || restAlarm.endsAt <= Date.now() + 500) return;
+  await mod.setNotificationChannelAsync(REST_ALARM_ID, {
+    name: '헬스 휴식 타이머',
+    importance: mod.AndroidImportance.HIGH,
+  });
+  await mod.scheduleNotificationAsync({
+    identifier: REST_ALARM_ID,
+    content: { title: '휴식 끝!', body: restAlarm.body, data: { url: restAlarm.url } },
+    trigger: {
+      type: mod.SchedulableTriggerInputTypes.DATE,
+      date: new Date(restAlarm.endsAt),
+      channelId: REST_ALARM_ID,
+    },
+  });
+}
+
+/** 쉬는 시간이 끝나면 울릴 알림을 예약한다. null 을 넘기면 예약을 지운다. */
+export function setRestAlarm(alarm: RestAlarm | null): Promise<void> {
+  if (!Notifications) return Promise.resolve();
+  const mod = Notifications;
+  restAlarm = alarm;
+  return enqueueReminderOp(async () => {
+    await placeRestAlarm(mod);
+    // 앱으로 돌아와서 쉬는 시간을 치웠으면, 알림 목록에 남아 있는 "휴식 끝!"도 함께 치운다.
+    if (!alarm) await mod.dismissNotificationAsync(REST_ALARM_ID);
+  }).catch(() => {});
+}
+
+/** 휴식 알림만 남기고 예약해 둔 알림을 모두 지운다. */
+async function clearScheduled(mod: typeof NotificationsModule): Promise<void> {
+  await mod.cancelAllScheduledNotificationsAsync();
+  await placeRestAlarm(mod).catch(() => {});
+}
+
 /** 예약해 둔 알림을 모두 지운다. 알림을 끄거나 로그아웃할 때 쓴다. */
 export function cancelAllReminders(): Promise<void> {
   if (!Notifications) return Promise.resolve();
   const mod = Notifications;
-  return enqueueReminderOp(() => mod.cancelAllScheduledNotificationsAsync());
+  return enqueueReminderOp(() => clearScheduled(mod));
 }
 
 /**
@@ -145,7 +195,7 @@ export function replaceReminders(reminders: Reminder[]): Promise<number> {
   const mod = Notifications;
   return enqueueReminderOp(async () => {
     await ensureReminderChannel();
-    await mod.cancelAllScheduledNotificationsAsync();
+    await clearScheduled(mod);
 
     // iOS 는 앱당 로컬 예약 알림 64개 제한이 있어 여유분(4개)을 남기고 가장 빠른 60개만 예약한다.
     const maxAllowed = Platform.OS === 'ios' ? 60 : 240;
@@ -203,8 +253,10 @@ export function onReminderOpened(open: (url: string) => void): () => void {
   const handled = new Set<string>();
   const handle = (response: NotificationsModule.NotificationResponse | null | undefined) => {
     const url = urlOf(response);
-    const id = response?.notification.request.identifier;
-    if (!active || !url || !id || handled.has(id)) return;
+    if (!active || !url || !response) return;
+    // 휴식 알림은 늘 같은 이름을 쓰므로, 뜬 시각까지 붙여야 다음 알림과 구별된다.
+    const id = `${response.notification.request.identifier}@${response.notification.date}`;
+    if (handled.has(id)) return;
     handled.add(id);
     // 같은 알림으로 다시 열리지 않게 지운다.
     mod.clearLastNotificationResponse();

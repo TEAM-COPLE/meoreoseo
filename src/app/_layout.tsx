@@ -16,6 +16,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Colors, GlassColors } from '@/constants/theme';
 import { ThemeModeProvider, useThemeMode } from '@/hooks/use-theme';
 import { CommandPaletteHost } from '@/components/command-palette';
+import { GymSync } from '@/components/gym-sync';
 import { NotificationSync } from '@/components/notification-sync';
 import { SafeBoundary } from '@/components/safe-boundary';
 import { StudyModalHost } from '@/components/study/study-modal-host';
@@ -198,6 +199,12 @@ function ThemedRootNavigator() {
           <StudyTimerSync />
         </SafeBoundary>
       ) : null}
+      {/* 헬스 기록: 하던 운동 되살리기, 쉬는 시간 알림, 못 보낸 기록 다시 보내기 */}
+      {signedIn ? (
+        <SafeBoundary name="gym-sync">
+          <GymSync />
+        </SafeBoundary>
+      ) : null}
 
       <BlurTargetProvider targetRef={rootBlurTargetRef}>
         <SafeBlurTargetView ref={rootBlurTargetRef} style={{ flex: 1 }}>
@@ -231,6 +238,12 @@ function ThemedRootNavigator() {
                   <Stack.Screen name="routines" />
                   {/* 운동 기록. 오늘 화면의 운동 카드에서 연다. */}
                   <Stack.Screen name="workouts" />
+                  {/* 헬스 기록 적기와 루틴 만들기. 적던 중에 실수로 밀어서 나가지 않게 막아 둔다. */}
+                  <Stack.Screen name="gym/session" options={{ gestureEnabled: false }} />
+                  <Stack.Screen name="gym/routine" options={{ gestureEnabled: false }} />
+                  {/* 끝낸 헬스 기록 보기 · 종목별 기록 보기 */}
+                  <Stack.Screen name="gym/workout" />
+                  <Stack.Screen name="gym/exercise" />
                   {/* 주간·월간 통합 회고 리포트. */}
                   <Stack.Screen name="report" />
                   {/* 오늘의 이슈 뉴스. 아침 뉴스 알림이나 오늘 화면 뉴스 카드에서 연다. */}

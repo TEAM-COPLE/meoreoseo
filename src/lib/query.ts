@@ -33,6 +33,8 @@ export const queryClient = new QueryClient({
 });
 
 const CACHE_PREFIX = 'meoreoseo:query-cache:';
+/** 헬스 기록 전체를 따로 보관하는 곳 (hooks/use-gym.ts) */
+export const GYM_HISTORY_CACHE_PREFIX = 'meoreoseo:gym-history:';
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const PERSISTABLE_ROOTS = new Set([
   'todos',
@@ -45,6 +47,11 @@ const PERSISTABLE_ROOTS = new Set([
   'grade-settings',
   'workouts',
   'body-profile',
+  // 헬스 기록 전체('gym-history')는 커서 여기에 넣지 않는다. hooks/use-gym.ts 가 따로 보관한다.
+  'gym-routines',
+  'gym-exercises',
+  'gym-settings',
+  'body-logs',
   'notes',
   'weather-city',
   'weather',
@@ -176,7 +183,10 @@ export async function clearPersistedQueryCache(userId: string | null | undefined
   if (activeCacheUserId === userId) {
     stopQueryPersistence();
   }
-  await AsyncStorage.removeItem(`${CACHE_PREFIX}${userId}`).catch(() => {});
+  await Promise.all([
+    AsyncStorage.removeItem(`${CACHE_PREFIX}${userId}`).catch(() => {}),
+    AsyncStorage.removeItem(`${GYM_HISTORY_CACHE_PREFIX}${userId}`).catch(() => {}),
+  ]);
 }
 
 /** Supabase 가 돌려준 오류가 있으면 예외로 바꾼다. */
@@ -187,16 +197,19 @@ export function check(error: { message: string } | null) {
 /**
  * 데이터를 바꾸는 요청(추가·수정·삭제)을 만든다.
  * 성공하면 `key` 로 시작하는 목록을 서버에서 다시 받아와 화면을 새로 고친다.
+ * 같은 데이터를 보여 주는 목록이 더 있으면 `alsoKeys` 로 함께 넘긴다.
  */
 export function useInvalidatingMutation<TVars>(
   key: QueryKey,
   mutationFn: (vars: TVars) => Promise<void>,
+  alsoKeys: readonly QueryKey[] = [],
 ) {
   const client = useQueryClient();
   return useMutation({
     // 저장에 실패했을 때 오류 알림에 "어디서" 났는지 보여주려고 이름을 붙인다.
     mutationKey: key,
     mutationFn,
-    onSuccess: () => client.invalidateQueries({ queryKey: key }),
+    onSuccess: () =>
+      Promise.all([key, ...alsoKeys].map((queryKey) => client.invalidateQueries({ queryKey }))),
   });
 }

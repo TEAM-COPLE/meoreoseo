@@ -94,7 +94,12 @@ const NAV_ITEMS: NavItem[] = [
     Icon: ListChecks,
     match: (p) => p === '/routines' || p === '/habits',
   },
-  { href: '/workouts', label: '운동', Icon: Dumbbell, match: (p) => p === '/workouts' },
+  {
+    href: '/workouts',
+    label: '운동',
+    Icon: Dumbbell,
+    match: (p) => p === '/workouts' || p.startsWith('/gym/'),
+  },
   { href: '/report', label: '리포트', Icon: BarChart3, match: (p) => p === '/report' },
 ];
 

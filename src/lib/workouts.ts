@@ -1,4 +1,5 @@
 import type { Tables } from './database.types';
+import { formatVolume, sessionTotals, sessionUnit, type GymExercise } from './gym';
 
 /**
  * 운동 기록 도우미: 운동 목록, 소모 칼로리·기초대사량 계산.
@@ -129,14 +130,29 @@ export function activitiesOf(category: WorkoutCategory): Activity[] {
 /** 세트 하나에 걸리는 시간(분, 쉬는 시간 포함). 근력 운동에서 시간을 안 적었을 때 어림잡는 데 쓴다. */
 const MINUTES_PER_SET = 3;
 
+/** 종목별로 자세히 적은 헬스 기록이면 exercises 가 있다. */
+type GymPart = Partial<Pick<Workout, 'exercises'>>;
+
 type CalorieInput = Pick<
   Workout,
   'activity' | 'intensity' | 'duration_minutes' | 'distance_km' | 'sets' | 'weight_kg' | 'calories'
->;
+> &
+  GymPart;
 
 /** 적은 시간. 근력 운동에서 비워 두면 세트 수로 어림잡는다. 알 수 없으면 null */
-export function effectiveMinutes(w: Pick<Workout, 'duration_minutes' | 'sets'>): number | null {
+export function effectiveMinutes(
+  w: Pick<Workout, 'duration_minutes' | 'sets'> & GymPart,
+): number | null {
   if (w.duration_minutes) return w.duration_minutes;
+  if (w.exercises) {
+    const cardio = cardioParts(w.exercises, 'moderate');
+    const cardioSets = cardio.length;
+    const allSets = w.exercises.reduce((sum, entry) => sum + entry.sets.length, 0);
+    const minutes =
+      cardio.reduce((sum, part) => sum + part.minutes, 0) +
+      (allSets - cardioSets) * MINUTES_PER_SET;
+    return minutes > 0 ? Math.max(1, Math.round(minutes)) : null;
+  }
   return w.sets.length > 0 ? w.sets.length * MINUTES_PER_SET : null;
 }
 
@@ -150,7 +166,9 @@ function metFromPace(model: 'run' | 'walk', km: number, minutes: number): number
   return kmh >= 6 && kmh <= 25 ? (0.2 * metersPerMinute + 3.5) / 3.5 : null;
 }
 
-function metOf(w: CalorieInput): number {
+function metOf(
+  w: Pick<Workout, 'activity' | 'intensity' | 'duration_minutes' | 'distance_km'>,
+): number {
   const activity = activityOf(w.activity);
   if (activity?.paceModel && w.distance_km && w.duration_minutes) {
     const met = metFromPace(activity.paceModel, w.distance_km, w.duration_minutes);
@@ -158,6 +176,34 @@ function metOf(w: CalorieInput): number {
   }
   const table = activity?.met ?? CUSTOM_MET;
   return w.intensity === 'light' ? table[0] : w.intensity === 'vigorous' ? table[2] : table[1];
+}
+
+/** 헬스 종목 사전에는 있지만 위 목록에는 없는 유산소 기구. 비슷한 운동의 값으로 계산한다. */
+const CARDIO_ALIASES: Readonly<Record<string, string>> = {
+  'assault-bike': 'indoor-bike',
+  'ski-erg': 'rowing',
+};
+
+/** 헬스 기록에 섞여 있는 유산소(러닝머신 등)의 시간과 MET. 시간을 적은 세트만 센다. */
+function cardioParts(
+  exercises: readonly GymExercise[],
+  intensity: WorkoutIntensity,
+): { minutes: number; met: number }[] {
+  return exercises.flatMap((entry) => {
+    const activity = CARDIO_ALIASES[entry.exercise] ?? entry.exercise;
+    if (activityOf(activity)?.category !== 'cardio' && entry.tracking !== 'cardio') return [];
+    return entry.sets.flatMap((set) => {
+      if (!set.seconds) return [];
+      const minutes = set.seconds / 60;
+      const met = metOf({
+        activity,
+        intensity,
+        duration_minutes: minutes,
+        distance_km: set.distance ?? null,
+      });
+      return [{ minutes, met }];
+    });
+  });
 }
 
 /**
@@ -170,7 +216,13 @@ export function workoutCalories(w: CalorieInput, fallbackWeight: number | null):
   const weight = w.weight_kg ?? fallbackWeight;
   const minutes = effectiveMinutes(w);
   if (!weight || !minutes) return null;
-  return Math.round((metOf(w) - 1) * weight * (minutes / 60));
+  // 헬스 기록 안의 유산소는 따로 계산하고, 남은 시간을 근력 운동으로 본다.
+  const cardio = w.exercises ? cardioParts(w.exercises, w.intensity) : [];
+  const cardioMinutes = cardio.reduce((sum, part) => sum + part.minutes, 0);
+  const metMinutes =
+    cardio.reduce((sum, part) => sum + (part.met - 1) * part.minutes, 0) +
+    (metOf(w) - 1) * Math.max(0, minutes - cardioMinutes);
+  return Math.round((metMinutes * weight) / 60);
 }
 
 export type WorkoutTotals = {
@@ -271,9 +323,16 @@ export function setsLabel(sets: readonly WorkoutSet[]): string {
     .join(' · ');
 }
 
-/** 목록에 보이는 한 줄 요약. 예: "30분 · 5km · 보통", "3세트 · 1,500kg" */
+/** 목록에 보이는 한 줄 요약. 예: "30분 · 5km · 보통", "3세트 · 1,500kg", "5종목 · 18세트 · 1시간" */
 export function workoutSummary(w: Workout): string {
   const parts: string[] = [];
+  if (w.exercises) {
+    const totals = sessionTotals(w.exercises);
+    parts.push(`${totals.exercises}종목`, `${totals.sets}세트`);
+    if (totals.volume > 0) {
+      parts.push(`총 ${formatVolume(totals.volume, sessionUnit(w.exercises))}`);
+    }
+  }
   if (w.sets.length > 0) {
     parts.push(`${w.sets.length}세트`);
     const volume = totalVolume(w.sets);
