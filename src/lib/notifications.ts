@@ -156,6 +156,8 @@ async function placeRestAlarm(mod: typeof NotificationsModule): Promise<void> {
       type: mod.SchedulableTriggerInputTypes.DATE,
       date: new Date(restAlarm.endsAt),
       channelId: REST_ALARM_ID,
+      // 화면을 끄거나 배터리 절약 중이어도 미루지 않고 제때 울린다. (권한이 없는 휴대폰에서는 보통 알림으로 보낸다)
+      delivery: 'alarmClock',
     },
   });
 }
