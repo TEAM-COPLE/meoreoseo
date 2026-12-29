@@ -1,3 +1,5 @@
+import type { RestAlarm } from './gym-rest';
+import type { ReminderTarget } from './reminder-actions';
 import type { Reminder } from './reminders';
 
 /**
@@ -18,13 +20,31 @@ export async function hasNotificationPermission(): Promise<boolean> {
 export async function cancelAllReminders(): Promise<void> {}
 
 /** 웹에는 예약 알림이 없다. 헬스 화면이 열려 있는 동안에는 앱이 직접 소리를 낸다. */
-export async function setRestAlarm(
-  _alarm: { endsAt: number; body: string; url: string } | null,
-): Promise<void> {}
+export async function setRestAlarm(_alarm: RestAlarm | null): Promise<void> {}
 
-export async function replaceReminders(_reminders: Reminder[]): Promise<number> {
+export async function replaceReminders(
+  _reminders: Reminder[],
+  _isOpen: (target: ReminderTarget) => boolean,
+): Promise<number> {
   return 0;
 }
+
+export async function snoozeReminder(_item: {
+  title: string;
+  body: string;
+  url?: string;
+  target: ReminderTarget;
+}): Promise<void> {}
+
+export async function snoozedTargets(): Promise<ReminderTarget[]> {
+  return [];
+}
+
+export async function dismissReminder(_id: string): Promise<void> {}
+
+export function listenToResponses(_handle: (response: unknown) => void): void {}
+
+export function registerResponseTask(_taskName: string): void {}
 
 /** 웹에서는 오류 알림을 띄우지 않는다(오류 기록은 error-report.ts 가 DB 에 남긴다). */
 export async function showErrorNotification(_title: string, _body: string): Promise<boolean> {

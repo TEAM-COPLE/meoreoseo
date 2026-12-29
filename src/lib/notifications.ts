@@ -1,7 +1,18 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requireOptionalNativeModule } from 'expo';
 import type * as NotificationsModule from 'expo-notifications';
 import { Platform } from 'react-native';
 
+import type { RestAlarm } from './gym-rest';
+import {
+  ACTION_CATEGORIES,
+  CATEGORY_REST,
+  categoryOf,
+  readTarget,
+  SNOOZE_MINUTES,
+  targetKey,
+  type ReminderTarget,
+} from './reminder-actions';
 import type { Reminder } from './reminders';
 
 /**
@@ -55,6 +66,21 @@ async function ensureReminderChannel(): Promise<void> {
     importance: Notifications.AndroidImportance.HIGH,
   });
   reminderChannelReady = true;
+}
+
+let categoriesReady = false;
+
+/** 알림에 붙일 버튼들을 휴대폰에 알려 둔다. 휴대폰이 기억하므로 앱이 꺼져 있어도 버튼이 붙는다. */
+async function ensureCategories(mod: typeof NotificationsModule): Promise<void> {
+  if (categoriesReady) return;
+  for (const { id, buttons } of ACTION_CATEGORIES) {
+    await mod.setNotificationCategoryAsync(
+      id,
+      // 버튼을 눌러도 앱 화면을 열지 않는다. 워치에서 눌렀을 때 휴대폰 화면이 켜지지 않게 한다.
+      buttons.map((button) => ({ ...button, options: { opensAppToForeground: false } })),
+    );
+  }
+  categoriesReady = true;
 }
 
 async function ensureErrorChannel(): Promise<void> {
@@ -136,9 +162,6 @@ export async function showErrorNotification(title: string, body: string): Promis
 
 // ───────────────────────── 헬스 휴식 알림 ─────────────────────────
 
-/** url 은 알림을 누르면 열 화면 */
-type RestAlarm = { endsAt: number; body: string; url: string };
-
 /** 지금 재고 있는 쉬는 시간. 할 일 알림을 다시 예약할 때 함께 지워지므로, 기억해 두었다가 되살린다. */
 let restAlarm: RestAlarm | null = null;
 
@@ -149,9 +172,16 @@ async function placeRestAlarm(mod: typeof NotificationsModule): Promise<void> {
     name: '헬스 휴식 타이머',
     importance: mod.AndroidImportance.HIGH,
   });
+  // 버튼을 붙이지 못해도 알림은 울려야 한다.
+  await ensureCategories(mod).catch(() => {});
   await mod.scheduleNotificationAsync({
     identifier: REST_ALARM_ID,
-    content: { title: '휴식 끝!', body: restAlarm.body, data: { url: restAlarm.url } },
+    content: {
+      title: '휴식 끝!',
+      body: restAlarm.body,
+      data: { url: restAlarm.url },
+      categoryIdentifier: CATEGORY_REST,
+    },
     trigger: {
       type: mod.SchedulableTriggerInputTypes.DATE,
       date: new Date(restAlarm.endsAt),
@@ -174,10 +204,108 @@ export function setRestAlarm(alarm: RestAlarm | null): Promise<void> {
   }).catch(() => {});
 }
 
-/** 휴식 알림만 남기고 예약해 둔 알림을 모두 지운다. */
-async function clearScheduled(mod: typeof NotificationsModule): Promise<void> {
+// ───────────────────────── 다시 알림 ─────────────────────────
+
+/** "10분 뒤 다시"를 눌러 미뤄 둔 알림 */
+type Snoozed = { at: number; title: string; body: string; url?: string; target: ReminderTarget };
+
+/** 미뤄 둔 알림도 다시 예약할 때 함께 지워지므로, 기기에 적어 두었다가 되살린다. */
+const SNOOZED_KEY = 'meoreoseo:snoozed-reminders';
+
+/** 아직 울리지 않은, 미뤄 둔 알림들 */
+async function readSnoozed(): Promise<Snoozed[]> {
+  try {
+    const list: unknown = JSON.parse((await AsyncStorage.getItem(SNOOZED_KEY)) ?? '[]');
+    if (!Array.isArray(list)) return [];
+    return (list as Snoozed[]).filter(
+      (item) => item?.at > Date.now() + 500 && readTarget(item.target) !== null,
+    );
+  } catch {
+    return [];
+  }
+}
+
+function contentOf(item: { title: string; body: string; url?: string; target?: ReminderTarget }) {
+  return {
+    title: item.title,
+    body: item.body,
+    // 누르면 열 화면(url)과 버튼이 가리키는 것(target). onReminderOpened 와 notification-actions.ts 가 꺼내 쓴다.
+    data: {
+      ...(item.url ? { url: item.url } : {}),
+      ...(item.target ? { target: item.target } : {}),
+    },
+    ...(item.target ? { categoryIdentifier: categoryOf(item.target) } : {}),
+  };
+}
+
+async function placeSnoozed(mod: typeof NotificationsModule, item: Snoozed): Promise<void> {
+  await mod.scheduleNotificationAsync({
+    identifier: `snooze:${targetKey(item.target)}`,
+    content: contentOf(item),
+    trigger: {
+      type: mod.SchedulableTriggerInputTypes.DATE,
+      date: new Date(item.at),
+      channelId: CHANNEL_ID,
+      // 시간을 정해서 미룬 것이므로 배터리 절약 중에도 제때 울린다.
+      delivery: 'alarmClock',
+    },
+  });
+}
+
+/** 알림을 치우고 10분 뒤에 똑같은 알림을 다시 띄운다. */
+export function snoozeReminder(item: Omit<Snoozed, 'at'>): Promise<void> {
+  if (!Notifications) return Promise.resolve();
+  const mod = Notifications;
+  const { title, body, url, target } = item;
+  const snoozed = { at: Date.now() + SNOOZE_MINUTES * 60_000, title, body, url, target };
+  return enqueueReminderOp(async () => {
+    await ensureReminderChannel();
+    await ensureCategories(mod).catch(() => {});
+    const others = (await readSnoozed()).filter(
+      (other) => targetKey(other.target) !== targetKey(target),
+    );
+    await AsyncStorage.setItem(SNOOZED_KEY, JSON.stringify([...others, snoozed]));
+    await placeSnoozed(mod, snoozed);
+  });
+}
+
+/** 미뤄 둔 알림들이 가리키는 것 */
+export async function snoozedTargets(): Promise<ReminderTarget[]> {
+  return Notifications ? (await readSnoozed()).map((item) => item.target) : [];
+}
+
+/** 화면 위쪽 알림 목록(과 워치)에서 알림 하나를 치운다. */
+export async function dismissReminder(id: string): Promise<void> {
+  await Notifications?.dismissNotificationAsync(id).catch(() => {});
+}
+
+// ───────────────────────── 버튼 누름 듣기 (notification-task.ts 가 쓴다) ─────────────────────────
+
+/** 앱이 켜져 있는 동안 알림이나 버튼을 누르면 `handle` 을 부른다. */
+export function listenToResponses(handle: (response: unknown) => void): void {
+  Notifications?.addNotificationResponseReceivedListener(handle);
+}
+
+/** 앱이 꺼져 있을 때 버튼을 누르면 이 이름의 작업을 돌려 달라고 휴대폰에 등록한다. */
+export function registerResponseTask(taskName: string): void {
+  Notifications?.registerTaskAsync(taskName).catch(() => {});
+}
+
+// ───────────────────────── 할 일·일정·습관 알림 ─────────────────────────
+
+/**
+ * 예약해 둔 알림을 모두 지운다. 휴식 알림은 남긴다.
+ * 미뤄 둔 알림은 `isOpen` 이 true 라고 한 것만 남긴다. 넘기지 않으면 모두 지운다.
+ */
+async function clearScheduled(
+  mod: typeof NotificationsModule,
+  isOpen: (target: ReminderTarget) => boolean = () => false,
+): Promise<void> {
+  const snoozed = (await readSnoozed()).filter((item) => isOpen(item.target));
+  await AsyncStorage.setItem(SNOOZED_KEY, JSON.stringify(snoozed)).catch(() => {});
   await mod.cancelAllScheduledNotificationsAsync();
   await placeRestAlarm(mod).catch(() => {});
+  for (const item of snoozed) await placeSnoozed(mod, item).catch(() => {});
 }
 
 /** 예약해 둔 알림을 모두 지운다. 알림을 끄거나 로그아웃할 때 쓴다. */
@@ -190,14 +318,19 @@ export function cancelAllReminders(): Promise<void> {
 /**
  * 예약 알림을 `reminders` 와 똑같이 맞춘다.
  * 바뀐 것만 찾아 고치는 대신, 전부 지우고 다시 예약한다(개수가 적어서 이 편이 단순하고 안전하다).
+ * @param isOpen 아직 끝내지 않은 것인지. "10분 뒤 다시"로 미뤄 둔 알림을 남길지 정한다.
  * @returns 예약한 알림의 개수
  */
-export function replaceReminders(reminders: Reminder[]): Promise<number> {
+export function replaceReminders(
+  reminders: Reminder[],
+  isOpen: (target: ReminderTarget) => boolean,
+): Promise<number> {
   if (!Notifications) return Promise.resolve(0);
   const mod = Notifications;
   return enqueueReminderOp(async () => {
     await ensureReminderChannel();
-    await clearScheduled(mod);
+    await ensureCategories(mod).catch(() => {});
+    await clearScheduled(mod, isOpen);
 
     // iOS 는 앱당 로컬 예약 알림 64개 제한이 있어 여유분(4개)을 남기고 가장 빠른 60개만 예약한다.
     const maxAllowed = Platform.OS === 'ios' ? 60 : 240;
@@ -214,12 +347,7 @@ export function replaceReminders(reminders: Reminder[]): Promise<number> {
           if (reminder.at.getTime() <= Date.now() + 500) return;
           try {
             await mod.scheduleNotificationAsync({
-              content: {
-                title: reminder.title,
-                body: reminder.body,
-                // 누르면 열 화면. onReminderOpened 가 꺼내 쓴다.
-                data: reminder.url ? { url: reminder.url } : {},
-              },
+              content: contentOf(reminder),
               trigger: {
                 type: mod.SchedulableTriggerInputTypes.DATE,
                 date: reminder.at,
@@ -256,6 +384,8 @@ export function onReminderOpened(open: (url: string) => void): () => void {
   const handle = (response: NotificationsModule.NotificationResponse | null | undefined) => {
     const url = urlOf(response);
     if (!active || !url || !response) return;
+    // 알림이 아니라 버튼을 누른 것이면 화면을 열지 않는다. 버튼은 notification-actions.ts 가 처리한다.
+    if (response.actionIdentifier !== mod.DEFAULT_ACTION_IDENTIFIER) return;
     // 휴식 알림은 늘 같은 이름을 쓰므로, 뜬 시각까지 붙여야 다음 알림과 구별된다.
     const id = `${response.notification.request.identifier}@${response.notification.date}`;
     if (handled.has(id)) return;
