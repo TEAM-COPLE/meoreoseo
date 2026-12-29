@@ -7,6 +7,7 @@ import {
 import type { Tables } from './database.types';
 import { addDays, formatDate, parseISODate, toISODate } from './dates';
 import { daysUntil, ddayLabel, examKindLabel, examWhen, isUpcomingExam, type Exam } from './exams';
+import type { ReminderTarget } from './reminder-actions';
 import { todoStartOf } from './repeat';
 import { routineHourMinute, routinesForDate, routineTimeLabel, type Routine } from './routines';
 import type { TimetableCourse } from './timetable';
@@ -149,15 +150,16 @@ export type Reminder = {
   body: string;
   /** 알림을 누르면 열 앱 화면 주소(예: '/news'). 없으면 앱만 열린다. */
   url?: string;
+  /** 알림이 가리키는 것. 있으면 알림에 "완료", "10분 뒤 다시" 버튼이 붙는다. */
+  target?: ReminderTarget;
 };
 
 export type ReminderData = {
-  todos: Pick<Tables<'todos'>, 'title' | 'due_date' | 'start_date' | 'done'>[];
+  todos: Pick<Tables<'todos'>, 'id' | 'title' | 'due_date' | 'start_date' | 'done'>[];
   events: Pick<Tables<'events'>, 'title' | 'event_date' | 'start_time'>[];
-  /** 습관의 개수 */
-  habitCount: number;
-  /** 그중 오늘 이미 체크한 개수 */
-  habitsDoneToday: number;
+  habits: Pick<Tables<'habits'>, 'id' | 'name'>[];
+  /** 오늘 이미 체크한 습관의 id */
+  habitsDoneToday: ReadonlySet<string>;
   /** 날씨 예보. 아직 못 받았거나 실패했으면 비워 두고, 브리핑에서 날씨 줄만 뺀다. */
   forecast?: { city: string; days: DayForecast[] } | null;
   /** 하루 루틴. 아직 못 받았으면 비워 둔다. */
@@ -291,6 +293,7 @@ export function buildReminders(
         at: at(todo.due_date, todoHour, todoMinute),
         title: '오늘 마감인 할 일',
         body: todo.title,
+        target: { kind: 'todo', id: todo.id },
       });
     }
   }
@@ -347,18 +350,24 @@ export function buildReminders(
     }
   }
 
-  if (settings.habits && data.habitCount > 0) {
-    const remaining = data.habitCount - data.habitsDoneToday;
+  if (settings.habits) {
+    const remaining = data.habits.filter((habit) => !data.habitsDoneToday.has(habit.id));
     for (let offset = 0; offset < HABIT_DAYS_AHEAD; offset++) {
-      // 오늘 습관을 이미 다 체크했다면 오늘 저녁에는 알리지 않는다.
-      if (offset === 0 && remaining <= 0) continue;
+      const date = addDays(today, offset);
+      const open = offset === 0 ? remaining : data.habits;
+      // 습관이 없거나, 오늘 습관을 이미 다 체크했다면 알리지 않는다.
+      if (open.length === 0) continue;
+      // 하나뿐이면 이름을 적고 "완료" 버튼도 붙인다. 여러 개면 무엇을 끝냈는지 알 수 없다.
+      const only = open.length === 1 ? open[0] : null;
       reminders.push({
-        at: at(addDays(today, offset), habitHour, habitMinute),
+        at: at(date, habitHour, habitMinute),
         title: '오늘의 습관',
-        body:
-          offset === 0
-            ? `아직 체크하지 않은 습관이 ${remaining}개 있습니다.`
+        body: only
+          ? `아직 체크하지 않은 습관: ${only.name}`
+          : offset === 0
+            ? `아직 체크하지 않은 습관이 ${open.length}개 있습니다.`
             : '오늘 습관을 체크해 보세요.',
+        target: { kind: 'habit', id: only?.id ?? null, date },
       });
     }
   }
@@ -541,9 +550,10 @@ function buildRoutineReminders(
       if (routine.kind === 'briefing') {
         // 날씨 예보가 며칠 치뿐이라, 브리핑은 아침 브리핑과 같은 날수만큼만 미리 만든다.
         if (offset >= BRIEFING_DAYS_AHEAD) return;
-        reminders.push(
-          briefingFor(date, data, hour, minute, `☀️ ${routine.title}`, nextLine, clockFormat),
-        );
+        reminders.push({
+          ...briefingFor(date, data, hour, minute, `☀️ ${routine.title}`, nextLine, clockFormat),
+          target: { kind: 'routine', id: routine.id, date },
+        });
         return;
       }
 
@@ -551,6 +561,7 @@ function buildRoutineReminders(
         at: at(date, hour, minute),
         title: `⏰ ${routineTimeLabel(routine, clockFormat)} ${routine.title}`,
         body: ['지금 시작할 시간이에요.', nextLine].filter(Boolean).join('\n'),
+        target: { kind: 'routine', id: routine.id, date },
       });
     });
   }

@@ -146,7 +146,7 @@ function validLive(live: LiveWorkout | null): LiveWorkout | null {
  */
 export async function openGymStore(userId: string | null): Promise<void> {
   if (store.userId === userId) return;
-  writeLiveNow();
+  void writeLiveNow();
   setStore(EMPTY);
   if (!userId) return;
   const [saved, outbox, prefsPatch] = await Promise.all([
@@ -186,18 +186,18 @@ export async function clearGymDeviceData(userId: string): Promise<void> {
 
 let liveTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** 하고 있는 운동을 기기에 바로 적는다. 앱을 벗어날 때도 부른다. */
-export function writeLiveNow(): void {
+/** 하고 있는 운동을 기기에 바로 적는다. 앱을 벗어날 때도 부른다. 다 적으면 끝난다. */
+export async function writeLiveNow(): Promise<void> {
   if (!liveTimer) return;
   clearTimeout(liveTimer);
   liveTimer = null;
-  if (store.userId) void writeJson(liveKey(store.userId), store.live).catch(() => {});
+  if (store.userId) await writeJson(liveKey(store.userId), store.live).catch(() => {});
 }
 
 function setLive(live: LiveWorkout | null) {
   setStore({ live });
   // 글자를 칠 때마다 저장하면 느려지므로 잠깐 모았다가 적는다.
-  liveTimer ??= setTimeout(writeLiveNow, 300);
+  liveTimer ??= setTimeout(() => void writeLiveNow(), 300);
 }
 
 export function startLive(draft: Omit<GymDraft, 'id'>): void {
@@ -219,7 +219,7 @@ export function setLiveStart(startedAt: number): void {
 
 export function discardLive(): void {
   setLive(null);
-  writeLiveNow();
+  void writeLiveNow();
 }
 
 export function startRest(seconds: number): void {

@@ -405,6 +405,18 @@ export async function flushPendingHabitLogToggles(): Promise<void> {
   ]);
 }
 
+/** 그날의 습관을 실천한 것으로 표시한다. 알림의 "완료" 버튼이 쓴다. 이미 표시했으면 그대로 둔다. */
+export async function completeHabitOn(
+  habitId: string,
+  date: string,
+): Promise<void> {
+  const uid = requireUserId();
+  // 화면에서 방금 누른 것이 아직 저장되지 않았으면 먼저 저장한다.
+  await flushPendingHabitLogToggles();
+  await commitHabitLogDone(habitId, date, true);
+  updateHabitLogsCache(uid, habitId, date, true);
+}
+
 /** 어떤 날의 실천 표시를 켜거나 끈다. */
 export function useToggleHabitLog() {
   return useMutation({

@@ -65,6 +65,23 @@ export function requireUserId(): string {
   return userId;
 }
 
+/**
+ * 화면 없이 깨어났을 때(앱이 꺼진 채로 알림 버튼을 누른 경우) 저장된 로그인 정보를 읽어 온다.
+ * 화면이 떠 있으면 AuthProvider 가 이미 읽어 두었으므로 그대로 쓴다.
+ * @returns 사용자 id. 로그인하지 않았거나, 인터넷이 끊겨 로그인을 확인할 수 없으면 null
+ */
+export async function restoreAuthForBackground(): Promise<string | null> {
+  if (hasActiveSession()) return activeUserId();
+  if ((await AsyncStorage.getItem(DEV_MODE_KEY).catch(() => null)) === '1') {
+    devModeActive = true;
+  } else if (hasSupabaseConfig) {
+    const { data } = await supabase.auth.getSession();
+    // 확인하는 사이에 화면이 떠서 먼저 정했으면 건드리지 않는다.
+    if (!hasActiveSession()) activeSession = data.session;
+  }
+  return activeUserId();
+}
+
 /** 로그인 없이 기기 내 데이터만 사용하는 오프라인 모드로 전환한다. */
 export async function enterDevMode(): Promise<void> {
   await AsyncStorage.setItem(DEV_MODE_KEY, '1');
