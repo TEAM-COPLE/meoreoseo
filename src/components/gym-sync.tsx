@@ -3,13 +3,13 @@ import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
 import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 
-import { LIVE_SESSION_URL } from '@/components/gym/open-live';
 import { restoreGymHistory, useGymPrefs } from '@/hooks/use-gym';
 import { useAuth } from '@/lib/auth';
-import { setLine, upNext } from '@/lib/gym-draft';
+import { restAlarmOf } from '@/lib/gym-rest';
 import {
   clearRest,
   flushGymStore,
+  gymStore,
   openGymStore,
   useGymSlice,
   writeLiveNow,
@@ -64,7 +64,7 @@ export function GymSync() {
     if (Platform.OS === 'web') {
       if (typeof document === 'undefined') return;
       const onVisibility = () => {
-        if (document.visibilityState === 'hidden') writeLiveNow();
+        if (document.visibilityState === 'hidden') void writeLiveNow();
         else void flushGymStore();
       };
       const onOnline = () => void flushGymStore();
@@ -79,7 +79,7 @@ export function GymSync() {
     }
     const subscription = AppState.addEventListener('change', (next) => {
       if (next === 'active') void flushGymStore();
-      else writeLiveNow();
+      else void writeLiveNow();
     });
     return () => subscription.remove();
   }, []);
@@ -87,17 +87,13 @@ export function GymSync() {
   return live ? <RestAlarm live={live} /> : null;
 }
 
-/** 알림에 적을 글. 예: "다음: 벤치프레스 3세트 · 60kg × 10" */
-function nextLine(live: LiveWorkout): string {
-  const next = upNext(live.draft);
-  return next ? `다음: ${setLine(next, undefined)}` : '모든 세트를 끝냈어요.';
-}
-
 function RestAlarm({ live }: { live: LiveWorkout }) {
   const { sound } = useGymPrefs();
-  const endsAt = live.rest?.endsAt ?? null;
-  // 쉬는 중이 아니면 알림에 적을 글도 만들지 않는다. 무게를 칠 때마다 알림을 다시 맞추지 않게 한다.
-  const body = endsAt === null ? null : nextLine(live);
+  // 쉬는 중이 아니면 null 이다. 무게를 칠 때마다 알림을 다시 맞추지 않게 한다.
+  const alarm = restAlarmOf(live);
+  const endsAt = alarm?.endsAt ?? null;
+  const body = alarm?.body ?? null;
+  const url = alarm?.url ?? null;
 
   // 앱을 보고 있는 동안: 시간이 되면 소리와 진동을 낸다.
   useEffect(() => {
@@ -105,6 +101,8 @@ function RestAlarm({ live }: { live: LiveWorkout }) {
     const left = endsAt - Date.now();
     const timer = setTimeout(
       () => {
+        // 그사이 알림 버튼으로 더 쉬기로 했으면, 새로 잰 시간을 지우지 않는다.
+        if (gymStore().live?.rest?.endsAt !== endsAt) return;
         clearRest();
         // 앱을 벗어난 사이에 이미 끝났으면(알림이 대신 울렸다) 조용히 치우기만 한다.
         if (Date.now() - endsAt > 3000) return;
@@ -120,9 +118,9 @@ function RestAlarm({ live }: { live: LiveWorkout }) {
   useEffect(() => {
     if (!notificationsSupported) return;
     void setRestAlarm(
-      endsAt === null || body === null ? null : { endsAt, body, url: LIVE_SESSION_URL },
+      endsAt === null || body === null || url === null ? null : { endsAt, body, url },
     );
-  }, [endsAt, body]);
+  }, [endsAt, body, url]);
 
   useEffect(() => {
     if (!notificationsSupported) return;

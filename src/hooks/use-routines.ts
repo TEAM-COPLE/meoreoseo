@@ -209,6 +209,11 @@ export async function toggleRoutineLogDirect({ routineId, date, done }: ToggleVa
   }
 }
 
+/** 그날의 루틴을 완료로 표시한다. 알림의 "완료" 버튼이 쓴다. 이미 완료했으면 그대로 둔다. */
+export function completeRoutineOn(routineId: string, date: string): Promise<void> {
+  return toggleRoutineLogDirect({ routineId, date, done: false });
+}
+
 const routineToggleChains = new Map<string, Promise<void>>();
 
 /**

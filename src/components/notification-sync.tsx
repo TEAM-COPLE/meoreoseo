@@ -3,7 +3,7 @@ import { router, type Href } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
-import { LIVE_SESSION_URL, openLiveSession } from '@/components/gym/open-live';
+import { openLiveSession } from '@/components/gym/open-live';
 import { useClockFormat } from '@/hooks/use-clock-format';
 import { useUpcomingEvents } from '@/hooks/use-events';
 import { useExams } from '@/hooks/use-exams';
@@ -15,12 +15,17 @@ import { useTodayISO } from '@/hooks/use-today';
 import { useTodos } from '@/hooks/use-todos';
 import { useWeather, useWeatherCity } from '@/hooks/use-weather';
 import { useAuth } from '@/lib/auth';
+import { LIVE_SESSION_URL } from '@/lib/gym-rest';
+import { sendWaitingActions } from '@/lib/notification-actions';
 import {
   cancelAllReminders,
   hasNotificationPermission,
+  notificationsSupported,
   onReminderOpened,
   replaceReminders,
+  snoozedTargets,
 } from '@/lib/notifications';
+import { isTargetOpen, targetKey, type ReminderTarget } from '@/lib/reminder-actions';
 import { buildReminders, EVENT_DAYS_AHEAD } from '@/lib/reminders';
 import { loadTimetableStore } from '@/lib/timetable';
 
@@ -104,6 +109,11 @@ export function NotificationSync() {
     return () => subscription.remove();
   }, []);
 
+  // 알림의 "완료" 버튼을 눌렀는데 인터넷이 끊겨 저장하지 못한 것이 있으면, 앱으로 돌아올 때 다시 보낸다.
+  useEffect(() => {
+    if (notificationsSupported && userId) void sendWaitingActions();
+  }, [userId, wakeCount]);
+
   useEffect(() => {
     if (!settings) return;
     if (!settings.enabled) {
@@ -124,8 +134,10 @@ export function NotificationSync() {
     const reminders = buildReminders(settings, {
       todos: todos ?? [],
       events: events ?? [],
-      habitCount: habitList.length,
-      habitsDoneToday: habitList.filter((habit) => logs?.get(habit.id)?.has(today)).length,
+      habits: habitList,
+      habitsDoneToday: new Set(
+        habitList.filter((habit) => logs?.get(habit.id)?.has(today)).map((habit) => habit.id),
+      ),
       forecast: JSON.parse(forecastKey),
       routines: routineList,
       routinesDoneToday: new Set(
@@ -139,17 +151,25 @@ export function NotificationSync() {
         subjectName: exam.subject_id ? subjectNames.get(exam.subject_id) : null,
       })),
     }, new Date(), clockFormat);
-    const remindersKey = JSON.stringify(
-      reminders.map((r) => [r.at.getTime(), r.title, r.body]),
-    );
+    const planned = reminders.map((r) => [
+      r.at.getTime(),
+      r.title,
+      r.body,
+      r.target ? targetKey(r.target) : '',
+    ]);
+    // 미뤄 둔 알림 중 그사이 끝낸 것은 울리지 않게 한다.
+    const isOpen = (target: ReminderTarget) =>
+      isTargetOpen(target, { todos, routines, routineLogs, habits, habitLogs: logs });
 
     // 연달아 여러 번 바뀔 때(예: 체크를 빠르게 여러 개) 마지막 한 번만 예약한다.
     const timer = setTimeout(async () => {
       try {
         if (gen !== syncGenRef.current) return;
         if (await hasNotificationPermission()) {
+          const snoozed = (await snoozedTargets()).filter(isOpen).map(targetKey);
+          const remindersKey = JSON.stringify([planned, snoozed]);
           if (gen !== syncGenRef.current || lastScheduledKeyRef.current === remindersKey) return;
-          await replaceReminders(reminders);
+          await replaceReminders(reminders, isOpen);
           if (gen === syncGenRef.current) {
             lastScheduledKeyRef.current = remindersKey;
           }

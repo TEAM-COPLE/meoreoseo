@@ -1,8 +1,7 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 
-/** 지금 하고 있는 운동을 적는 화면의 주소 */
-export const LIVE_SESSION_URL = '/gym/session';
+import { LIVE_SESSION_URL } from '@/lib/gym-rest';
 
 /** 지금 보고 있는 "운동 중" 화면. 다른 화면을 보고 있으면 null */
 let watching: object | null = null;

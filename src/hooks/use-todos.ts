@@ -406,6 +406,49 @@ export async function toggleTodo(todo: Todo): Promise<void> {
   await commitTodoDone(todo, !todo.done, scope);
 }
 
+/** 이 할 일을 끝내면서 만든 "다음 할 일"이 (끝냈든 아니든) 있는지 */
+async function hasNextTodo(id: string, uid: string): Promise<boolean> {
+  if (isDevMode()) return (await localListTodos()).some((todo) => todo.previous_id === id);
+  const { data, error } = await supabase
+    .from('todos')
+    .select('id')
+    .eq('user_id', uid)
+    .eq('previous_id', id)
+    .limit(1);
+  check(error);
+  return (data ?? []).length > 0;
+}
+
+/**
+ * 할 일을 완료로 바꾼다. 알림의 "완료" 버튼이 쓴다.
+ * 화면 없이도 불리므로 할 일을 직접 읽어 온다. 이미 끝냈거나 지운 할 일이면 그대로 둔다.
+ * @param retry 앞서 저장하다 실패한 것을 다시 하는 중이면 true. 완료만 저장되고 다음 반복 할 일이 안 만들어졌으면 마저 만든다.
+ */
+export async function completeTodoById(id: string, retry: boolean): Promise<void> {
+  const uid = requireUserId();
+  // 화면에서 방금 누른 것이 아직 저장되지 않았으면 먼저 저장한다.
+  await flushPendingTodoToggles();
+  let todo: Todo | null;
+  if (isDevMode()) {
+    todo = (await localListTodos()).find((item) => item.id === id) ?? null;
+  } else {
+    const { data, error } = await supabase
+      .from('todos')
+      .select('*')
+      .eq('id', id)
+      .eq('user_id', uid)
+      .maybeSingle();
+    check(error);
+    todo = data;
+  }
+  if (!todo || isWaitingRepeat(todo, todayISO())) return;
+  if (todo.done && !(retry && isRepeat(todo.repeat) && !(await hasNextTodo(id, uid)))) return;
+
+  const { todo: updated } = await commitTodoDone(todo, true, uid);
+  updateTodosCache(uid, (items) => items.map((item) => (item.id === id ? updated : item)));
+  void queryClient.invalidateQueries({ queryKey: KEY });
+}
+
 /** 완료 표시를 켜거나 끈다. */
 export function useToggleTodo() {
   return useMutation({
