@@ -291,6 +291,7 @@ export function workoutsWithOutbox(
             started_at: null,
             ended_at: null,
             routine_id: null,
+            run: null,
             ...item.values,
             id: item.id,
             user_id: userId,

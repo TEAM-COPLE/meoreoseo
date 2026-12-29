@@ -25,8 +25,8 @@ export type WorkoutValues = LocalWorkoutValues;
 export type BodyProfileValues = LocalBodyProfileValues;
 
 const KEY = ['workouts'];
-/** 근력 기록은 헬스 화면(hooks/use-gym.ts)에서도 보여 주므로 함께 새로 고친다. */
-const ALSO = [['gym-history']];
+/** 근력 기록은 헬스 화면(hooks/use-gym.ts), 러닝은 러닝 화면(hooks/use-runs.ts)에서도 보여 주므로 함께 새로 고친다. */
+const ALSO = [['gym-history'], ['runs']];
 const PROFILE_KEY = ['body-profile'];
 
 /** from ~ to 날짜의 운동 기록. 먼저 적은 것이 먼저 온다. 아직 서버로 못 보낸 헬스 기록도 들어 있다. */

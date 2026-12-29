@@ -293,6 +293,34 @@ type ExamRow = {
   created_at: string;
 };
 
+/** 러닝의 구간 하나. 예: 1km 를 5분 30초에 */
+export type RunSplitJson = { km: number; seconds: number };
+
+/**
+ * 러닝을 자세히 적은 내용 (workouts.run). 적지 않은 칸은 아예 빼고 저장한다.
+ * 거리는 여기가 아니라 workouts.distance_km 에 있다.
+ * 다른 기기(예: 워치)에서 러닝을 저장할 때도 이 모양을 그대로 쓴다.
+ */
+export type RunJson = {
+  /** 달린 시간(초). workouts.duration_minutes 에는 이 값을 분으로 반올림해 함께 남긴다 */
+  seconds: number;
+  /** 편하게 · 길게 · 템포 · 인터벌 · 대회 · 회복 */
+  kind?: 'easy' | 'long' | 'tempo' | 'interval' | 'race' | 'recovery';
+  /** 야외 · 러닝머신 · 트랙 */
+  place?: 'outdoor' | 'treadmill' | 'track';
+  /** 구간 기록. 달린 순서대로 */
+  splits?: RunSplitJson[];
+  /** 평균·최고 심박수 (1분에 몇 번) */
+  avgHr?: number;
+  maxHr?: number;
+  /** 케이던스: 1분 동안의 걸음 수 (양발 합쳐서) */
+  cadence?: number;
+  /** 오른 높이의 합(m) */
+  climb?: number;
+  /** 신은 신발 이름 */
+  shoe?: string;
+};
+
 /** 운동 기록 한 건. 예: 벤치프레스 3세트, 러닝 30분 */
 type WorkoutRow = {
   id: string;
@@ -320,6 +348,8 @@ type WorkoutRow = {
   ended_at: string | null;
   /** 어떤 헬스 루틴으로 한 운동인지 */
   routine_id: string | null;
+  /** 러닝을 자세히 적은 내용. 러닝이 아니거나 예전에 적은 기록이면 null */
+  run: RunJson | null;
 };
 
 /** 무엇을 적는 종목인지. 자세한 뜻은 lib/gym.ts 에 있다 */
@@ -523,6 +553,7 @@ export type Database = {
         | 'started_at'
         | 'ended_at'
         | 'routine_id'
+        | 'run'
       >;
       body_profiles: Table<
         BodyProfileRow,

@@ -1,5 +1,6 @@
 import type { Tables } from './database.types';
 import { formatVolume, sessionTotals, sessionUnit, type GymExercise } from './gym';
+import { runLabel, runOf } from './running';
 
 /**
  * 운동 기록 도우미: 운동 목록, 소모 칼로리·기초대사량 계산.
@@ -130,8 +131,8 @@ export function activitiesOf(category: WorkoutCategory): Activity[] {
 /** 세트 하나에 걸리는 시간(분, 쉬는 시간 포함). 근력 운동에서 시간을 안 적었을 때 어림잡는 데 쓴다. */
 const MINUTES_PER_SET = 3;
 
-/** 종목별로 자세히 적은 헬스 기록이면 exercises 가 있다. */
-type GymPart = Partial<Pick<Workout, 'exercises'>>;
+/** 종목별로 자세히 적은 헬스 기록이면 exercises 가, 자세히 적은 러닝이면 run 이 있다. */
+type GymPart = Partial<Pick<Workout, 'exercises' | 'run'>>;
 
 type CalorieInput = Pick<
   Workout,
@@ -214,14 +215,17 @@ function cardioParts(
 export function workoutCalories(w: CalorieInput, fallbackWeight: number | null): number | null {
   if (w.calories !== null) return w.calories;
   const weight = w.weight_kg ?? fallbackWeight;
-  const minutes = effectiveMinutes(w);
+  // 러닝은 초까지 적은 시간으로 계산해야 페이스가 정확하다.
+  const run = runOf(w);
+  const minutes = run ? run.seconds / 60 : effectiveMinutes(w);
   if (!weight || !minutes) return null;
   // 헬스 기록 안의 유산소는 따로 계산하고, 남은 시간을 근력 운동으로 본다.
   const cardio = w.exercises ? cardioParts(w.exercises, w.intensity) : [];
   const cardioMinutes = cardio.reduce((sum, part) => sum + part.minutes, 0);
   const metMinutes =
     cardio.reduce((sum, part) => sum + (part.met - 1) * part.minutes, 0) +
-    (metOf(w) - 1) * Math.max(0, minutes - cardioMinutes);
+    (metOf(run ? { ...w, duration_minutes: minutes } : w) - 1) *
+      Math.max(0, minutes - cardioMinutes);
   return Math.round((metMinutes * weight) / 60);
 }
 
@@ -325,6 +329,8 @@ export function setsLabel(sets: readonly WorkoutSet[]): string {
 
 /** 목록에 보이는 한 줄 요약. 예: "30분 · 5km · 보통", "3세트 · 1,500kg", "5종목 · 18세트 · 1시간" */
 export function workoutSummary(w: Workout): string {
+  const run = runOf(w);
+  if (run && w.distance_km) return runLabel(run, w.distance_km);
   const parts: string[] = [];
   if (w.exercises) {
     const totals = sessionTotals(w.exercises);

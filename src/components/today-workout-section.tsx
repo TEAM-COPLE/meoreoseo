@@ -9,6 +9,7 @@ import { Spacing } from '@/constants/theme';
 import { useBodyWeight } from '@/hooks/use-gym';
 import { useTheme } from '@/hooks/use-theme';
 import { useWorkouts } from '@/hooks/use-workouts';
+import { RUNNING } from '@/lib/running';
 import {
   formatKcal,
   formatMinutes,
@@ -71,11 +72,13 @@ function TodayWorkouts({ today }: { today: string }) {
           <Pressable
             key={workout.id}
             accessibilityRole="button"
-            accessibilityLabel={`${workout.title} ${workout.exercises ? '자세히 보기' : '수정'}`}
+            accessibilityLabel={`${workout.title} ${workout.exercises || workout.activity === RUNNING ? '자세히 보기' : '수정'}`}
             onPress={() =>
               workout.exercises
                 ? router.push({ pathname: '/gym/workout', params: { id: workout.id } })
-                : router.push({ pathname: '/workouts', params: { editId: workout.id } })
+                : workout.activity === RUNNING
+                  ? router.push({ pathname: '/run', params: { id: workout.id } })
+                  : router.push({ pathname: '/workouts', params: { editId: workout.id } })
             }
             style={({ pressed }) => [
               styles.row,

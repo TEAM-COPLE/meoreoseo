@@ -25,6 +25,8 @@ import { InsightsPanel } from '@/components/gym/insights-panel';
 import { RoutinesPanel } from '@/components/gym/routines-panel';
 import { OutboxNotice, StartCard } from '@/components/gym/start-card';
 import { GymWorkoutCard } from '@/components/gym/workout-card';
+import { RunCard } from '@/components/running/run-card';
+import { RunningPanel } from '@/components/running/running-panel';
 import { ProgressBar } from '@/components/study/common';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
@@ -35,6 +37,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { WorkoutForm } from '@/components/workout-form';
 import { Radius, Spacing } from '@/constants/theme';
 import { useBodyWeight, useGymHistory } from '@/hooks/use-gym';
+import { useRuns } from '@/hooks/use-runs';
 import { useTheme } from '@/hooks/use-theme';
 import { useTodayISO } from '@/hooks/use-today';
 import { useBodyProfile, useWorkouts } from '@/hooks/use-workouts';
@@ -42,6 +45,7 @@ import { addDays, dayOf, formatDate, weekdayOf } from '@/lib/dates';
 import { weekStartOf } from '@/lib/gym-history';
 import { flushGymStore } from '@/lib/gym-store';
 import { queryClient } from '@/lib/query';
+import { RUNNING } from '@/lib/running';
 import {
   CATEGORY_LABELS,
   dailyEnergy,
@@ -73,10 +77,18 @@ const SECTIONS: readonly { value: Section; label: string; icon: LucideIcon }[] =
   { value: 'insights', label: '분석', icon: BarChart3 },
 ];
 
+type Insight = 'gym' | 'run';
+
+const INSIGHTS: readonly { value: Insight; label: string }[] = [
+  { value: 'gym', label: '헬스' },
+  { value: 'run', label: '러닝' },
+];
+
 /**
  * 운동 기록 화면. 오늘 화면의 운동 카드나 웹 왼쪽 메뉴에서 연다.
  * - 기록: 날짜별로 운동을 적고, 소모 칼로리와 하루에 쓰는 칼로리(기초대사량 + 활동 + 운동)를 본다
  * - 루틴·종목·분석: 헬스(근력 운동)를 세트까지 자세히 적고 돌아본다 (components/gym)
+ * - 러닝은 분석 탭의 러닝 칸과 자세히 보기 화면(app/run.tsx)에서 돌아본다 (components/running)
  */
 export default function WorkoutsScreen() {
   const { add, editId, section } = useLocalSearchParams<{
@@ -114,10 +126,16 @@ export function WorkoutsView({
   const workouts = useWorkouts(weekStart, addDays(weekStart, 6));
   const profile = useBodyProfile();
   const { history } = useGymHistory();
+  const { history: runHistory } = useRuns();
   const [section, setSection] = useState<Section>(
     () => SECTIONS.find((item) => item.value === firstSection)?.value ?? 'log',
   );
-  const [editing, setEditing] = useState<Workout | 'new' | null>(null);
+  const [editing, setEditing] = useState<Workout | 'new' | 'new-run' | null>(null);
+  // 고르지 않았으면 기록이 있는 쪽을 보여 준다.
+  const [pickedInsight, setPickedInsight] = useState<Insight | null>(null);
+  const insight =
+    pickedInsight ??
+    (history.workouts.length === 0 && runHistory.runs.length > 0 ? 'run' : 'gym');
   const [profileOpen, setProfileOpen] = useState(false);
 
   // 오늘 화면에서 "+"나 운동 이름을 눌러 들어온 경우, 주소에 담긴 값으로 양식을 바로 연다.
@@ -160,7 +178,7 @@ export function WorkoutsView({
           workouts.refetch(),
           profile.refetch(),
           flushGymStore(),
-          ...['gym-history', 'gym-routines', 'gym-exercises', 'gym-settings', 'body-logs'].map(
+          ...['gym-history', 'runs', 'gym-routines', 'gym-exercises', 'gym-settings', 'body-logs'].map(
             (key) => queryClient.invalidateQueries({ queryKey: [key] }),
           ),
         ])
@@ -183,7 +201,16 @@ export function WorkoutsView({
         <OutboxNotice />
         {section === 'routines' ? <RoutinesPanel wide={isWideWeb} /> : null}
         {section === 'exercises' ? <ExercisesPanel /> : null}
-        {section === 'insights' ? <InsightsPanel wide={isWideWeb} /> : null}
+        {section === 'insights' ? (
+          <>
+            <Segmented options={INSIGHTS} value={insight} onChange={setPickedInsight} singleLine />
+            {insight === 'gym' ? (
+              <InsightsPanel wide={isWideWeb} />
+            ) : (
+              <RunningPanel wide={isWideWeb} onAdd={() => setEditing('new-run')} />
+            )}
+          </>
+        ) : null}
         {section === 'log' ? (
           <View style={isWideWeb ? styles.webSplit : styles.stackCol}>
             {isWideWeb ? null : <StartCard date={selected} today={today} />}
@@ -239,6 +266,13 @@ export function WorkoutsView({
                     kcal={workoutCalories(workout, bodyWeight)}
                     records={history.records.get(workout.id)?.length ?? 0}
                   />
+                ) : workout.activity === RUNNING ? (
+                  <RunCard
+                    key={workout.id}
+                    row={workout}
+                    kcal={workoutCalories(workout, bodyWeight)}
+                    hits={runHistory.hits.get(workout.id) ?? []}
+                  />
                 ) : (
                   <WorkoutCard
                     key={workout.id}
@@ -264,8 +298,9 @@ export function WorkoutsView({
 
       {activeEditing ? (
         <WorkoutForm
-          key={activeEditing === 'new' ? 'new' : activeEditing.id}
-          workout={activeEditing === 'new' ? null : activeEditing}
+          key={typeof activeEditing === 'string' ? activeEditing : activeEditing.id}
+          workout={typeof activeEditing === 'string' ? null : activeEditing}
+          startWith={activeEditing === 'new-run' ? RUNNING : undefined}
           date={selected}
           bodyWeight={bodyWeight}
           onClose={closeForm}
