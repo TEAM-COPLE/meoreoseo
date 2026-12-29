@@ -14,6 +14,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View, type ColorValue } from 'react-native';
 
 import { GymHint } from '@/components/gym/gym-hint';
+import { RunFields } from '@/components/running/run-fields';
 import { ThemedText } from '@/components/themed-text';
 import { DateField } from '@/components/ui/date-field';
 import { FormModal } from '@/components/ui/form-modal';
@@ -26,6 +27,8 @@ import { useTheme, useThemeMode } from '@/hooks/use-theme';
 import { useDeleteWorkout, useSaveWorkout, type WorkoutValues } from '@/hooks/use-workouts';
 import { todayISO } from '@/lib/dates';
 import { confirm, errorMessage } from '@/lib/format';
+import { formatClock, parseClock } from '@/lib/gym';
+import { readRunDraft, runDraftOf, RUNNING, runOf, wholeMinutes, type RunDraft } from '@/lib/running';
 import {
   activitiesOf,
   activityOf,
@@ -81,11 +84,22 @@ type Props = {
   date: string;
   /** 지금 몸무게(kg). 신체 정보를 적지 않았으면 null */
   bodyWeight: number | null;
+  /** 새로 적을 때 처음에 골라 둘 운동. 예: 'running' */
+  startWith?: string;
   onClose: () => void;
+  /** 지운 뒤에 할 일. 넘기지 않으면 양식만 닫는다 */
+  onDeleted?: () => void;
 };
 
 /** 운동 기록 추가·수정 양식 */
-export function WorkoutForm({ workout, date, bodyWeight, onClose }: Props) {
+export function WorkoutForm({
+  workout,
+  date,
+  bodyWeight,
+  startWith = 'gym',
+  onClose,
+  onDeleted = onClose,
+}: Props) {
   const theme = useTheme();
   const { resolvedScheme, isGlass } = useThemeMode();
   const glassInput = isGlass ? getGlassSurfaceStyle(resolvedScheme, 'input') : null;
@@ -98,14 +112,17 @@ export function WorkoutForm({ workout, date, bodyWeight, onClose }: Props) {
   const save = useSaveWorkout();
   const remove = useDeleteWorkout();
   const [day, setDay] = useState(workout?.workout_date ?? date);
-  const [category, setCategory] = useState<WorkoutCategory>(workout?.category ?? 'strength');
-  const [activity, setActivity] = useState(workout?.activity ?? 'gym');
+  const [category, setCategory] = useState<WorkoutCategory>(
+    workout?.category ?? activityOf(startWith)?.category ?? 'strength',
+  );
+  const [activity, setActivity] = useState(workout?.activity ?? startWith);
   const [customTitle, setCustomTitle] = useState(
     workout && !activityOf(workout.activity) ? workout.title : '',
   );
   const [sets, setSets] = useState<SetDraft[]>(() => draftsOf(workout));
   const [minutes, setMinutes] = useState(textOf(workout?.duration_minutes));
   const [distance, setDistance] = useState(textOf(workout?.distance_km));
+  const [run, setRun] = useState<RunDraft>(() => runDraftOf(workout ? runOf(workout) : null));
   const [intensity, setIntensity] = useState<WorkoutIntensity>(workout?.intensity ?? 'moderate');
   const [calories, setCalories] = useState(textOf(workout?.calories));
   const [customKcalOpen, setCustomKcalOpen] = useState(workout?.calories != null);
@@ -113,6 +130,7 @@ export function WorkoutForm({ workout, date, bodyWeight, onClose }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   const isStrength = category === 'strength';
+  const isRun = activity === RUNNING;
   const isCustom = !activityOf(activity);
   const categoryOptionsWithIcons = CATEGORY_OPTIONS.map((opt) => ({
     ...opt,
@@ -120,10 +138,23 @@ export function WorkoutForm({ workout, date, bodyWeight, onClose }: Props) {
   }));
   const activityList = activitiesOf(category);
 
+  /** 운동을 바꾼다. 러닝은 시간을 초까지 적으므로, 적어 둔 시간을 서로 옮겨 준다. */
+  function changeActivity(next: string) {
+    if (next === activity) return;
+    if (next === RUNNING && parsedDuration !== null) {
+      setRun({ ...run, clock: formatClock(parsedDuration * 60) });
+    } else if (isRun) {
+      const seconds = parseClock(run.clock);
+      setMinutes(seconds ? String(wholeMinutes(seconds)) : '');
+    }
+    setActivity(next);
+    setError(null);
+  }
+
   function changeCategory(next: WorkoutCategory) {
     if (next === category) return;
     setCategory(next);
-    setActivity(activitiesOf(next)[0]?.key ?? CUSTOM_ACTIVITY);
+    changeActivity(activitiesOf(next)[0]?.key ?? CUSTOM_ACTIVITY);
     setError(null);
   }
 
@@ -149,7 +180,12 @@ export function WorkoutForm({ workout, date, bodyWeight, onClose }: Props) {
       }
     }
 
-    const duration = parseNumber(minutes, 1, 1440);
+    const running = isRun ? readRunDraft(run) : null;
+    if (running && 'problem' in running) return running;
+
+    const duration = running
+      ? wholeMinutes(running.run.seconds)
+      : parseNumber(minutes, 1, 1440);
     if (duration === undefined || (duration !== null && !Number.isInteger(duration))) {
       return { problem: '운동 시간은 1~1440분 사이 숫자로 적어 주세요.' };
     }
@@ -178,6 +214,7 @@ export function WorkoutForm({ workout, date, bodyWeight, onClose }: Props) {
         weight_kg: workout?.weight_kg ?? bodyWeight,
         calories: kcal === null ? null : Math.round(kcal),
         memo: memo.trim() || null,
+        run: running?.run ?? null,
       },
     };
   }
@@ -245,7 +282,7 @@ export function WorkoutForm({ workout, date, bodyWeight, onClose }: Props) {
     }
     try {
       await remove.mutateAsync(workout.id);
-      onClose();
+      onDeleted();
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -282,10 +319,7 @@ export function WorkoutForm({ workout, date, bodyWeight, onClose }: Props) {
                 key={item.key}
                 accessibilityRole="radio"
                 accessibilityState={{ selected }}
-                onPress={() => {
-                  setActivity(item.key);
-                  setError(null);
-                }}
+                onPress={() => changeActivity(item.key)}
                 style={({ pressed }) => [
                   styles.activityChip,
                   {
@@ -308,10 +342,7 @@ export function WorkoutForm({ workout, date, bodyWeight, onClose }: Props) {
           <Pressable
             accessibilityRole="radio"
             accessibilityState={{ selected: isCustom }}
-            onPress={() => {
-              setActivity(CUSTOM_ACTIVITY);
-              setError(null);
-            }}
+            onPress={() => changeActivity(CUSTOM_ACTIVITY)}
             style={({ pressed }) => [
               styles.activityChip,
               {
@@ -371,123 +402,141 @@ export function WorkoutForm({ workout, date, bodyWeight, onClose }: Props) {
           styles.sectionCard,
           { backgroundColor: sectionBg, borderColor: sectionBorder },
         ]}>
-        <View style={styles.pair}>
-          <View style={styles.pairItem}>
-            <View style={styles.durationField}>
-              <ThemedText type="smallBold" themeColor="textSecondary" style={styles.fieldLabel}>
-                {isStrength ? '운동 시간 (선택)' : '운동 시간'}
-              </ThemedText>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="운동 시간 선택"
-                onPress={() => {
-                  void pickDuration();
-                }}
-                style={({ pressed }) => [
-                  styles.durationBtn,
-                  {
-                    backgroundColor: inputBg,
-                    borderColor: parsedDuration !== null ? theme.tint : sectionBorder,
-                    opacity: pressed ? 0.78 : 1,
-                  },
-                ]}>
-                <Clock
-                  size={15}
-                  color={parsedDuration !== null ? theme.tint : theme.textSecondary}
-                  strokeWidth={2}
-                />
-                <ThemedText
-                  type={parsedDuration !== null ? 'smallBold' : 'default'}
-                  numberOfLines={1}
-                  style={[
-                    styles.durationBtnText,
-                    { color: parsedDuration !== null ? theme.text : theme.textSecondary },
-                  ]}>
-                  {parsedDuration !== null ? formatMinutes(parsedDuration) : '다이얼로 선택'}
-                </ThemedText>
-                {parsedDuration !== null ? (
+        {isRun ? (
+          <RunFields
+            draft={run}
+            distance={distance}
+            colors={{ background: inputBg, border: sectionBorder }}
+            onChange={(patch) => {
+              setRun({ ...run, ...patch });
+              setError(null);
+            }}
+            onChangeDistance={(text) => {
+              setDistance(text);
+              setError(null);
+            }}
+          />
+        ) : (
+          <>
+            <View style={styles.pair}>
+              <View style={styles.pairItem}>
+                <View style={styles.durationField}>
+                  <ThemedText type="smallBold" themeColor="textSecondary" style={styles.fieldLabel}>
+                    {isStrength ? '운동 시간 (선택)' : '운동 시간'}
+                  </ThemedText>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="운동 시간 비우기"
-                    hitSlop={8}
-                    onPress={(e) => {
-                      e.stopPropagation?.();
-                      setMinutes('');
-                      setError(null);
+                    accessibilityLabel="운동 시간 선택"
+                    onPress={() => {
+                      void pickDuration();
                     }}
-                    style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
-                    <X size={15} color={theme.textSecondary} strokeWidth={2} />
+                    style={({ pressed }) => [
+                      styles.durationBtn,
+                      {
+                        backgroundColor: inputBg,
+                        borderColor: parsedDuration !== null ? theme.tint : sectionBorder,
+                        opacity: pressed ? 0.78 : 1,
+                      },
+                    ]}>
+                    <Clock
+                      size={15}
+                      color={parsedDuration !== null ? theme.tint : theme.textSecondary}
+                      strokeWidth={2}
+                    />
+                    <ThemedText
+                      type={parsedDuration !== null ? 'smallBold' : 'default'}
+                      numberOfLines={1}
+                      style={[
+                        styles.durationBtnText,
+                        { color: parsedDuration !== null ? theme.text : theme.textSecondary },
+                      ]}>
+                      {parsedDuration !== null ? formatMinutes(parsedDuration) : '다이얼로 선택'}
+                    </ThemedText>
+                    {parsedDuration !== null ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="운동 시간 비우기"
+                        hitSlop={8}
+                        onPress={(e) => {
+                          e.stopPropagation?.();
+                          setMinutes('');
+                          setError(null);
+                        }}
+                        style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
+                        <X size={15} color={theme.textSecondary} strokeWidth={2} />
+                      </Pressable>
+                    ) : null}
                   </Pressable>
-                ) : null}
-              </Pressable>
-            </View>
-          </View>
-
-          {category === 'cardio' ? (
-            <View style={styles.pairItem}>
-              <View style={styles.durationField}>
-                <ThemedText type="smallBold" themeColor="textSecondary" style={styles.fieldLabel}>
-                  거리 (선택)
-                </ThemedText>
-                <View
-                  style={[
-                    styles.unitInputBox,
-                    { backgroundColor: inputBg, borderColor: sectionBorder },
-                  ]}>
-                  <TextInput
-                    accessibilityLabel="거리"
-                    value={distance}
-                    onChangeText={(text) => {
-                      setDistance(text);
-                      setError(null);
-                    }}
-                    placeholder="5"
-                    placeholderTextColor={theme.textSecondary}
-                    keyboardType="decimal-pad"
-                    maxLength={7}
-                    style={[styles.unitInput, { color: theme.text }]}
-                  />
-                  <ThemedText type="small" themeColor="textSecondary">
-                    km
-                  </ThemedText>
                 </View>
               </View>
-            </View>
-          ) : null}
-        </View>
 
-        {/* 빠른 시간 선택 칩 */}
-        <View style={styles.presetRow}>
-          {DURATION_PRESETS.map((preset) => {
-            const active = parsedDuration === preset;
-            return (
-              <Pressable
-                key={preset}
-                accessibilityRole="button"
-                onPress={() => {
-                  setMinutes(String(preset));
-                  setError(null);
-                }}
-                style={({ pressed }) => [
-                  styles.presetChip,
-                  {
-                    backgroundColor: active ? theme.tintSoft : inputBg,
-                    borderColor: active ? theme.tint : sectionBorder,
-                    opacity: pressed ? 0.72 : 1,
-                  },
-                ]}>
-                <ThemedText
-                  type="smallBold"
-                  style={{
-                    fontSize: 11,
-                    color: active ? theme.tint : theme.textSecondary,
-                  }}>
-                  {formatMinutes(preset)}
-                </ThemedText>
-              </Pressable>
-            );
-          })}
-        </View>
+              {category === 'cardio' ? (
+                <View style={styles.pairItem}>
+                  <View style={styles.durationField}>
+                    <ThemedText type="smallBold" themeColor="textSecondary" style={styles.fieldLabel}>
+                      거리 (선택)
+                    </ThemedText>
+                    <View
+                      style={[
+                        styles.unitInputBox,
+                        { backgroundColor: inputBg, borderColor: sectionBorder },
+                      ]}>
+                      <TextInput
+                        accessibilityLabel="거리"
+                        value={distance}
+                        onChangeText={(text) => {
+                          setDistance(text);
+                          setError(null);
+                        }}
+                        placeholder="5"
+                        placeholderTextColor={theme.textSecondary}
+                        keyboardType="decimal-pad"
+                        maxLength={7}
+                        style={[styles.unitInput, { color: theme.text }]}
+                      />
+                      <ThemedText type="small" themeColor="textSecondary">
+                        km
+                      </ThemedText>
+                    </View>
+                  </View>
+                </View>
+              ) : null}
+            </View>
+
+            {/* 빠른 시간 선택 칩 */}
+            <View style={styles.presetRow}>
+              {DURATION_PRESETS.map((preset) => {
+                const active = parsedDuration === preset;
+                return (
+                  <Pressable
+                    key={preset}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setMinutes(String(preset));
+                      setError(null);
+                    }}
+                    style={({ pressed }) => [
+                      styles.presetChip,
+                      {
+                        backgroundColor: active ? theme.tintSoft : inputBg,
+                        borderColor: active ? theme.tint : sectionBorder,
+                        opacity: pressed ? 0.72 : 1,
+                      },
+                    ]}>
+                    <ThemedText
+                      type="smallBold"
+                      style={{
+                        fontSize: 11,
+                        color: active ? theme.tint : theme.textSecondary,
+                      }}>
+                      {formatMinutes(preset)}
+                    </ThemedText>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </>
+        )}
 
         <View style={[styles.divider, { backgroundColor: sectionBorder }]} />
 

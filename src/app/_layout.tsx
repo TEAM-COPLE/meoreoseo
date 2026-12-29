@@ -244,6 +244,8 @@ function ThemedRootNavigator() {
                   {/* 끝낸 헬스 기록 보기 · 종목별 기록 보기 */}
                   <Stack.Screen name="gym/workout" />
                   <Stack.Screen name="gym/exercise" />
+                  {/* 러닝 기록 자세히 보기 */}
+                  <Stack.Screen name="run" />
                   {/* 주간·월간 통합 회고 리포트. */}
                   <Stack.Screen name="report" />
                   {/* 오늘의 이슈 뉴스. 아침 뉴스 알림이나 오늘 화면 뉴스 카드에서 연다. */}

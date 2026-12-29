@@ -1112,8 +1112,8 @@ export async function localDeleteExam(id: string): Promise<void> {
 
 type WorkoutRow = Tables<'workouts'>;
 type BodyProfileRow = Tables<'body_profiles'>;
-/** 헬스 기록에만 있는 칸. 다른 운동을 저장할 때는 적지 않아도 된다. */
-type GymColumn = 'exercises' | 'started_at' | 'ended_at' | 'routine_id';
+/** 헬스나 러닝 기록에만 있는 칸. 다른 운동을 저장할 때는 적지 않아도 된다. */
+type GymColumn = 'exercises' | 'started_at' | 'ended_at' | 'routine_id' | 'run';
 export type LocalWorkoutValues = Omit<WorkoutRow, 'id' | 'user_id' | 'created_at' | GymColumn> &
   Partial<Pick<WorkoutRow, GymColumn>>;
 export type LocalBodyProfileValues = Omit<
@@ -1147,6 +1147,7 @@ export async function localSaveWorkout(
       started_at: null,
       ended_at: null,
       routine_id: null,
+      run: null,
       ...values,
       id: id ?? generateId(),
       user_id: DEV_USER_ID,
