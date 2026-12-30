@@ -37,7 +37,7 @@ import { shareText } from '@/lib/share-text';
 import { formatKcal, INTENSITY_LABELS, workoutCalories, type Workout } from '@/lib/workouts';
 
 /** 웹에서 그림으로 바꿀 때 큰따옴표가 작은따옴표로 바뀌어서, 분·초 기호(′ ″)로 쓴다. */
-const storyPace = (pace: number) => formatPace(pace).replace("'", '′').replace('"', '″');
+const storyPace = (pace: number) => formatPace(pace).replaceAll("'", '′').replaceAll('"', '″');
 
 /** 러닝 기록 하나를 자세히 보는 화면 */
 export default function RunScreen() {
