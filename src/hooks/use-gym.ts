@@ -132,7 +132,8 @@ function historyData(
   userId: string,
 ): GymHistoryData {
   if (lastBuilt && lastBuilt.rows === rows && lastBuilt.outbox === outbox) return lastBuilt.data;
-  const all = workoutsWithOutbox(rows, outbox, userId);
+  // 아직 못 보낸 것에는 러닝 같은 다른 운동도 섞여 있다.
+  const all = workoutsWithOutbox(rows, outbox, userId).filter((row) => row.category === 'strength');
   const data = { history: buildHistory(all), rows: new Map(all.map((row) => [row.id, row])) };
   lastBuilt = { rows, outbox, data };
   return data;

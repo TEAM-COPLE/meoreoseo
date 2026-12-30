@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
 
 import { isDevMode, requireUserId, useAuth } from '@/lib/auth';
+import { useGymSlice, workoutsWithOutbox } from '@/lib/gym-store';
 import { localListWorkouts } from '@/lib/local-db';
 import { check } from '@/lib/query';
 import { buildRunHistory, RUNNING, type RunHistory } from '@/lib/running';
@@ -50,14 +52,25 @@ async function fetchRuns(): Promise<Workout[]> {
 
 export function useRuns() {
   const { userId } = useAuth();
+  const outbox = useGymSlice('outbox');
   const query = useQuery({
     queryKey: [...KEY, userId],
     enabled: userId !== null,
     queryFn: fetchRuns,
-    select: toRunData,
   });
+  // 방금 잰 러닝은 서버로 보내기 전에도 바로 보여 준다.
+  const rows = query.data;
+  const data = useMemo(() => {
+    const waiting = outbox.some((item) => item.kind === 'workout');
+    if (!userId || (!rows && !waiting)) return EMPTY;
+    return toRunData(
+      waiting
+        ? workoutsWithOutbox(rows ?? [], outbox, userId).filter((row) => row.activity === RUNNING)
+        : (rows ?? []),
+    );
+  }, [rows, outbox, userId]);
   return {
-    ...(query.data ?? EMPTY),
+    ...data,
     isPending: query.isPending,
     error: query.error,
     refetch: query.refetch,

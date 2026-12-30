@@ -66,7 +66,8 @@ import { exitOfflineMode, switchToOfflineMode, useAuth } from "@/lib/auth";
 import { exportAllDataAsJson } from "@/lib/data-export";
 import { confirm, errorMessage } from "@/lib/format";
 import { clearGymDeviceData, flushGymStore } from "@/lib/gym-store";
-import { DEV_USER_ID, clearLocalDb } from "@/lib/local-db";
+import { DEV_USER_ID, clearLocalDb, localListWorkouts } from "@/lib/local-db";
+import { deleteRoutes } from "@/lib/run-routes";
 import { cancelAllReminders } from "@/lib/notifications";
 import { PROFILE_ICONS, useProfileIcon } from "@/lib/profile-icon";
 import {
@@ -291,7 +292,10 @@ export default function SettingsScreen() {
         stopStudy(),
         clearStudyPendingFor(DEV_USER_ID),
         clearGymDeviceData(DEV_USER_ID),
-        clearLocalDb(),
+        // 길 그림은 기록의 id 로 찾으므로, 기록을 지우기 전에 id 를 읽는다.
+        localListWorkouts("0000-01-01", "9999-12-31")
+          .then((rows) => deleteRoutes(rows.map((row) => row.id)))
+          .finally(clearLocalDb),
         clearTimetableDeviceData(DEV_USER_ID),
         clearRelayCoursesDeviceData(DEV_USER_ID),
         clearPersistedQueryCache(DEV_USER_ID),

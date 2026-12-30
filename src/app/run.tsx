@@ -1,12 +1,14 @@
 import { useLocalSearchParams } from 'expo-router';
-import { Pencil, Share2, Trash2, Trophy } from 'lucide-react-native';
-import { useState } from 'react';
+import { Image as ImageIcon, Pencil, Share2, Trash2, Trophy } from 'lucide-react-native';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { CardTitle, IconButton, StatTile, TileRow, useGold } from '@/components/gym/common';
 import { EmptyScreen } from '@/components/gym/empty-screen';
 import { leaveToWorkouts, useDeleteAndLeave } from '@/components/gym/use-leave-guard';
+import { RouteCard } from '@/components/running/route-card';
 import { SplitList } from '@/components/running/split-list';
+import { StorySheet } from '@/components/running/story-sheet';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { SkeletonList } from '@/components/ui/loading-animation';
@@ -19,6 +21,8 @@ import { useDeleteWorkout } from '@/hooks/use-workouts';
 import { formatDate } from '@/lib/dates';
 import { confirm, errorMessage } from '@/lib/format';
 import { formatClock, numberText } from '@/lib/gym';
+import { readRoute } from '@/lib/run-routes';
+import type { Route } from '@/lib/run-track';
 import {
   formatKm,
   formatPace,
@@ -28,8 +32,12 @@ import {
   type Run,
   type RunHistory,
 } from '@/lib/running';
+import { canShareImage } from '@/lib/share-image';
 import { shareText } from '@/lib/share-text';
 import { formatKcal, INTENSITY_LABELS, workoutCalories, type Workout } from '@/lib/workouts';
+
+/** 웹에서 그림으로 바꿀 때 큰따옴표가 작은따옴표로 바뀌어서, 분·초 기호(′ ″)로 쓴다. */
+const storyPace = (pace: number) => formatPace(pace).replaceAll("'", '′').replaceAll('"', '″');
 
 /** 러닝 기록 하나를 자세히 보는 화면 */
 export default function RunScreen() {
@@ -80,6 +88,19 @@ function RunDetail({
   const deleteWorkout = useDeleteWorkout();
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [story, setStory] = useState(false);
+  /** 이 기기에서 잰 기록이면 달린 길이 남아 있다 */
+  const [route, setRoute] = useState<Route | null>(null);
+
+  useEffect(() => {
+    let stale = false;
+    void readRoute(run.id).then((saved) => {
+      if (!stale) setRoute(saved);
+    });
+    return () => {
+      stale = true;
+    };
+  }, [run.id]);
 
   const { detail, km } = run;
   const pace = km ? detail.seconds / km : null;
@@ -185,6 +206,22 @@ function RunDetail({
         ) : null}
       </TileRow>
 
+      {canShareImage ? (
+        <Button
+          label="인스타 스토리 카드 만들기"
+          variant="secondary"
+          icon={(color) => <ImageIcon size={16} color={color} strokeWidth={2.2} />}
+          onPress={() => setStory(true)}
+        />
+      ) : null}
+
+      {route ? (
+        <RouteCard
+          route={route}
+          note="초록 점에서 출발해 빨간 점에 도착했어요. 달린 길은 이 기기에만 있어요."
+        />
+      ) : null}
+
       {hits.length > 0 ? (
         <Card>
           <CardTitle title={`새 최고 기록 ${hits.length}개`} />
@@ -222,6 +259,25 @@ function RunDetail({
         </Card>
       ) : null}
 
+      {story ? (
+        <StorySheet
+          data={{
+            title: row.title,
+            date: formatDate(run.date),
+            km: km ? numberText(km) : null,
+            time: formatClock(detail.seconds),
+            stats: [
+              ...(pace ? [{ label: '평균 페이스', value: storyPace(pace) }] : []),
+              ...(detail.avgHr ? [{ label: '평균 심박수', value: `${detail.avgHr}` }] : []),
+              ...(kcal !== null ? [{ label: '칼로리', value: formatKcal(kcal) }] : []),
+            ],
+            record: hits.length > 0 ? `${hits.map((hit) => hit.label).join(', ')} 최고 기록` : null,
+            route,
+            splits: detail.splits ?? [],
+          }}
+          onClose={() => setStory(false)}
+        />
+      ) : null}
       {editing ? (
         <WorkoutForm
           workout={row}
