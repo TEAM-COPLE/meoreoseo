@@ -27,6 +27,7 @@ import { OutboxNotice, StartCard } from '@/components/gym/start-card';
 import { GymWorkoutCard } from '@/components/gym/workout-card';
 import { RunCard } from '@/components/running/run-card';
 import { RunningPanel } from '@/components/running/running-panel';
+import { StartRunCard } from '@/components/running/start-run-card';
 import { ProgressBar } from '@/components/study/common';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
@@ -214,6 +215,9 @@ export function WorkoutsView({
         {section === 'log' ? (
           <View style={isWideWeb ? styles.webSplit : styles.stackCol}>
             {isWideWeb ? null : <StartCard date={selected} today={today} />}
+            {!isWideWeb && selected === today ? (
+              <StartRunCard onAdd={() => setEditing('new-run')} />
+            ) : null}
             <View style={isWideWeb ? styles.webSide : styles.stackCol}>
               <WeekCard
                 weekStart={weekStart}
@@ -235,6 +239,9 @@ export function WorkoutsView({
 
             <View style={isWideWeb ? styles.webMain : styles.stackCol}>
               {isWideWeb ? <StartCard date={selected} today={today} /> : null}
+              {isWideWeb && selected === today ? (
+                <StartRunCard onAdd={() => setEditing('new-run')} />
+              ) : null}
               <View style={styles.dayHeader}>
                 <ThemedText type="default" style={styles.dayTitle}>
                   {selected === today ? `오늘 · ${formatDate(selected)}` : formatDate(selected)}
