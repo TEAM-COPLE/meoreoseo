@@ -343,7 +343,7 @@ type WorkoutRow = {
   created_at: string;
   /** 헬스장에서 한 종목과 세트. 헬스 기록이 아니면 null */
   exercises: GymExerciseJson[] | null;
-  /** 헬스 운동을 시작하고 끝낸 시각. 지난 운동을 나중에 적었으면 null */
+  /** 시작하고 끝낸 시각. 실시간으로 재거나 삼성 헬스에서 가져온 운동에 있고, 나중에 적었으면 null */
   started_at: string | null;
   ended_at: string | null;
   /** 어떤 헬스 루틴으로 한 운동인지 */

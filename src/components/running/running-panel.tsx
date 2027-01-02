@@ -7,7 +7,6 @@ import { ChartCard, ColumnChart, LineChart } from '@/components/gym/charts';
 import { CardTitle, Chip, ChipRow, StatTile, TileRow, useGold } from '@/components/gym/common';
 import { datedPoint } from '@/components/gym/exercise-charts';
 import { ThemedText } from '@/components/themed-text';
-import { Button } from '@/components/ui/button';
 import { Card, ListStatus } from '@/components/ui/screen';
 import { Segmented } from '@/components/ui/segmented';
 import { Spacing } from '@/constants/theme';
@@ -28,6 +27,8 @@ import {
 } from '@/lib/running';
 import { formatMinutes } from '@/lib/workouts';
 
+import { StartRunCard } from './start-run-card';
+
 const openRun = (id: string) => router.push({ pathname: '/run', params: { id } });
 
 /** 운동 화면의 분석 탭 가운데 러닝: 달린 거리, 페이스 흐름, 최고 기록, 신발 */
@@ -47,7 +48,7 @@ export function RunningPanel({ wide, onAdd }: { wide: boolean; onAdd: () => void
           emptyText="러닝을 적으면 달린 거리, 페이스 흐름, 최고 기록을 그래프로 보여 드려요."
           onRetry={() => refetch()}
         />
-        {isPending || error ? null : <Button label="러닝 적기" size="small" onPress={onAdd} />}
+        {isPending || error ? null : <StartRunCard onAdd={onAdd} />}
       </>
     );
   }
@@ -55,6 +56,7 @@ export function RunningPanel({ wide, onAdd }: { wide: boolean; onAdd: () => void
   const period = periodOf(key, today);
   const side = (
     <>
+      <StartRunCard onAdd={onAdd} />
       <NowCard history={history} today={today} />
       <BestCard history={history} today={today} />
       <ShoeCard history={history} today={today} />
@@ -75,6 +77,7 @@ export function RunningPanel({ wide, onAdd }: { wide: boolean; onAdd: () => void
     </View>
   ) : (
     <>
+      <StartRunCard onAdd={onAdd} />
       <NowCard history={history} today={today} />
       {main}
       <BestCard history={history} today={today} />

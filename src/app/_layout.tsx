@@ -246,6 +246,9 @@ function ThemedRootNavigator() {
                   <Stack.Screen name="gym/exercise" />
                   {/* 러닝 기록 자세히 보기 */}
                   <Stack.Screen name="run" />
+                  {/* 러닝 실시간 측정 · 삼성 헬스에서 운동 가져오기 */}
+                  <Stack.Screen name="run-live" />
+                  <Stack.Screen name="health-import" />
                   {/* 주간·월간 통합 회고 리포트. */}
                   <Stack.Screen name="report" />
                   {/* 오늘의 이슈 뉴스. 아침 뉴스 알림이나 오늘 화면 뉴스 카드에서 연다. */}

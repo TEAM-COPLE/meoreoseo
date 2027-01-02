@@ -54,9 +54,9 @@ export type LiveWorkout = {
   stopwatch: Stopwatch | null;
 };
 
-/** 기기에 먼저 저장하는 것들: 끝낸 운동, 루틴, 직접 만든 종목 */
+/** 기기에 먼저 저장하는 것들: 끝낸 운동(실시간으로 잰 러닝, 삼성 헬스에서 가져온 운동도), 루틴, 직접 만든 종목 */
 type NewItem = { id: string } & (
-  | { kind: 'workout'; values: GymWorkoutValues }
+  | { kind: 'workout'; values: LocalWorkoutValues }
   | { kind: 'routine'; values: GymRoutineValues }
   | { kind: 'exercise'; values: GymExerciseValues }
 );
@@ -291,6 +291,7 @@ export function workoutsWithOutbox(
             started_at: null,
             ended_at: null,
             routine_id: null,
+            exercises: null,
             run: null,
             ...item.values,
             id: item.id,
@@ -437,7 +438,7 @@ async function flushOnce(): Promise<void> {
   if (sent.size > 0) {
     const kinds = new Set([...sent].map((item) => item.kind));
     const keys = [
-      ...(kinds.has('workout') ? ['workouts', 'gym-history'] : []),
+      ...(kinds.has('workout') ? ['workouts', 'gym-history', 'runs'] : []),
       ...(kinds.has('routine') ? ['gym-routines'] : []),
       ...(kinds.has('exercise') ? ['gym-exercises'] : []),
     ];

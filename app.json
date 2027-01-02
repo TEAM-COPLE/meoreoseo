@@ -2,7 +2,7 @@
   "expo": {
     "name": "멀어서",
     "slug": "meoreoseo",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "runtimeVersion": {
       "policy": "fingerprint"
     },
@@ -28,7 +28,12 @@
       "package": "com.meoreoseo.app",
       "permissions": [
         "android.permission.SCHEDULE_EXACT_ALARM",
-        "android.permission.USE_EXACT_ALARM"
+        "android.permission.USE_EXACT_ALARM",
+        "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+        "android.permission.health.READ_EXERCISE",
+        "android.permission.health.READ_DISTANCE",
+        "android.permission.health.READ_HEART_RATE",
+        "android.permission.health.READ_TOTAL_CALORIES_BURNED"
       ]
     },
     "web": {
@@ -61,6 +66,23 @@
           "enableBackgroundPlayback": false
         }
       ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 26
+          }
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "isAndroidForegroundServiceEnabled": true,
+          "locationWhenInUsePermission": "러닝을 재는 동안 달린 거리와 페이스를 계산하는 데 위치를 써요."
+        }
+      ],
+      "react-native-health-connect",
+      "@maplibre/maplibre-react-native",
       [
         "expo-widgets",
         {

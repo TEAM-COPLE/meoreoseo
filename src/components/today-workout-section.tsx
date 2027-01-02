@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { LiveBanner } from '@/components/gym/start-card';
+import { LiveRunBanner } from '@/components/running/start-run-card';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { SectionSkeleton } from '@/components/ui/loading-animation';
@@ -18,11 +19,12 @@ import {
   workoutSummary,
 } from '@/lib/workouts';
 
-/** 오늘 화면 운동 카드의 내용: 하고 있는 헬스, 오늘 한 운동과 합계 */
+/** 오늘 화면 운동 카드의 내용: 하고 있는 헬스와 러닝, 오늘 한 운동과 합계 */
 export function TodayWorkoutBody({ today }: { today: string }) {
   return (
     <>
       <LiveBanner />
+      <LiveRunBanner />
       <TodayWorkouts today={today} />
     </>
   );

@@ -1,7 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { isDevMode, requireUserId, useAuth } from '@/lib/auth';
-import { dropFromOutbox, useGymSlice, workoutsWithOutbox } from '@/lib/gym-store';
+import {
+  dropFromOutbox,
+  gymStore,
+  saveToOutbox,
+  useGymSlice,
+  workoutsWithOutbox,
+} from '@/lib/gym-store';
 import {
   localDeleteBodyProfile,
   localDeleteWorkout,
@@ -13,6 +19,7 @@ import {
   type LocalWorkoutValues,
 } from '@/lib/local-db';
 import { check, useInvalidatingMutation } from '@/lib/query';
+import { deleteRoutes } from '@/lib/run-routes';
 import { supabase } from '@/lib/supabase';
 import type { BodyProfile, Workout } from '@/lib/workouts';
 
@@ -63,6 +70,14 @@ export function useSaveWorkout() {
     KEY,
     async ({ id, values }: { id?: string; values: WorkoutValues }) => {
       const uid = requireUserId();
+      // 아직 서버로 못 보낸 기록이면 서버에는 고칠 것이 없다. 기다리는 것을 고쳐서 함께 보낸다.
+      const waiting = gymStore().outbox.find((item) => item.kind === 'workout' && item.id === id);
+      if (waiting?.kind === 'workout') {
+        await saveToOutbox([
+          { kind: 'workout', id: waiting.id, values: { ...waiting.values, ...values } },
+        ]);
+        return;
+      }
       if (isDevMode()) {
         await localSaveWorkout(id, values);
         return;
@@ -83,6 +98,7 @@ export function useDeleteWorkout() {
       const uid = requireUserId();
       // 아직 서버로 못 보낸 헬스 기록이면 보내기 목록에서도 지운다.
       await dropFromOutbox(id);
+      await deleteRoutes([id]);
       if (isDevMode()) {
         await localDeleteWorkout(id);
         return;
